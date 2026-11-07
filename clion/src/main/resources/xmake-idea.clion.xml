@@ -2,10 +2,20 @@
     <dependencies>
         <module name="intellij.platform.dap"/>
         <module name="intellij.clion.toolchains"/>
+        <module name="intellij.cidr.projectModel"/>
         <plugin id="com.intellij.modules.clion"/>
         <plugin id="com.intellij.nativeDebug"/>
         <plugin id="com.intellij.clion-compdb"/>
     </dependencies>
+
+    <extensions defaultExtensionNs="cidr.lang">
+        <!-- Claims only the ARM Compiler family (armcc / armcl / armclang),
+             ahead of the platform's version-based resolver: armclang's banner
+             says "clang" and would otherwise be routed through the generic
+             Clang kind. Every other compiler keeps the platform chain. -->
+        <compilerResolver implementation="io.xmake.clion.compdb.XMakeCompilerResolver" order="first"/>
+        <compilerKindProvider implementation="io.xmake.clion.compdb.XMakeCompilerKindProvider"/>
+    </extensions>
 
     <extensions defaultExtensionNs="io.xmake">
         <debugSupport implementation="io.xmake.clion.ClionDebugSupport"/>

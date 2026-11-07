@@ -19,13 +19,24 @@
  */
 package io.xmake.clion.compdb
 
+import com.intellij.openapi.Disposable
 import com.intellij.openapi.components.service
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.startup.ProjectActivity
+import com.intellij.openapi.util.Disposer
+import io.xmake.run.command.compileCommandsFile
 
 class XMakeCompDBAutoLinkActivity : ProjectActivity {
     override suspend fun execute(project: Project) {
         if (project.isDisposed) return
+        // The disposer below cannot read the project's settings, so the artifact
+        // this project resolves is recorded while the services are still alive,
+        // and a claim from an earlier session is carried into this one.
+        hydratePersistedClaim(project)
+        recordArtifactPath(project, compileCommandsFile(project)?.toString())
+        // Registered for the project's disposal, which runs after the compilation
+        // database storage has flushed its last save, so the drop cannot be undone.
+        Disposer.register(project, Disposable { dropCompilationDatabaseStorageIfClaimed(project) })
         project.service<XMakeCompDBToolchainBindingService>().bindBeforeLink()
         autoLinkCompilationDatabase(project)
     }

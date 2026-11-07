@@ -119,3 +119,9 @@ fun compileCommandsFile(project: Project): Path? = runCatching {
         compileCommandsGeneratedPath(XMakeSettings.getInstance(project).state.compileCommandsPath),
     )
 }.getOrNull()
+
+fun compileCommandsWorkingDirectory(project: Project): String? =
+    compileCommandsContext(project)?.workingDirectory
+
+fun compileCommandsHost(project: Project): ToolkitHost? =
+    compileCommandsContext(project)?.host
