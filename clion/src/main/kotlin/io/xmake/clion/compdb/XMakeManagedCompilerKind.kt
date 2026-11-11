@@ -518,8 +518,11 @@ private class XMakeManagedCompiler(
 
     /** The flags the knowledge probe runs with: the command's include
      *  directories plus their parents, and the flags that decide which macros
-     *  the compiler predefines. Dropping them would measure the compiler's
-     *  default configuration instead of the command's: armclang without
+     *  the compiler exposes, including its -D/-U. The parser consumes
+     *  CompilerInfo.defines, so a project define left only in the switches
+     *  would never reach its macro table. Dropping these flags would measure
+     *  the compiler's default configuration instead of the command's:
+     *  armclang without
      *  "-mcpu=cortex-m7" reports "__ARM_ARCH 4" and no "__ARM_ARCH_7EM__", and
      *  without "-std=c99" it reports C17. The identity flags are also what a
      *  compiler refuses to run without — armcc fails preprocessing with
@@ -543,6 +546,11 @@ private class XMakeManagedCompiler(
                 }
                 sdcc && (argument in SDCC_PORT_FLAGS || argument.startsWith("--model-")) ->
                     preprocessor += argument
+                argument == "-D" || argument == "-U" -> {
+                    preprocessor += argument
+                    if (index < arguments.size) preprocessor += arguments[index++]
+                }
+                argument.startsWith("-D") || argument.startsWith("-U") -> preprocessor += argument
                 argument in probeStandaloneFlags -> preprocessor += argument
                 probeFlagPrefixes.any { argument.startsWith(it) } -> preprocessor += argument
                 else -> {}
