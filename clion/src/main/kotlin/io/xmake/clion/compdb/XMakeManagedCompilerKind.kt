@@ -477,7 +477,7 @@ private class XMakeManagedCompiler(
                 switches.getList(CidrCompilerSwitches.Format.RAW) +
                         ARMCC_FORGED_MACROS.map { "-U$it" } +
                         COMPILER_IDENTITY_UNDEFINES +
-                        listOf("-fshort-enums", "-fshort-wchar") +
+                        armccTypeFlags(arguments) +
                         (armCpu?.parserFlags ?: emptyList()) +
                         preincludes +
                         listOfNotNull(armCpu?.let { "--target=${it.triple}" }),
@@ -507,6 +507,18 @@ private class XMakeManagedCompiler(
             0,
             emptyList(),
         )
+    }
+
+    /** armcc's type-model switches. The defaults are unsigned char, the
+     *  smallest enum type, and 16-bit wchar_t; the parser defaults already
+     *  match the first, but the other two have to be stated explicitly. */
+    private fun armccTypeFlags(arguments: List<String>): List<String> = buildList {
+        add(if ("--enum_is_int" in arguments) "-fno-short-enums" else "-fshort-enums")
+        add(if ("--wchar32" in arguments) "-fno-short-wchar" else "-fshort-wchar")
+        when {
+            "--signed_chars" in arguments -> add("-fsigned-char")
+            "--unsigned_chars" in arguments -> add("-funsigned-char")
+        }
     }
 
     /** armcc's --preinclude and SDCC's --include are not clang flags; clangd
@@ -709,7 +721,8 @@ private class XMakeManagedCompiler(
     private val probeStandaloneFlags = setOf(
         "-mthumb", "-marm", "-mbig-endian", "-mlittle-endian",
         "-c99", "--c99", "-c90", "--c90", "-cpp", "--cpp", "--cpp11", "-cpp11",
-        "--gnu",
+        "--gnu", "--signed_chars", "--unsigned_chars", "--enum_is_int",
+        "--wchar16", "--wchar32",
     )
 
     private val probeFlagPrefixes = listOf(
@@ -730,7 +743,10 @@ private class XMakeManagedCompiler(
 
     /** Parser-only switches the real compilers reject; the compile-file action
      *  drops them through [XMakeManagedCompiler.createOptionsFilter]. */
-    private val PARSER_ONLY_SWITCHES = setOf("-fshort-enums", "-fshort-wchar", "-ffreestanding")
+    private val PARSER_ONLY_SWITCHES = setOf(
+        "-fshort-enums", "-fno-short-enums", "-fshort-wchar", "-fno-short-wchar",
+        "-fsigned-char", "-funsigned-char", "-ffreestanding",
+    )
     private val PARSER_ONLY_VALUE_SWITCHES = setOf("--target", "-mfpu", "-mfloat-abi", "-include")
     private val PARSER_ONLY_PREFIXES = listOf("--target=", "-mfpu=", "-mfloat-abi=")
 
