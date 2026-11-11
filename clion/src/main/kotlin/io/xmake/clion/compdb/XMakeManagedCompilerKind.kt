@@ -166,15 +166,26 @@ class XMakeArmccSwitchBuilder(builder: CidrSwitchBuilder) :
     // AC5 has no C++ standard switch and no C11 or later: the newest it knows
     // is C99, so newer C levels fall back to it instead of being dropped.
     override fun withLanguageStandard(standard: OCLanguageStandard) = when (standard) {
-        OCLanguageStandard.C89, OCLanguageStandard.GNU_C89, OCLanguageStandard.ISO9899 ->
-            withSwitch("--c90")
-        OCLanguageStandard.C99, OCLanguageStandard.GNU_C99,
-        OCLanguageStandard.C11, OCLanguageStandard.GNU_C11,
-        OCLanguageStandard.C17, OCLanguageStandard.GNU_C17,
-        OCLanguageStandard.C23, OCLanguageStandard.GNU_C23,
+        OCLanguageStandard.C89, OCLanguageStandard.ISO9899 -> withSwitch("--c90")
+        OCLanguageStandard.GNU_C89 -> withGnu("--c90")
+        OCLanguageStandard.C99, OCLanguageStandard.C11,
+        OCLanguageStandard.C17, OCLanguageStandard.C23,
         -> withSwitch("--c99")
+        OCLanguageStandard.GNU_C99, OCLanguageStandard.GNU_C11,
+        OCLanguageStandard.GNU_C17, OCLanguageStandard.GNU_C23,
+        -> withGnu("--c99")
         else -> this
     }
+
+    /** AC5 has no separate GNU language level: GNU standards are C90/C99 with
+     *  --gnu, which is what makes the compiler define __GNUC__ and accept the
+     *  GNU extensions the parser already handles. */
+    private fun withGnu(level: String): XMakeArmccSwitchBuilder {
+        withSwitch(level)
+        withSwitch("--gnu")
+        return this
+    }
+
     override fun withOptimizationLevel(level: Int) = withSwitch("-O$level")
     override fun withDebugInfo(level: Int) = withSwitch("-g")
     override fun withDisableOptimization() = withSwitch("-O0")
@@ -265,10 +276,16 @@ class XMakeSdccSwitchBuilder(builder: CidrSwitchBuilder) :
     override fun withUndefMacro(macro: String) = withSwitch("-U$macro")
     override fun withLanguageKind(kind: OCLanguageKind) = this
     override fun withLanguageStandard(standard: OCLanguageStandard) = when (standard) {
-        OCLanguageStandard.C89, OCLanguageStandard.GNU_C89 -> withSwitch("--std-c89")
-        OCLanguageStandard.C11, OCLanguageStandard.GNU_C11 -> withSwitch("--std-c11")
-        OCLanguageStandard.C17, OCLanguageStandard.GNU_C17 -> withSwitch("--std-c17")
-        OCLanguageStandard.C23, OCLanguageStandard.GNU_C23 -> withSwitch("--std-c23")
+        OCLanguageStandard.C89, OCLanguageStandard.ISO9899 -> withSwitch("--std-c89")
+        OCLanguageStandard.GNU_C89 -> withSwitch("--std-sdcc89")
+        OCLanguageStandard.C99 -> withSwitch("--std-c99")
+        OCLanguageStandard.GNU_C99 -> withSwitch("--std-sdcc99")
+        OCLanguageStandard.C11 -> withSwitch("--std-c11")
+        OCLanguageStandard.GNU_C11 -> withSwitch("--std-sdcc11")
+        OCLanguageStandard.C17 -> withSwitch("--std-c17")
+        OCLanguageStandard.GNU_C17 -> withSwitch("--std-sdcc17")
+        OCLanguageStandard.C23 -> withSwitch("--std-c23")
+        OCLanguageStandard.GNU_C23 -> withSwitch("--std-sdcc23")
         else -> withSwitch("--std-c99")
     }
     override fun withOptimizationLevel(level: Int) =
@@ -439,17 +456,19 @@ private class XMakeManagedCompiler(
         // flags with a warning; the xmake build keeps the artifact's own
         // command line.
         //
-        // clangd's driver defines __GNUC__ and __clang__ (and the AVR identity
-        // macros for the AVR target) although neither compiler defines them.
-        // Undefine them so conditional code takes the branches the real
-        // compiler takes; armclang really is a clang and keeps them.
+        // clangd's driver defines its own __GNUC__/__clang__ identity (and the
+        // AVR identity macros for the AVR target). Undefine them so conditional
+        // code takes the branches the real compiler takes; armclang really is
+        // a clang and keeps them. The measured table re-adds the GNU identity
+        // for armcc --gnu, which genuinely defines __GNUC__ and its version
+        // macros.
         val preincludes =
             if (family == CompilerFamily.ARMCLANG) emptyList() else preincludeSwitches(arguments)
         val effectiveSwitches = when (family) {
             CompilerFamily.ARMCC -> CidrCompilerSwitches(
                 switches.getList(CidrCompilerSwitches.Format.RAW) +
                         ARMCC_FORGED_MACROS.map { "-U$it" } +
-                        listOf("-U__GNUC__", "-U__clang__") +
+                        COMPILER_IDENTITY_UNDEFINES +
                         listOf("-fshort-enums", "-fshort-wchar") +
                         (armCpu?.parserFlags ?: emptyList()) +
                         preincludes +
@@ -458,11 +477,9 @@ private class XMakeManagedCompiler(
             CompilerFamily.SDCC -> CidrCompilerSwitches(
                 switches.getList(CidrCompilerSwitches.Format.RAW) +
                         preincludes +
+                        listOf("-ffreestanding", "--target=avr") +
+                        COMPILER_IDENTITY_UNDEFINES +
                         listOf(
-                            "-ffreestanding",
-                            "--target=avr",
-                            "-U__GNUC__",
-                            "-U__clang__",
                             "-U__AVR__",
                             "-U__AVR_ARCH__",
                             "-U__AVR_2_BYTE_PC__",
@@ -682,7 +699,7 @@ private class XMakeManagedCompiler(
 
     private val probeStandaloneFlags = setOf(
         "-mthumb", "-marm", "-mbig-endian", "-mlittle-endian",
-        "-c99", "--c99", "-c90", "--c90", "-cpp", "--cpp",
+        "-c99", "--c99", "-c90", "--c90", "-cpp", "--cpp", "--gnu",
     )
 
     private val probeFlagPrefixes = listOf(
@@ -725,6 +742,16 @@ private class XMakeManagedCompiler(
         "__ARM_NO_IMAGINARY_TYPE", "__ARM_PCS", "__ARM_PCS_VFP", "__ARM_PROMISE",
         "__ARM_VFPV2__", "__ARM_VFPV3__", "__ARM_VFPV4__", "__VFP_FP__",
         "__thumb2__",
+    )
+
+    /** The clang driver's own identity macros. They are removed for compilers
+     *  that do not define them, and re-added from the measured table when the
+     *  compiler's GNU mode really does define them (armcc --gnu). */
+    private val COMPILER_IDENTITY_UNDEFINES = listOf(
+        "-U__GNUC__", "-U__GNUC_MINOR__", "-U__GNUC_PATCHLEVEL__",
+        "-U__GNUC_STDC_INLINE__", "-U__GNUC_GNU_INLINE__",
+        "-U__clang__", "-U__clang_major__", "-U__clang_minor__",
+        "-U__clang_patchlevel__", "-U__clang_version__",
     )
 
     /** The include flags the knowledge probe runs with: every include
