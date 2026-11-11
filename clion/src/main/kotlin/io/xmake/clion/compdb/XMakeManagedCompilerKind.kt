@@ -545,6 +545,11 @@ private class XMakeManagedCompiler(
         // clang has -fno-wchar for the C++ builtin type only. In C, wchar_t is
         // a library typedef, so --no_wchar there has no parser equivalent.
         if (cpp && "--no_wchar" in arguments) add("-fno-wchar")
+        if (cpp) {
+            // AC5 disables exceptions and enables RTTI by default.
+            add(if ("--exceptions" in arguments) "-fexceptions" else "-fno-exceptions")
+            if ("--no_rtti" in arguments) add("-fno-rtti")
+        }
     }
 
     /** armcc's --preinclude and SDCC's --include are not clang flags; clangd
@@ -749,6 +754,7 @@ private class XMakeManagedCompiler(
         "-c99", "--c99", "-c90", "--c90", "-cpp", "--cpp", "--cpp11", "-cpp11",
         "--gnu", "--signed_chars", "--unsigned_chars", "--enum_is_int",
         "--wchar16", "--wchar32", "--using_std", "--no_using_std", "--no_wchar",
+        "--exceptions", "--no_exceptions", "--rtti", "--no_rtti",
     )
 
     private val probeFlagPrefixes = listOf(
@@ -771,7 +777,8 @@ private class XMakeManagedCompiler(
      *  drops them through [XMakeManagedCompiler.createOptionsFilter]. */
     private val PARSER_ONLY_SWITCHES = setOf(
         "-fshort-enums", "-fno-short-enums", "-fshort-wchar", "-fno-short-wchar",
-        "-fsigned-char", "-funsigned-char", "-fno-wchar", "-ffreestanding",
+        "-fsigned-char", "-funsigned-char", "-fno-wchar",
+        "-fexceptions", "-fno-exceptions", "-fno-rtti", "-ffreestanding",
     )
     private val PARSER_ONLY_VALUE_SWITCHES = setOf("--target", "-mfpu", "-mfloat-abi", "-include")
     private val PARSER_ONLY_PREFIXES = listOf("--target=", "-mfpu=", "-mfloat-abi=")
