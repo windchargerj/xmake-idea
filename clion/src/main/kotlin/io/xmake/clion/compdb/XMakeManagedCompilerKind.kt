@@ -653,9 +653,10 @@ private class XMakeManagedCompiler(
             val value = fpu.lowercase()
             val unit = fpuUnit(value)
             val abi = when {
+                value.startsWith("softvfp") && unit == "softvfp" -> "soft"
                 softFp -> "softfp"
                 hardFp -> "hard"
-                value.startsWith("softvfp") && unit != null && unit != "softvfp" -> "softfp"
+                value.startsWith("softvfp") && unit != null -> "softfp"
                 value.startsWith("softvfp") || value == "none" -> "soft"
                 else -> "hard"
             }
