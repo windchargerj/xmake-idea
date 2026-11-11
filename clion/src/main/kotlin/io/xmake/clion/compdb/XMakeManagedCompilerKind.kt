@@ -644,9 +644,24 @@ private class XMakeManagedCompiler(
         val base = spec.substringBefore('.').lowercase()
         val suffix = spec.substringAfter('.', "").lowercase()
         val triple = when (base) {
-            "cortex-m0", "cortex-m0plus", "cortex-m1" -> "thumbv6m-none-eabi"
-            "cortex-m3" -> "thumbv7m-none-eabi"
-            "cortex-m4", "cortex-m7" -> "thumbv7em-none-eabi"
+            "4" -> "armv4-none-eabi"
+            "4t", "arm7tdmi", "arm7tdmi-s", "arm720t",
+            "arm9tdmi", "arm920t", "arm922t",
+            -> "armv4t-none-eabi"
+            "5t" -> "armv5t-none-eabi"
+            "5te", "arm9e-s", "arm946e-s", "arm966e-s" -> "armv5te-none-eabi"
+            "5tej", "arm7ej-s", "arm926ej-s" -> "armv5tej-none-eabi"
+            "6" -> "armv6-none-eabi"
+            "6k" -> "armv6k-none-eabi"
+            "6t2" -> "armv6t2-none-eabi"
+            "6z" -> "armv6z-none-eabi"
+            "6-m", "6s-m", "cortex-m0", "cortex-m0plus", "cortex-m1", "sc000",
+            -> "thumbv6m-none-eabi"
+            "7" -> "armv7-none-eabi"
+            "7-a" -> "armv7a-none-eabi"
+            "7-r", "cortex-r4", "cortex-r4f" -> "armv7r-none-eabi"
+            "7-m", "cortex-m3", "cortex-m3-rev0", "sc300" -> "thumbv7m-none-eabi"
+            "7e-m", "cortex-m4", "cortex-m7" -> "thumbv7em-none-eabi"
             "cortex-m23" -> "thumbv8m.base-none-eabi"
             "cortex-m33" -> "thumbv8m.main-none-eabi"
             else -> "arm-none-eabi"
@@ -709,6 +724,7 @@ private class XMakeManagedCompiler(
             cpuSuffix == "fp.dp" -> "fpv5-d16"
             cpuSuffix == "fp.sp" && core in setOf("cortex-m4") -> "fpv4-sp-d16"
             cpuSuffix == "fp.sp" -> "fpv5-sp-d16"
+            core == "cortex-r4f" -> "vfpv3-d16"
             else -> null
         }
         val abi = when {
@@ -791,6 +807,11 @@ private class XMakeManagedCompiler(
         "__ARMEL__", "__ARM_32BIT_STATE", "__ARM_ACLE",
         "__ARM_ARCH", "__ARM_ARCH_PROFILE",
         "__ARM_ARCH_ISA_ARM", "__ARM_ARCH_ISA_THUMB",
+        "__ARM_ARCH_4__", "__ARM_ARCH_4T__",
+        "__ARM_ARCH_5T__", "__ARM_ARCH_5TE__", "__ARM_ARCH_5TEJ__",
+        "__ARM_ARCH_6__", "__ARM_ARCH_6J__", "__ARM_ARCH_6K__",
+        "__ARM_ARCH_6Z__", "__ARM_ARCH_6T2__",
+        "__ARM_ARCH_7__", "__ARM_ARCH_7A__", "__ARM_ARCH_7R__",
         "__ARM_ARCH_6M__", "__ARM_ARCH_7M__", "__ARM_ARCH_7EM__",
         "__ARM_ARCH_8M_BASE__", "__ARM_ARCH_8M_MAIN__", "__ARM_ARCH_EXT_IDIV__",
         "__ARM_FEATURE_CLZ", "__ARM_FEATURE_COPROC", "__ARM_FEATURE_DSP",
