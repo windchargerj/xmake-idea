@@ -44,6 +44,19 @@ import java.io.File
 
 private val Log = Logger.getInstance("io.xmake.clion.compdb.XMakeManagedCompiler")
 
+/** armcc's --using_std injects an implicit using-directive for std after the
+ *  standard headers. An empty forward declaration plus the directive gives the
+ *  parser the same name lookup without forcing a standard header into every
+ *  translation unit. */
+private val ARMCC_USING_STD_HEADER: File? by lazy {
+    runCatching {
+        File.createTempFile("xmake-armcc-using-std", ".h").apply {
+            writeText("namespace std {}\nusing namespace std;\n")
+            deleteOnExit()
+        }
+    }.getOrNull()
+}
+
 /** Admits this plugin's compiler kinds into the workspace through the public
  *  compilerKindProvider extension point. */
 class XMakeCompilerKindProvider : OCCompilerKindProvider {
@@ -472,12 +485,22 @@ private class XMakeManagedCompiler(
         // macros.
         val preincludes =
             if (family == CompilerFamily.ARMCLANG) emptyList() else preincludeSwitches(arguments)
+        val usingStdHeader = ARMCC_USING_STD_HEADER
+        val usingStd =
+            if (family == CompilerFamily.ARMCC && kind.isCpp &&
+                "--using_std" in arguments && usingStdHeader != null
+            ) {
+                listOf("-include", usingStdHeader.absolutePath)
+            } else {
+                emptyList()
+            }
         val effectiveSwitches = when (family) {
             CompilerFamily.ARMCC -> CidrCompilerSwitches(
                 switches.getList(CidrCompilerSwitches.Format.RAW) +
                         ARMCC_FORGED_MACROS.map { "-U$it" } +
                         COMPILER_IDENTITY_UNDEFINES +
-                        armccTypeFlags(arguments) +
+                        armccTypeFlags(arguments, kind.isCpp) +
+                        usingStd +
                         (armCpu?.parserFlags ?: emptyList()) +
                         preincludes +
                         listOfNotNull(armCpu?.let { "--target=${it.triple}" }),
@@ -512,13 +535,16 @@ private class XMakeManagedCompiler(
     /** armcc's type-model switches. The defaults are unsigned char, the
      *  smallest enum type, and 16-bit wchar_t; the parser defaults already
      *  match the first, but the other two have to be stated explicitly. */
-    private fun armccTypeFlags(arguments: List<String>): List<String> = buildList {
+    private fun armccTypeFlags(arguments: List<String>, cpp: Boolean): List<String> = buildList {
         add(if ("--enum_is_int" in arguments) "-fno-short-enums" else "-fshort-enums")
         add(if ("--wchar32" in arguments) "-fno-short-wchar" else "-fshort-wchar")
         when {
             "--signed_chars" in arguments -> add("-fsigned-char")
             "--unsigned_chars" in arguments -> add("-funsigned-char")
         }
+        // clang has -fno-wchar for the C++ builtin type only. In C, wchar_t is
+        // a library typedef, so --no_wchar there has no parser equivalent.
+        if (cpp && "--no_wchar" in arguments) add("-fno-wchar")
     }
 
     /** armcc's --preinclude and SDCC's --include are not clang flags; clangd
@@ -714,7 +740,7 @@ private class XMakeManagedCompiler(
      *  stdout. */
     private val probeValueFlags = setOf(
         "--cpu", "--target", "--fpu", "--apcs",
-        "--preinclude", "--include",
+        "--preinclude", "--include", "--gnu_version",
         "-std", "--std", "-mcpu", "-march", "-mfpu", "-mfloat-abi",
     )
 
@@ -722,13 +748,13 @@ private class XMakeManagedCompiler(
         "-mthumb", "-marm", "-mbig-endian", "-mlittle-endian",
         "-c99", "--c99", "-c90", "--c90", "-cpp", "--cpp", "--cpp11", "-cpp11",
         "--gnu", "--signed_chars", "--unsigned_chars", "--enum_is_int",
-        "--wchar16", "--wchar32",
+        "--wchar16", "--wchar32", "--using_std", "--no_using_std", "--no_wchar",
     )
 
     private val probeFlagPrefixes = listOf(
         "-std=", "--std=", "--std-",
         "-mcpu=", "-march=", "-mfpu=", "-mfloat-abi=",
-        "--target=", "--cpu=", "--fpu=", "--apcs=",
+        "--target=", "--cpu=", "--fpu=", "--apcs=", "--gnu_version=",
         "--preinclude=", "--include=",
     )
 
@@ -745,7 +771,7 @@ private class XMakeManagedCompiler(
      *  drops them through [XMakeManagedCompiler.createOptionsFilter]. */
     private val PARSER_ONLY_SWITCHES = setOf(
         "-fshort-enums", "-fno-short-enums", "-fshort-wchar", "-fno-short-wchar",
-        "-fsigned-char", "-funsigned-char", "-ffreestanding",
+        "-fsigned-char", "-funsigned-char", "-fno-wchar", "-ffreestanding",
     )
     private val PARSER_ONLY_VALUE_SWITCHES = setOf("--target", "-mfpu", "-mfloat-abi", "-include")
     private val PARSER_ONLY_PREFIXES = listOf("--target=", "-mfpu=", "-mfloat-abi=")
