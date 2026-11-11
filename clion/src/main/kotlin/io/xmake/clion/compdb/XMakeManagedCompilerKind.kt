@@ -46,7 +46,7 @@ private val Log = Logger.getInstance("io.xmake.clion.compdb.XMakeManagedCompiler
  *  compilerKindProvider extension point. */
 class XMakeCompilerKindProvider : OCCompilerKindProvider {
     override fun getCompilerKinds(): List<OCCompilerKind> =
-        listOf(XMakeArmccCompilerKind, XMakeArmclangCompilerKind)
+        listOf(XMakeArmccCompilerKind, XMakeArmclangCompilerKind, XMakeSdccCompilerKind)
 }
 
 /** ARM Compiler 5 (armcc). An EDG frontend: it never defines __GNUC__, owns
@@ -113,6 +113,33 @@ object XMakeArmclangCompilerKind : OCCompilerKind {
     )
 
     private fun readResolve(): Any = XMakeArmclangCompilerKind
+}
+
+/** SDCC, the retargetable 8051/Z80/STM8 compiler. Claimed for sdcc
+ *  executables. */
+object XMakeSdccCompilerKind : OCCompilerKind {
+
+    override fun getDisplayName() = "SDCC"
+
+    override fun resolveLanguage(arguments: List<String>): OCLanguageKind? = null
+
+    override fun getSwitchBuilder(builder: CidrSwitchBuilder) = XMakeSdccSwitchBuilder(builder)
+
+    override fun getCompilerInstance(
+        project: Project,
+        cCompilerExecutable: File,
+        cxxCompilerExecutable: File,
+        environment: CidrToolEnvironment,
+        tempFilesPool: TempFilesPool,
+    ): OCCompiler = XMakeManagedCompiler(
+        File(drvfsToWindows(cCompilerExecutable.path)),
+        includeBaseDirectory(project),
+        compileCommandsHost(project),
+        project,
+        CompilerFamily.SDCC,
+    )
+
+    private fun readResolve(): Any = XMakeSdccCompilerKind
 }
 
 /** armcc switch spellings, verified against ARM Compiler 5.06: "-I<dir>",
@@ -185,9 +212,43 @@ class XMakeArmclangSwitchBuilder(builder: CidrSwitchBuilder) :
     override fun withResponseFile(file: String) = withSwitch("@$file")
 }
 
+/** SDCC flags, verified against SDCC 4.6: "-I<dir>", "-D", "-U", "-o<file>",
+ *  "--std-c99"/"--std-c11", "--debug", "--opt-code-speed". */
+class XMakeSdccSwitchBuilder(builder: CidrSwitchBuilder) :
+    CompilerSpecificSwitchBuilder(builder) {
+
+    override fun withIncludePath(path: String) = withSwitch("-I$path")
+    override fun withSystemIncludePath(path: String) = withIncludePath(path)
+    override fun withQuoteIncludePath(path: String) = withIncludePath(path)
+    override fun withFrameworkSearchPath(path: String) = this
+    override fun withSystemFrameworkSearchPath(path: String) = this
+    override fun withNoStdInc() = withSwitch("--nostdinc")
+    override fun withForceInclude(file: String) = withSwitch("--include=$file")
+    override fun withMacro(name: String, value: String?) =
+        withSwitch(if (value != null) "-D$name=$value" else "-D$name")
+    override fun withMacro(name: String) = withSwitch("-D$name")
+    override fun withUndefMacro(macro: String) = withSwitch("-U$macro")
+    override fun withLanguageKind(kind: OCLanguageKind) = this
+    override fun withLanguageStandard(standard: OCLanguageStandard) = when (standard) {
+        OCLanguageStandard.C89, OCLanguageStandard.GNU_C89 -> withSwitch("--std-c89")
+        OCLanguageStandard.C11, OCLanguageStandard.GNU_C11 -> withSwitch("--std-c11")
+        OCLanguageStandard.C17, OCLanguageStandard.GNU_C17 -> withSwitch("--std-c17")
+        OCLanguageStandard.C23, OCLanguageStandard.GNU_C23 -> withSwitch("--std-c23")
+        else -> withSwitch("--std-c99")
+    }
+    override fun withOptimizationLevel(level: Int) =
+        if (level > 0) withSwitch("--opt-code-speed") else this
+    override fun withDebugInfo(level: Int) = withSwitch("--debug")
+    override fun withDisableOptimization() = this
+    override fun withSyntaxOnly() = this
+    override fun withObjectFile(file: String) = withSwitch("-o$file")
+    override fun withExecutable(file: String) = withSwitch("-o$file")
+    override fun withResponseFile(file: String) = this
+}
+
 /** The compiler families that share the measurement; the dialect, target and
  *  probe handling differ per frontend. */
-private enum class CompilerFamily { ARMCC, ARMCLANG }
+private enum class CompilerFamily { ARMCC, ARMCLANG, SDCC }
 
 /** Formats the measured knowledge into the workspace contract. The knowledge
  *  is measured once by [CompilerKnowledge]; this class adds the dialect
@@ -274,19 +335,59 @@ private class XMakeManagedCompiler(
             features[OCCompilerFeatures.LANGUAGE_STANDARD] =
                 mapLevel(language.level, kind.isCpp) as Any
         }
-        // Both frontends build for the ARM bare-metal triple.
-        features[OCCompilerFeatures.CLANG_TARGET] = "arm-none-eabi"
+        // The ARM frontends build for the ARM bare-metal triple. SDCC's mcs51
+        // port has no clang target; AVR is the 16-bit target JetBrains uses for
+        // SDCC in its own custom-compiler examples (int=2, long=4, pointer=2,
+        // double=4). The real 8051 generic pointer is 3 bytes and big-endian;
+        // neither is representable by any clang target, so those two properties
+        // remain approximations.
+        features[OCCompilerFeatures.CLANG_TARGET] =
+            if (family == CompilerFamily.SDCC) "avr" else "arm-none-eabi"
         // armcc is an EDG frontend that never defines __GNUC__: the dialect
         // host kind is declared through the feature channel, not through an
         // injected __GNUC__ macro, which would flip every "#ifdef __GNUC__"
         // branch in user code and vendor headers to a path the real compiler
         // does not take. armclang defines __GNUC__ itself, so it needs no
-        // declaration.
-        if (family == CompilerFamily.ARMCC) {
+        // declaration. The host kind is also what lets the engine adopt
+        // CLANG_TARGET for configurations without an explicit command; a
+        // custom-compiler kind that sets only the target is parsed as the host
+        // triple (verified against CLion's own SDCC example). SDCC is a
+        // GCC-compatible compiler, so the same host kind is the right dialect
+        // gate for it.
+        if (family == CompilerFamily.ARMCC || family == CompilerFamily.SDCC) {
             features[OCCompilerFeatures.HostCompilerKind.HOST_COMPILER_KIND] = ClangCompilerKind
         }
+        // SDCC reports only the float sizes; the integer model comes from the
+        // mcs51 port. The features carry the real sizes for consumers that read
+        // them; the parser follows the AVR target, whose pointer is 2 bytes.
+        if (family == CompilerFamily.SDCC) {
+            features[OCCompilerFeatures.TypeSize.INT] = 2.toShort()
+            features[OCCompilerFeatures.TypeSize.SHORT] = 2.toShort()
+            features[OCCompilerFeatures.TypeSize.LONG] = 4.toShort()
+            features[OCCompilerFeatures.TypeSize.POINTER] = 3.toShort()
+            features[OCCompilerFeatures.TypeSize.DOUBLE] = 4.toShort()
+        }
+        // 8051 code is freestanding: a non-int main is what the vendor runtime
+        // declares, and clangd rejects it in hosted mode. sdcc itself ignores
+        // the switch with a warning, and the syntax probe builds its own
+        // command from curated flags anyway.
+        //
+        // The target also has to be spelled out on the command: for an explicit
+        // compile command the engine infers the triple from the driver and the
+        // command line (armcc's --cpu is understood, sdcc's -mmcs51 is not), so
+        // the CLANG_TARGET feature only covers configurations without a
+        // command. This switch reaches the parser only; the build keeps the
+        // artifact's own command line.
+        val effectiveSwitches = if (family == CompilerFamily.SDCC) {
+            CidrCompilerSwitches(
+                switches.getList(CidrCompilerSwitches.Format.RAW) +
+                        listOf("-ffreestanding", "--target=avr"),
+            )
+        } else {
+            switches
+        }
         return CompilerInfo(
-            switches,
+            effectiveSwitches,
             defines,
             features,
             searchPaths,
@@ -310,6 +411,10 @@ private class XMakeManagedCompiler(
      *  given". armclang falls back to the insight target when the command
      *  carries none. */
     private fun probeFlags(arguments: List<String>, dirs: List<File>): List<String> {
+        // sdcc's "-m<port>" selects a port its preprocessor rejects when the
+        // port is not its default ("cannot generate code for target 'arm'"),
+        // so standalone -m flags are not replayed for it.
+        val sdcc = family == CompilerFamily.SDCC
         val preprocessor = mutableListOf<String>()
         var index = 0
         while (index < arguments.size) {
@@ -319,7 +424,8 @@ private class XMakeManagedCompiler(
                     preprocessor += argument
                     preprocessor += arguments[index++]
                 }
-                argument in probeStandaloneFlags -> preprocessor += argument
+                argument in probeStandaloneFlags && !(sdcc && argument.startsWith("-m")) ->
+                    preprocessor += argument
                 probeFlagPrefixes.any { argument.startsWith(it) } -> preprocessor += argument
                 else -> {}
             }
@@ -444,6 +550,27 @@ private fun CompilerFamily.dialectDefines(): List<String> = when (this) {
         "#define __forceinline",
     )
     CompilerFamily.ARMCLANG -> emptyList()
+    CompilerFamily.SDCC -> listOf(
+        // Storage qualifiers and SFR declarations from the sdcc manual.
+        "#define __data",
+        "#define __code",
+        "#define __idata",
+        "#define __pdata",
+        "#define __xdata",
+        "#define __sfr volatile unsigned char",
+        "#define __sbit volatile unsigned char",
+        // __at(0x80) is used after the type in SFR declarations and after the
+        // name in variables; erasing it parses both, and the placement itself
+        // is not needed for code insight.
+        "#define __at(x)",
+        "#define __interrupt",
+        "#define __interrupt(x)",
+        "#define __using",
+        "#define __using(x)",
+        "#define __reentrant",
+        "#define __critical",
+        "#define __naked",
+    )
 }
 
 /** The directory the compile-commands entries run the compiler from, which a

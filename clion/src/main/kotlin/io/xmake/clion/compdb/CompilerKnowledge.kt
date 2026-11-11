@@ -337,6 +337,8 @@ internal object CompilerKnowledge {
         "__ARM_FP", "__ARM_VFPV4__", "__ARM_PCS_VFP",
         // EDG frontend (armcc)
         "__EDG__", "__EDG_VERSION__", "__EDG_SIZE_TYPE__", "__EDG_PTRDIFF_TYPE__",
+        // SDCC
+        "__SDCC", "__SDCC_VERSION",
         // Size and type layout
         "__sizeof_int", "__sizeof_long", "__sizeof_ptr",
         // Standard C and C++

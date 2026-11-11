@@ -25,14 +25,14 @@ import com.jetbrains.cidr.lang.workspace.compiler.OCCompilerKind
 import com.jetbrains.cidr.lang.workspace.compiler.resolver.OCCompilerResolver
 import java.nio.file.Path
 
-/** Claims the two ARM Compiler frontends ahead of the platform's version-based
- *  resolver: armcc is an EDG frontend and armclang is a clang, so they are not
- *  one family. armclang reports a banner containing "clang", so the version
- *  resolver would otherwise route it through the generic Clang kind and its
- *  ARM target and GNU-dialect handling would never run. No other name is
- *  claimed: every compiler this plugin does not own — gcc, clang, MSVC, Intel,
- *  IAR — reaches the platform chain, and a compiler no resolver claims simply
- *  gets no kind. */
+/** Claims the compilers this plugin owns ahead of the platform's version-based
+ *  resolver: the two ARM Compiler frontends (armcc is an EDG frontend and
+ *  armclang is a clang, so they are not one family) and SDCC. armclang reports
+ *  a banner containing "clang", so the version resolver would otherwise route
+ *  it through the generic Clang kind and its ARM target and GNU-dialect
+ *  handling would never run. No other name is claimed: every compiler this
+ *  plugin does not own — gcc, clang, MSVC, Intel, IAR, Keil C51 — reaches the
+ *  platform chain, and a compiler no resolver claims simply gets no kind. */
 class XMakeCompilerResolver : OCCompilerResolver {
 
     override fun resolveOrNull(
@@ -52,6 +52,11 @@ class XMakeCompilerResolver : OCCompilerResolver {
                 markClaimedCompiler(project)
                 XMakeArmclangCompilerKind
             }
+            // SDCC.
+            name.startsWith("sdcc") -> {
+                markClaimedCompiler(project)
+                XMakeSdccCompilerKind
+            }
             else -> null
         }
     }
@@ -64,7 +69,8 @@ internal fun claimedCompilerIn(compileCommands: String): Boolean {
     val known = listOf("gcc", "g++", "clang", "clang++", "cl.exe", "clang-cl", "icx", "icpx", "dpcpp")
     val lower = compileCommands.lowercase()
     return known.none { it in lower } &&
-            ("armcc" in lower || "armcl" in lower || ".exe" in lower || "-E" in lower)
+            ("armcc" in lower || "armcl" in lower || "sdcc" in lower ||
+                    ".exe" in lower || "-E" in lower)
 }
 
 /** Marks the project as one where this plugin supplied a compiler kind. The
