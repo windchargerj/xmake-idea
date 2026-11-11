@@ -647,7 +647,7 @@ private class XMakeManagedCompiler(
             val abi = when {
                 softFp -> "softfp"
                 hardFp -> "hard"
-                value.startsWith("softvfp") && unit != null -> "softfp"
+                value.startsWith("softvfp") && unit != null && unit != "softvfp" -> "softfp"
                 value.startsWith("softvfp") || value == "none" -> "soft"
                 else -> "hard"
             }
