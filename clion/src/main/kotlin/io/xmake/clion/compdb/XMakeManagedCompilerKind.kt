@@ -38,8 +38,7 @@ import com.jetbrains.cidr.lang.workspace.compiler.OCOptionsFilteringCapable
 import com.jetbrains.cidr.lang.workspace.compiler.TempFilesPool
 import com.jetbrains.cidr.lang.workspace.headerRoots.HeadersSearchPath
 import io.xmake.project.toolkit.ToolkitHost
-import io.xmake.run.command.compileCommandsHost
-import io.xmake.run.command.compileCommandsWorkingDirectory
+import io.xmake.run.command.compileCommandsContext
 import java.io.File
 
 private val Log = Logger.getInstance("io.xmake.clion.compdb.XMakeManagedCompiler")
@@ -96,7 +95,7 @@ object XMakeArmccCompilerKind : OCCompilerKind {
     ): OCCompiler = XMakeManagedCompiler(
         File(drvfsToWindows(cCompilerExecutable.path)),
         includeBaseDirectory(project),
-        compileCommandsHost(project),
+        compileCommandsContext(project)?.host,
         project,
         CompilerFamily.ARMCC,
     )
@@ -130,7 +129,7 @@ object XMakeArmclangCompilerKind : OCCompilerKind {
     ): OCCompiler = XMakeManagedCompiler(
         File(drvfsToWindows(cCompilerExecutable.path)),
         includeBaseDirectory(project),
-        compileCommandsHost(project),
+        compileCommandsContext(project)?.host,
         project,
         CompilerFamily.ARMCLANG,
     )
@@ -157,7 +156,7 @@ object XMakeSdccCompilerKind : OCCompilerKind {
     ): OCCompiler = XMakeManagedCompiler(
         File(drvfsToWindows(cCompilerExecutable.path)),
         includeBaseDirectory(project),
-        compileCommandsHost(project),
+        compileCommandsContext(project)?.host,
         project,
         CompilerFamily.SDCC,
     )
@@ -969,7 +968,7 @@ private fun CompilerFamily.dialectDefines(sdccPort: String? = null): List<String
  *  build writes this in drvfs spelling; the translation lets every local
  *  File operation work. */
 private fun includeBaseDirectory(project: Project): File? =
-    compileCommandsWorkingDirectory(project)?.let { File(drvfsToWindows(it)) }
+    compileCommandsContext(project)?.workingDirectory?.let { File(drvfsToWindows(it)) }
         ?: project.basePath?.let(::File)
 
 /** Translates a WSL drvfs path to its Windows equivalent; every other
