@@ -44,16 +44,18 @@ import java.io.File
 
 private val Log = Logger.getInstance("io.xmake.clion.compdb.XMakeManagedCompiler")
 
-/** armcc's --using_std injects an implicit using-directive for std after the
- *  standard headers. An empty forward declaration plus the directive gives the
- *  parser the same name lookup without forcing a standard header into every
- *  translation unit. */
+/** armcc's --using_std makes std names visible once standard headers are
+ *  included. A parser-only preinclude with an empty forward declaration and a
+ *  using-directive reproduces that lookup without forcing a standard header
+ *  into every translation unit. */
 private val ARMCC_USING_STD_HEADER: File? by lazy {
     runCatching {
         File.createTempFile("xmake-armcc-using-std", ".h").apply {
             writeText("namespace std {}\nusing namespace std;\n")
             deleteOnExit()
         }
+    }.onFailure {
+        Log.warn("Could not create the armcc --using_std preinclude", it)
     }.getOrNull()
 }
 
@@ -485,22 +487,12 @@ private class XMakeManagedCompiler(
         // macros.
         val preincludes =
             if (family == CompilerFamily.ARMCLANG) emptyList() else preincludeSwitches(arguments)
-        val usingStdHeader = ARMCC_USING_STD_HEADER
-        val usingStd =
-            if (family == CompilerFamily.ARMCC && kind.isCpp &&
-                "--using_std" in arguments && usingStdHeader != null
-            ) {
-                listOf("-include", usingStdHeader.absolutePath)
-            } else {
-                emptyList()
-            }
         val effectiveSwitches = when (family) {
             CompilerFamily.ARMCC -> CidrCompilerSwitches(
                 switches.getList(CidrCompilerSwitches.Format.RAW) +
                         ARMCC_FORGED_MACROS.map { "-U$it" } +
                         COMPILER_IDENTITY_UNDEFINES +
-                        armccTypeFlags(arguments, kind.isCpp) +
-                        usingStd +
+                        armccLanguageFlags(arguments, kind.isCpp) +
                         (armCpu?.parserFlags ?: emptyList()) +
                         preincludes +
                         listOfNotNull(armCpu?.let { "--target=${it.triple}" }),
@@ -532,23 +524,29 @@ private class XMakeManagedCompiler(
         )
     }
 
-    /** armcc's type-model switches. The defaults are unsigned char, the
-     *  smallest enum type, and 16-bit wchar_t; the parser defaults already
-     *  match the first, but the other two have to be stated explicitly. */
-    private fun armccTypeFlags(arguments: List<String>, cpp: Boolean): List<String> = buildList {
+    /** The parser switches for armcc's language options. AC5 defaults to
+     *  unsigned char, the smallest enum type, 16-bit wchar_t, no exceptions,
+     *  and RTTI on; --using_std needs a parser-only preinclude. */
+    private fun armccLanguageFlags(arguments: List<String>, cpp: Boolean): List<String> = buildList {
         add(if ("--enum_is_int" in arguments) "-fno-short-enums" else "-fshort-enums")
-        add(if ("--wchar32" in arguments) "-fno-short-wchar" else "-fshort-wchar")
-        when {
-            "--signed_chars" in arguments -> add("-fsigned-char")
-            "--unsigned_chars" in arguments -> add("-funsigned-char")
+        val wcharSize = lastOption(arguments, "--wchar32", "--wchar16")
+        add(if (wcharSize == "--wchar32") "-fno-short-wchar" else "-fshort-wchar")
+        when (lastOption(arguments, "--signed_chars", "--unsigned_chars")) {
+            "--signed_chars" -> add("-fsigned-char")
+            else -> add("-funsigned-char")
         }
+        if (!cpp) return@buildList
         // clang has -fno-wchar for the C++ builtin type only. In C, wchar_t is
         // a library typedef, so --no_wchar there has no parser equivalent.
-        if (cpp && "--no_wchar" in arguments) add("-fno-wchar")
-        if (cpp) {
-            // AC5 disables exceptions and enables RTTI by default.
-            add(if ("--exceptions" in arguments) "-fexceptions" else "-fno-exceptions")
-            if ("--no_rtti" in arguments) add("-fno-rtti")
+        if (lastOption(arguments, "--wchar", "--no_wchar") == "--no_wchar") add("-fno-wchar")
+        val exceptions = lastOption(arguments, "--exceptions", "--no_exceptions") == "--exceptions"
+        add(if (exceptions) "-fexceptions" else "-fno-exceptions")
+        if (lastOption(arguments, "--rtti", "--no_rtti") == "--no_rtti") add("-fno-rtti")
+        if (lastOption(arguments, "--using_std", "--no_using_std") == "--using_std") {
+            ARMCC_USING_STD_HEADER?.let {
+                add("-include")
+                add(it.absolutePath)
+            }
         }
     }
 
@@ -635,14 +633,14 @@ private class XMakeManagedCompiler(
     /** The port a SDCC command selects, if it names one. The default port is
      *  mcs51, which is what the compiler reports when no flag is present. */
     private fun sdccPortOf(arguments: List<String>): String? =
-        arguments.firstOrNull { it in SDCC_PORT_FLAGS }?.removePrefix("-m")
+        arguments.lastOrNull { it in SDCC_PORT_FLAGS }?.removePrefix("-m")
 
     /** The clang triple and parser flags that match armcc's --cpu/--fpu/--apcs.
      *  The driver flags are not clang flags, so without this mapping clangd
      *  infers the oldest ARM triple from __arm__ and parses every core as
      *  armv4t with the wrong FPU model. */
     private fun armCpuOf(arguments: List<String>): ArmCpu? {
-        val spec = cpuOf(arguments) ?: return null
+        val spec = optionValue(arguments, "--cpu") ?: return null
         val base = spec.substringBefore('.').lowercase()
         val suffix = spec.substringAfter('.', "").lowercase()
         val triple = when (base) {
@@ -653,32 +651,34 @@ private class XMakeManagedCompiler(
             "cortex-m33" -> "thumbv8m.main-none-eabi"
             else -> "arm-none-eabi"
         }
-        return ArmCpu(triple, fpuParserFlags(base, suffix, fpuOf(arguments), apcsOf(arguments)))
+        val fpu = optionValue(arguments, "--fpu")
+        val apcs = optionValue(arguments, "--apcs")
+        return ArmCpu(triple, fpuParserFlags(base, suffix, fpu, apcs))
     }
 
-    private fun cpuOf(arguments: List<String>): String? {
-        arguments.forEachIndexed { index, argument ->
-            if (argument == "--cpu" && index + 1 < arguments.size) return arguments[index + 1]
-            if (argument.startsWith("--cpu=")) return argument.removePrefix("--cpu=")
+    /** The last occurrence wins, because the compiler applies options from left
+     *  to right and a profile-level option may be overridden by a target-level
+     *  one. */
+    private fun optionValue(arguments: List<String>, name: String): String? {
+        var value: String? = null
+        var index = 0
+        while (index < arguments.size) {
+            val argument = arguments[index]
+            if (argument == name && index + 1 < arguments.size) {
+                value = arguments[index + 1]
+                index += 2
+            } else {
+                if (argument.startsWith("$name=")) value = argument.removePrefix("$name=")
+                index++
+            }
         }
-        return null
+        return value
     }
 
-    private fun fpuOf(arguments: List<String>): String? {
-        arguments.forEachIndexed { index, argument ->
-            if (argument == "--fpu" && index + 1 < arguments.size) return arguments[index + 1]
-            if (argument.startsWith("--fpu=")) return argument.removePrefix("--fpu=")
-        }
-        return null
-    }
-
-    private fun apcsOf(arguments: List<String>): String? {
-        arguments.forEachIndexed { index, argument ->
-            if (argument == "--apcs" && index + 1 < arguments.size) return arguments[index + 1]
-            if (argument.startsWith("--apcs=")) return argument.removePrefix("--apcs=")
-        }
-        return null
-    }
+    /** The last of [names] on the command line; the compiler applies options from
+     *  left to right, so a later flag overrides an earlier one. */
+    private fun lastOption(arguments: List<String>, vararg names: String): String? =
+        arguments.lastOrNull { it in names }
 
     /** The clang flags for the floating-point unit and calling convention.
      *  armcc spells the softfp variants "SoftVFP+<unit>" and the hardfp ones
@@ -739,10 +739,10 @@ private class XMakeManagedCompiler(
     private data class ArmCpu(val triple: String, val parserFlags: List<String>)
 
     /** Flags that change the predefined macro table and can be replayed on a
-     *  preprocessing run: the target, the architecture, and the language
-     *  standard. Output, dependency and warning flags are deliberately left
-     *  out — "-o" would redirect the probe output away from the captured
-     *  stdout. */
+     *  preprocessing run: the target, architecture, language standard,
+     *  preincludes, and GNU version. Output, dependency and warning flags are
+     *  deliberately left out: "-o" would redirect the probe output away from
+     *  the captured stdout. */
     private val probeValueFlags = setOf(
         "--cpu", "--target", "--fpu", "--apcs",
         "--preinclude", "--include", "--gnu_version",
