@@ -39,18 +39,23 @@ internal fun dropCompilationDatabaseStorageIfClaimed(project: Project) {
     // before the marker existed; it cannot recognize armclang (the document
     // contains "clang"), so it is only a fallback.
     if (!wasCompilerClaimed(project) && !artifactNamesAClaimedCompiler(project)) return
-    // The storage lives under the system dir, keyed by the project name and its
-    // location hash; matching the name prefix finds it without private APIs.
+    // The storage directory is named "<sanitized project name>.<location hash>";
+    // the hash is exact and survives a sanitized name, while a bare name prefix
+    // would also match another project whose name begins with this one.
     val projectsDir = PathManager.getSystemDir().resolve("projects")
     if (!Files.isDirectory(projectsDir)) return
+    val suffix = "." + project.locationHash
+    var dropped = false
     Files.list(projectsDir).use { dirs ->
-        dirs.filter { it.fileName.toString().startsWith(project.name + ".") }.forEach { dir ->
+        dirs.filter { it.fileName.toString().endsWith(suffix) }.forEach { dir ->
             val storage = dir.resolve("external_build_system").resolve("project.dat")
             if (Files.deleteIfExists(storage)) {
+                dropped = true
                 Log.info("Dropped the compilation database storage of a claimed build: $storage")
             }
         }
     }
+    if (dropped) clearClaimedCompiler(project)
 }
 
 /** Whether the artifact recorded at startup names a compiler this plugin would

@@ -64,13 +64,14 @@ class XMakeCompilerResolver : OCCompilerResolver {
 
 /** Whether a compile-commands document names a compiler this plugin claims.
  *  Kept as a fallback for storages written before the claim marker existed;
- *  it cannot recognize armclang (the document contains "clang"). */
+ *  it cannot recognize armclang (the document contains "clang"). Only the
+ *  three families this plugin owns count: an arbitrary Windows executable is
+ *  not a claim. */
 internal fun claimedCompilerIn(compileCommands: String): Boolean {
     val known = listOf("gcc", "g++", "clang", "clang++", "cl.exe", "clang-cl", "icx", "icpx", "dpcpp")
     val lower = compileCommands.lowercase()
     return known.none { it in lower } &&
-            ("armcc" in lower || "armcl" in lower || "sdcc" in lower ||
-                    ".exe" in lower || "-E" in lower)
+            ("armcc" in lower || "armcl" in lower || "sdcc" in lower)
 }
 
 /** Marks the project as one where this plugin supplied a compiler kind. The
@@ -90,6 +91,17 @@ private val ARTIFACT_PATH_USER_KEY = Key.create<String>("io.xmake.compdb.artifac
 internal fun markClaimedCompiler(project: Project) {
     project.putUserData(CLAIMED_COMPILER_USER_KEY, true)
     PropertiesComponent.getInstance(project).setValue(CLAIMED_COMPILER_KEY, true)
+}
+
+/** Drops the marker once the storage it protected is gone, so a project that
+ *  later builds with an ordinary compiler stops dropping its storage. The
+ *  project may already be disposing; a failed write only leaves the old
+ *  marker behind, which is what the previous behavior did anyway. */
+internal fun clearClaimedCompiler(project: Project) {
+    project.putUserData(CLAIMED_COMPILER_USER_KEY, false)
+    runCatching {
+        PropertiesComponent.getInstance(project).setValue(CLAIMED_COMPILER_KEY, false)
+    }
 }
 
 internal fun wasCompilerClaimed(project: Project): Boolean =

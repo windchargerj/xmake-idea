@@ -9,7 +9,7 @@
     </dependencies>
 
     <extensions defaultExtensionNs="cidr.lang">
-        <!-- Claims only the ARM Compiler family (armcc / armcl / armclang),
+        <!-- Claims the compilers this plugin owns (armcc, armclang, SDCC),
              ahead of the platform's version-based resolver: armclang's banner
              says "clang" and would otherwise be routed through the generic
              Clang kind. Every other compiler keeps the platform chain. -->

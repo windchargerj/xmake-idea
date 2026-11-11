@@ -81,8 +81,8 @@ internal object CompilerKnowledge {
 
     /** The complete predefined macro table the compiler itself reports,
      *  or null when it exposes no dump. A fixed candidate list can never be
-     *  complete — armclang reports over four hundred macros against the
-     *  eighteen a list would know — so the table is the compiler's own. */
+     *  complete — armclang reports over four hundred macros, far more than a
+     *  list would know — so the table is the compiler's own. */
     private fun dumpMacros(
         executable: File,
         flags: List<String>,
@@ -337,8 +337,11 @@ internal object CompilerKnowledge {
         "__ARM_FP", "__ARM_VFPV4__", "__ARM_PCS_VFP",
         // EDG frontend (armcc)
         "__EDG__", "__EDG_VERSION__", "__EDG_SIZE_TYPE__", "__EDG_PTRDIFF_TYPE__",
-        // SDCC
-        "__SDCC", "__SDCC_VERSION",
+        // SDCC: identity, version and the port/model selectors its device
+        // headers branch on.
+        "__SDCC", "__SDCC_VERSION_MAJOR", "__SDCC_VERSION_MINOR", "__SDCC_VERSION_PATCH",
+        "__SDCC_mcs51", "__SDCC_z80", "__SDCC_stm8",
+        "__SDCC_MODEL_SMALL", "__SDCC_MODEL_LARGE",
         // Size and type layout
         "__sizeof_int", "__sizeof_long", "__sizeof_ptr",
         // Standard C and C++

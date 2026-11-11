@@ -33,6 +33,8 @@ import com.jetbrains.cidr.lang.workspace.compiler.OCCompiler
 import com.jetbrains.cidr.lang.workspace.compiler.OCCompilerFeatures
 import com.jetbrains.cidr.lang.workspace.compiler.OCCompilerKind
 import com.jetbrains.cidr.lang.workspace.compiler.OCCompilerKindProvider
+import com.jetbrains.cidr.lang.workspace.compiler.OCOptionsFilter
+import com.jetbrains.cidr.lang.workspace.compiler.OCOptionsFilteringCapable
 import com.jetbrains.cidr.lang.workspace.compiler.TempFilesPool
 import com.jetbrains.cidr.lang.workspace.headerRoots.HeadersSearchPath
 import io.xmake.project.toolkit.ToolkitHost
@@ -143,8 +145,8 @@ object XMakeSdccCompilerKind : OCCompilerKind {
 }
 
 /** armcc switch spellings, verified against ARM Compiler 5.06: "-I<dir>",
- *  "-include <file>", "--via=<file>", "--cpp" for C++. It has no switch for
- *  dropping the default includes. */
+ *  "--preinclude=<file>", "--via=<file>", "--c90"/"--c99", "--cpp" for C++.
+ *  It has no switch for dropping the default includes. */
 class XMakeArmccSwitchBuilder(builder: CidrSwitchBuilder) :
     CompilerSpecificSwitchBuilder(builder) {
 
@@ -154,18 +156,25 @@ class XMakeArmccSwitchBuilder(builder: CidrSwitchBuilder) :
     override fun withFrameworkSearchPath(path: String) = this
     override fun withSystemFrameworkSearchPath(path: String) = this
     override fun withNoStdInc() = this
-    override fun withForceInclude(file: String): CompilerSpecificSwitchBuilder {
-        withSwitch("-include")
-        withSwitch(file)
-        return this
-    }
+    override fun withForceInclude(file: String) = withSwitch("--preinclude=$file")
     override fun withMacro(name: String, value: String?) =
         withSwitch(if (value != null) "-D$name=$value" else "-D$name")
     override fun withMacro(name: String) = withSwitch("-D$name")
     override fun withUndefMacro(macro: String) = withSwitch("-U$macro")
     override fun withLanguageKind(kind: OCLanguageKind) =
         if (kind.isCpp) withSwitch("--cpp") else this
-    override fun withLanguageStandard(standard: OCLanguageStandard) = this
+    // AC5 has no C++ standard switch and no C11 or later: the newest it knows
+    // is C99, so newer C levels fall back to it instead of being dropped.
+    override fun withLanguageStandard(standard: OCLanguageStandard) = when (standard) {
+        OCLanguageStandard.C89, OCLanguageStandard.GNU_C89, OCLanguageStandard.ISO9899 ->
+            withSwitch("--c90")
+        OCLanguageStandard.C99, OCLanguageStandard.GNU_C99,
+        OCLanguageStandard.C11, OCLanguageStandard.GNU_C11,
+        OCLanguageStandard.C17, OCLanguageStandard.GNU_C17,
+        OCLanguageStandard.C23, OCLanguageStandard.GNU_C23,
+        -> withSwitch("--c99")
+        else -> this
+    }
     override fun withOptimizationLevel(level: Int) = withSwitch("-O$level")
     override fun withDebugInfo(level: Int) = withSwitch("-g")
     override fun withDisableOptimization() = withSwitch("-O0")
@@ -202,7 +211,33 @@ class XMakeArmclangSwitchBuilder(builder: CidrSwitchBuilder) :
         withSwitch("c++")
         return this
     }
-    override fun withLanguageStandard(standard: OCLanguageStandard) = this
+    override fun withLanguageStandard(standard: OCLanguageStandard) = when (standard) {
+        OCLanguageStandard.C89, OCLanguageStandard.ISO9899 -> withSwitch("-std=c89")
+        OCLanguageStandard.GNU_C89 -> withSwitch("-std=gnu89")
+        OCLanguageStandard.C99 -> withSwitch("-std=c99")
+        OCLanguageStandard.GNU_C99 -> withSwitch("-std=gnu99")
+        OCLanguageStandard.C11 -> withSwitch("-std=c11")
+        OCLanguageStandard.GNU_C11 -> withSwitch("-std=gnu11")
+        OCLanguageStandard.C17 -> withSwitch("-std=c17")
+        OCLanguageStandard.GNU_C17 -> withSwitch("-std=gnu17")
+        OCLanguageStandard.C23 -> withSwitch("-std=c23")
+        OCLanguageStandard.GNU_C23 -> withSwitch("-std=gnu23")
+        OCLanguageStandard.CPP98 -> withSwitch("-std=c++98")
+        OCLanguageStandard.GNU_CPP98 -> withSwitch("-std=gnu++98")
+        OCLanguageStandard.CPP03 -> withSwitch("-std=c++03")
+        OCLanguageStandard.GNU_CPP03 -> withSwitch("-std=gnu++03")
+        OCLanguageStandard.CPP11 -> withSwitch("-std=c++11")
+        OCLanguageStandard.GNU_CPP11 -> withSwitch("-std=gnu++11")
+        OCLanguageStandard.CPP14 -> withSwitch("-std=c++14")
+        OCLanguageStandard.GNU_CPP14 -> withSwitch("-std=gnu++14")
+        OCLanguageStandard.CPP17 -> withSwitch("-std=c++17")
+        OCLanguageStandard.GNU_CPP17 -> withSwitch("-std=gnu++17")
+        OCLanguageStandard.CPP20 -> withSwitch("-std=c++20")
+        OCLanguageStandard.GNU_CPP20 -> withSwitch("-std=gnu++20")
+        OCLanguageStandard.CPP23 -> withSwitch("-std=c++23")
+        OCLanguageStandard.GNU_CPP23 -> withSwitch("-std=gnu++23")
+        else -> this
+    }
     override fun withOptimizationLevel(level: Int) = withSwitch("-O$level")
     override fun withDebugInfo(level: Int) = withSwitch("-g")
     override fun withDisableOptimization() = withSwitch("-O0")
@@ -240,7 +275,7 @@ class XMakeSdccSwitchBuilder(builder: CidrSwitchBuilder) :
         if (level > 0) withSwitch("--opt-code-speed") else this
     override fun withDebugInfo(level: Int) = withSwitch("--debug")
     override fun withDisableOptimization() = this
-    override fun withSyntaxOnly() = this
+    override fun withSyntaxOnly() = withSwitch("--syntax-only")
     override fun withObjectFile(file: String) = withSwitch("-o$file")
     override fun withExecutable(file: String) = withSwitch("-o$file")
     override fun withResponseFile(file: String) = this
@@ -266,7 +301,30 @@ private class XMakeManagedCompiler(
     private val host: ToolkitHost? = null,
     private val project: Project? = null,
     private val family: CompilerFamily,
-) : OCCompiler {
+) : OCCompiler, OCOptionsFilteringCapable {
+
+    /** The parser switches include flags the real compilers do not accept
+     *  (--target, -mfpu, -mfloat-abi, -fshort-*, -include). CLion's compile-file
+     *  action builds its command from the same CompilerInfo switches; this
+     *  filter drops the parser-only ones so that action still invokes the
+     *  compiler with flags it understands. armclang receives no parser-only
+     *  switches, so its user flags are left untouched. */
+    override fun createOptionsFilter(undefinedOptions: Set<String>): OCOptionsFilter =
+        object : OCOptionsFilter {
+            override fun isSwitch(option: String): Boolean = option.startsWith("-")
+
+            override fun apply(option: String, value: String?): OCOptionsFilter.Result {
+                if (family == CompilerFamily.ARMCLANG) return OCOptionsFilter.Result.KEEP
+                val name = option.substringBefore('=')
+                return when {
+                    name in PARSER_ONLY_VALUE_SWITCHES -> OCOptionsFilter.Result.SKIP_WITH_VALUE
+                    name in PARSER_ONLY_SWITCHES ||
+                            PARSER_ONLY_PREFIXES.any { option.startsWith(it) } ->
+                        OCOptionsFilter.Result.SKIP
+                    else -> OCOptionsFilter.Result.KEEP
+                }
+            }
+        }
 
     override fun collectInfo(
         kind: OCLanguageKind,
@@ -293,11 +351,12 @@ private class XMakeManagedCompiler(
             project,
         )
         val language = if (kind.isCpp) knowledge.cpp else knowledge.c
+        val sdccPort = if (family == CompilerFamily.SDCC) sdccPortOf(arguments) else null
         val defines = language.macros.map { (name, value) ->
             // The workspace macro parser drops a define whose name runs to the
             // end of the line, so the trailing space stays.
             "#define $name $value"
-        } + family.dialectDefines()
+        } + family.dialectDefines(sdccPort)
         // A compilation searches its own -I directories before the compiler's
         // built-in directory, and the kinds carry that order (USER, then
         // BUILTIN last). Within one kind the order is not preserved, so the
@@ -335,36 +394,36 @@ private class XMakeManagedCompiler(
             features[OCCompilerFeatures.LANGUAGE_STANDARD] =
                 mapLevel(language.level, kind.isCpp) as Any
         }
-        // The ARM frontends build for the ARM bare-metal triple. SDCC's mcs51
-        // port has no clang target; AVR is the 16-bit target JetBrains uses for
-        // SDCC in its own custom-compiler examples (int=2, long=4, pointer=2,
-        // double=4). The real 8051 generic pointer is 3 bytes and big-endian;
-        // neither is representable by any clang target, so those two properties
-        // remain approximations.
-        features[OCCompilerFeatures.CLANG_TARGET] =
-            if (family == CompilerFamily.SDCC) "avr" else "arm-none-eabi"
-        // armcc is an EDG frontend that never defines __GNUC__: the dialect
-        // host kind is declared through the feature channel, not through an
-        // injected __GNUC__ macro, which would flip every "#ifdef __GNUC__"
-        // branch in user code and vendor headers to a path the real compiler
-        // does not take. armclang defines __GNUC__ itself, so it needs no
-        // declaration. The host kind is also what lets the engine adopt
-        // CLANG_TARGET for configurations without an explicit command; a
-        // custom-compiler kind that sets only the target is parsed as the host
-        // triple (verified against CLion's own SDCC example). SDCC is a
-        // GCC-compatible compiler, so the same host kind is the right dialect
-        // gate for it.
-        if (family == CompilerFamily.ARMCC || family == CompilerFamily.SDCC) {
+        // armcc's --cpu selects the core but is not a clang flag, so the engine
+        // would otherwise infer the oldest ARM triple from __arm__. Map it to
+        // the real Thumb/Cortex-M triple. SDCC's mcs51 port has no clang
+        // target, so the parser uses AVR, the 16-bit target JetBrains uses for
+        // SDCC in its own custom-compiler examples: int=2, long=4, double=4,
+        // pointer=2. The real 8051 generic pointer is 3 bytes and big-endian,
+        // which no clang target can express.
+        val armCpu = if (family == CompilerFamily.ARMCC) armCpuOf(arguments) else null
+        features[OCCompilerFeatures.CLANG_TARGET] = when {
+            family == CompilerFamily.SDCC -> "avr"
+            armCpu != null -> armCpu.triple
+            else -> "arm-none-eabi"
+        }
+        // armcc never defines __GNUC__ or __clang__: the dialect host kind is
+        // declared through the feature channel instead of injecting a macro
+        // that would flip every "#ifdef __GNUC__" branch. armclang defines both
+        // itself, so it needs no declaration.
+        if (family == CompilerFamily.ARMCC) {
             features[OCCompilerFeatures.HostCompilerKind.HOST_COMPILER_KIND] = ClangCompilerKind
         }
-        // SDCC reports only the float sizes; the integer model comes from the
-        // mcs51 port. The features carry the real sizes for consumers that read
-        // them; the parser follows the AVR target, whose pointer is 2 bytes.
+        // SDCC reports only the float sizes; the integer model belongs to the
+        // port. The feature map carries the port's real widths (3-byte pointer
+        // on mcs51) for consumers that read it; the parser itself follows the
+        // AVR target above, whose pointer is 2 bytes.
         if (family == CompilerFamily.SDCC) {
             features[OCCompilerFeatures.TypeSize.INT] = 2.toShort()
             features[OCCompilerFeatures.TypeSize.SHORT] = 2.toShort()
             features[OCCompilerFeatures.TypeSize.LONG] = 4.toShort()
-            features[OCCompilerFeatures.TypeSize.POINTER] = 3.toShort()
+            features[OCCompilerFeatures.TypeSize.POINTER] =
+                if (sdccPort == "mcs51") 3.toShort() else 2.toShort()
             features[OCCompilerFeatures.TypeSize.DOUBLE] = 4.toShort()
         }
         // 8051 code is freestanding: a non-int main is what the vendor runtime
@@ -374,17 +433,42 @@ private class XMakeManagedCompiler(
         //
         // The target also has to be spelled out on the command: for an explicit
         // compile command the engine infers the triple from the driver and the
-        // command line (armcc's --cpu is understood, sdcc's -mmcs51 is not), so
-        // the CLANG_TARGET feature only covers configurations without a
-        // command. This switch reaches the parser only; the build keeps the
-        // artifact's own command line.
-        val effectiveSwitches = if (family == CompilerFamily.SDCC) {
-            CidrCompilerSwitches(
+        // command line; armcc's --cpu and sdcc's -mmcs51 are not clang flags,
+        // so the mapped triple is passed explicitly. These switches also feed
+        // CLion's compile-file action, where both drivers ignore the extra
+        // flags with a warning; the xmake build keeps the artifact's own
+        // command line.
+        //
+        // clangd's driver defines __GNUC__ and __clang__ (and the AVR identity
+        // macros for the AVR target) although neither compiler defines them.
+        // Undefine them so conditional code takes the branches the real
+        // compiler takes; armclang really is a clang and keeps them.
+        val preincludes =
+            if (family == CompilerFamily.ARMCLANG) emptyList() else preincludeSwitches(arguments)
+        val effectiveSwitches = when (family) {
+            CompilerFamily.ARMCC -> CidrCompilerSwitches(
                 switches.getList(CidrCompilerSwitches.Format.RAW) +
-                        listOf("-ffreestanding", "--target=avr"),
+                        ARMCC_FORGED_MACROS.map { "-U$it" } +
+                        listOf("-U__GNUC__", "-U__clang__") +
+                        listOf("-fshort-enums", "-fshort-wchar") +
+                        (armCpu?.parserFlags ?: emptyList()) +
+                        preincludes +
+                        listOfNotNull(armCpu?.let { "--target=${it.triple}" }),
             )
-        } else {
-            switches
+            CompilerFamily.SDCC -> CidrCompilerSwitches(
+                switches.getList(CidrCompilerSwitches.Format.RAW) +
+                        preincludes +
+                        listOf(
+                            "-ffreestanding",
+                            "--target=avr",
+                            "-U__GNUC__",
+                            "-U__clang__",
+                            "-U__AVR__",
+                            "-U__AVR_ARCH__",
+                            "-U__AVR_2_BYTE_PC__",
+                        ),
+            )
+            CompilerFamily.ARMCLANG -> switches
         }
         return CompilerInfo(
             effectiveSwitches,
@@ -400,6 +484,38 @@ private class XMakeManagedCompiler(
         )
     }
 
+    /** armcc's --preinclude and SDCC's --include are not clang flags; clangd
+     *  needs -include so the header's macros exist in the parser. RT-Thread's
+     *  rtconfig_preinc.h is the canonical example: it carries the project
+     *  defines an IDE must see. */
+    private fun preincludeSwitches(arguments: List<String>): List<String> {
+        val result = mutableListOf<String>()
+        var index = 0
+        while (index < arguments.size) {
+            val argument = arguments[index]
+            when {
+                argument == "--preinclude" && index + 1 < arguments.size -> {
+                    result += listOf("-include", arguments[index + 1])
+                    index += 2
+                }
+                argument.startsWith("--preinclude=") -> {
+                    result += listOf("-include", argument.removePrefix("--preinclude="))
+                    index++
+                }
+                argument == "--include" && index + 1 < arguments.size -> {
+                    result += listOf("-include", arguments[index + 1])
+                    index += 2
+                }
+                argument.startsWith("--include=") -> {
+                    result += listOf("-include", argument.removePrefix("--include="))
+                    index++
+                }
+                else -> index++
+            }
+        }
+        return result
+    }
+
     /** The flags the knowledge probe runs with: the command's include
      *  directories plus their parents, and the flags that decide which macros
      *  the compiler predefines. Dropping them would measure the compiler's
@@ -411,9 +527,10 @@ private class XMakeManagedCompiler(
      *  given". armclang falls back to the insight target when the command
      *  carries none. */
     private fun probeFlags(arguments: List<String>, dirs: List<File>): List<String> {
-        // sdcc's "-m<port>" selects a port its preprocessor rejects when the
-        // port is not its default ("cannot generate code for target 'arm'"),
-        // so standalone -m flags are not replayed for it.
+        // SDCC selects its port and memory model only through these flags, and
+        // they decide the predefined macro table and the pointer width, so the
+        // probe has to replay them. A flag naming an unknown port is not
+        // replayed: it would make the compiler refuse the probe.
         val sdcc = family == CompilerFamily.SDCC
         val preprocessor = mutableListOf<String>()
         var index = 0
@@ -424,8 +541,9 @@ private class XMakeManagedCompiler(
                     preprocessor += argument
                     preprocessor += arguments[index++]
                 }
-                argument in probeStandaloneFlags && !(sdcc && argument.startsWith("-m")) ->
+                sdcc && (argument in SDCC_PORT_FLAGS || argument.startsWith("--model-")) ->
                     preprocessor += argument
+                argument in probeStandaloneFlags -> preprocessor += argument
                 probeFlagPrefixes.any { argument.startsWith(it) } -> preprocessor += argument
                 else -> {}
             }
@@ -438,6 +556,111 @@ private class XMakeManagedCompiler(
         return includeFlagTokens(dirs) + preprocessor
     }
 
+    /** The port a SDCC command selects, if it names one. The default port is
+     *  mcs51, which is what the compiler reports when no flag is present. */
+    private fun sdccPortOf(arguments: List<String>): String? =
+        arguments.firstOrNull { it in SDCC_PORT_FLAGS }?.removePrefix("-m")
+
+    /** The clang triple and parser flags that match armcc's --cpu/--fpu/--apcs.
+     *  The driver flags are not clang flags, so without this mapping clangd
+     *  infers the oldest ARM triple from __arm__ and parses every core as
+     *  armv4t with the wrong FPU model. */
+    private fun armCpuOf(arguments: List<String>): ArmCpu? {
+        val spec = cpuOf(arguments) ?: return null
+        val base = spec.substringBefore('.').lowercase()
+        val suffix = spec.substringAfter('.', "").lowercase()
+        val triple = when (base) {
+            "cortex-m0", "cortex-m0plus", "cortex-m1" -> "thumbv6m-none-eabi"
+            "cortex-m3" -> "thumbv7m-none-eabi"
+            "cortex-m4", "cortex-m7" -> "thumbv7em-none-eabi"
+            "cortex-m23" -> "thumbv8m.base-none-eabi"
+            "cortex-m33" -> "thumbv8m.main-none-eabi"
+            else -> "arm-none-eabi"
+        }
+        return ArmCpu(triple, fpuParserFlags(base, suffix, fpuOf(arguments), apcsOf(arguments)))
+    }
+
+    private fun cpuOf(arguments: List<String>): String? {
+        arguments.forEachIndexed { index, argument ->
+            if (argument == "--cpu" && index + 1 < arguments.size) return arguments[index + 1]
+            if (argument.startsWith("--cpu=")) return argument.removePrefix("--cpu=")
+        }
+        return null
+    }
+
+    private fun fpuOf(arguments: List<String>): String? {
+        arguments.forEachIndexed { index, argument ->
+            if (argument == "--fpu" && index + 1 < arguments.size) return arguments[index + 1]
+            if (argument.startsWith("--fpu=")) return argument.removePrefix("--fpu=")
+        }
+        return null
+    }
+
+    private fun apcsOf(arguments: List<String>): String? {
+        arguments.forEachIndexed { index, argument ->
+            if (argument == "--apcs" && index + 1 < arguments.size) return arguments[index + 1]
+            if (argument.startsWith("--apcs=")) return argument.removePrefix("--apcs=")
+        }
+        return null
+    }
+
+    /** The clang flags for the floating-point unit and calling convention.
+     *  armcc spells the softfp variants "SoftVFP+<unit>" and the hardfp ones
+     *  "<unit>"; the bare SoftVFP is software floating point. A --cpu suffix
+     *  such as ".fp.sp" selects the unit when no --fpu is present. */
+    private fun fpuParserFlags(
+        core: String,
+        cpuSuffix: String,
+        fpu: String?,
+        apcs: String?,
+    ): List<String> {
+        val hardFp = apcs?.contains("hardfp", ignoreCase = true) == true
+        val softFp = apcs?.contains("softfp", ignoreCase = true) == true
+        if (fpu != null) {
+            val value = fpu.lowercase()
+            val unit = fpuUnit(value)
+            val abi = when {
+                softFp -> "softfp"
+                hardFp -> "hard"
+                value.startsWith("softvfp") && unit != null -> "softfp"
+                value.startsWith("softvfp") || value == "none" -> "soft"
+                else -> "hard"
+            }
+            return listOfNotNull(unit?.let { "-mfpu=$it" }) + "-mfloat-abi=$abi"
+        }
+        val unit = when {
+            cpuSuffix == "fp.dp" -> "fpv5-d16"
+            cpuSuffix == "fp.sp" && core in setOf("cortex-m4") -> "fpv4-sp-d16"
+            cpuSuffix == "fp.sp" -> "fpv5-sp-d16"
+            else -> null
+        }
+        val abi = when {
+            softFp -> "softfp"
+            unit != null -> "hard"
+            hardFp -> "soft" // --apcs=hardfp without an FPU is a compiler error
+            else -> "soft"
+        }
+        return listOfNotNull(unit?.let { "-mfpu=$it" }) + "-mfloat-abi=$abi"
+    }
+
+    private fun fpuUnit(value: String): String? = when {
+        value.contains("fpv5_d16") || value.contains("fpv5-d16") -> "fpv5-d16"
+        value.contains("fpv5-sp") || value.contains("fpv5_sp") -> "fpv5-sp-d16"
+        value.contains("fpv4-sp") || value.contains("fpv4_sp") -> "fpv4-sp-d16"
+        value.contains("vfpv4_d16") || value.contains("vfpv4-d16") -> "vfpv4-d16"
+        value.contains("vfpv4") -> "vfpv4"
+        value.contains("vfpv3_d16_fp16") || value.contains("vfpv3-d16-fp16") -> "vfpv3-d16-fp16"
+        value.contains("vfpv3_d16") || value.contains("vfpv3-d16") -> "vfpv3-d16"
+        value.contains("vfpv3_fp16") || value.contains("vfpv3-fp16") -> "vfpv3-fp16"
+        value.contains("vfpv3") -> "vfpv3"
+        value.contains("vfpv2") -> "vfpv2"
+        value == "softvfp" -> "softvfp"
+        value == "none" -> "none"
+        else -> null
+    }
+
+    private data class ArmCpu(val triple: String, val parserFlags: List<String>)
+
     /** Flags that change the predefined macro table and can be replayed on a
      *  preprocessing run: the target, the architecture, and the language
      *  standard. Output, dependency and warning flags are deliberately left
@@ -445,6 +668,7 @@ private class XMakeManagedCompiler(
      *  stdout. */
     private val probeValueFlags = setOf(
         "--cpu", "--target", "--fpu", "--apcs",
+        "--preinclude", "--include",
         "-std", "--std", "-mcpu", "-march", "-mfpu", "-mfloat-abi",
     )
 
@@ -457,6 +681,42 @@ private class XMakeManagedCompiler(
         "-std=", "--std=", "--std-",
         "-mcpu=", "-march=", "-mfpu=", "-mfloat-abi=",
         "--target=", "--cpu=", "--fpu=", "--apcs=",
+        "--preinclude=", "--include=",
+    )
+
+    /** The ports SDCC 4.6 accepts; each flag selects both the backend and the
+     *  predefined macro table. */
+    private val SDCC_PORT_FLAGS = setOf(
+        "-mmcs51", "-mz80", "-mz180", "-mr2k", "-mr2ka", "-mr3ka", "-mr4k", "-mr5k",
+        "-mr6k", "-msm83", "-mtlcs90", "-mez80", "-mz80n", "-mr800", "-mds390",
+        "-mpic16", "-mpic14", "-mtinint", "-mds400", "-mhc08", "-ms08", "-mstm8",
+        "-mpdk13", "-mpdk14", "-mpdk15", "-mmos6502", "-mmos65c02", "-mf8",
+    )
+
+    /** Parser-only switches the real compilers reject; the compile-file action
+     *  drops them through [XMakeManagedCompiler.createOptionsFilter]. */
+    private val PARSER_ONLY_SWITCHES = setOf("-fshort-enums", "-fshort-wchar", "-ffreestanding")
+    private val PARSER_ONLY_VALUE_SWITCHES = setOf("--target", "-mfpu", "-mfloat-abi", "-include")
+    private val PARSER_ONLY_PREFIXES = listOf("--target=", "-mfpu=", "-mfloat-abi=")
+
+    /** Clang's target macros that armcc does not define. The measured armcc
+     *  table uses the __TARGET_* names; a parser that keeps clang's copies
+     *  makes GCC-style checks true on a compiler where they are false.
+     *  __thumb__/__thumb stay: armcc really defines them. */
+    private val ARMCC_FORGED_MACROS = listOf(
+        "__ARMCOMPILER_VERSION", "__ARMEL__", "__ARM_32BIT_STATE", "__ARM_ACLE",
+        "__ARM_ARCH", "__ARM_ARCH_PROFILE",
+        "__ARM_ARCH_ISA_ARM", "__ARM_ARCH_ISA_THUMB",
+        "__ARM_ARCH_6M__", "__ARM_ARCH_7M__", "__ARM_ARCH_7EM__",
+        "__ARM_ARCH_8M_BASE__", "__ARM_ARCH_8M_MAIN__", "__ARM_ARCH_EXT_IDIV__",
+        "__ARM_FEATURE_CLZ", "__ARM_FEATURE_COPROC", "__ARM_FEATURE_DSP",
+        "__ARM_FEATURE_FMA", "__ARM_FEATURE_IDIV", "__ARM_FEATURE_LDREX",
+        "__ARM_FEATURE_QBIT", "__ARM_FEATURE_SAT", "__ARM_FEATURE_SIMD32",
+        "__ARM_FEATURE_UNALIGNED",
+        "__ARM_FP", "__ARM_FP16_ARGS", "__ARM_FP16_FORMAT_IEEE",
+        "__ARM_NO_IMAGINARY_TYPE", "__ARM_PCS", "__ARM_PCS_VFP", "__ARM_PROMISE",
+        "__ARM_VFPV2__", "__ARM_VFPV3__", "__ARM_VFPV4__", "__VFP_FP__",
+        "__thumb2__",
     )
 
     /** The include flags the knowledge probe runs with: every include
@@ -542,35 +802,47 @@ private class XMakeManagedCompiler(
  *  nothing, so the engine's lexer stops rejecting the compiler's own headers
  *  and user code. The IAR kind uses the same technique for its extended
  *  keywords. AC5 owns these as non-standard keywords; AC6 is a clang and
- *  rejects them. */
-private fun CompilerFamily.dialectDefines(): List<String> = when (this) {
+ *  accepts __declspec with a deprecation warning, so no shims are declared. */
+private fun CompilerFamily.dialectDefines(sdccPort: String? = null): List<String> = when (this) {
     CompilerFamily.ARMCC -> listOf(
         "#define __declspec(x)",
         "#define __weak",
         "#define __forceinline",
     )
     CompilerFamily.ARMCLANG -> emptyList()
-    CompilerFamily.SDCC -> listOf(
+    CompilerFamily.SDCC -> buildList {
         // Storage qualifiers and SFR declarations from the sdcc manual.
-        "#define __data",
-        "#define __code",
-        "#define __idata",
-        "#define __pdata",
-        "#define __xdata",
-        "#define __sfr volatile unsigned char",
-        "#define __sbit volatile unsigned char",
+        add("#define __data")
+        add("#define __code")
+        add("#define __idata")
+        add("#define __pdata")
+        add("#define __xdata")
+        add("#define __near")
+        add("#define __far")
+        add("#define __intrinsic")
+        add("#define __no_init")
+        // The multi-byte SFR types appear in SDCC's own device headers.
+        add("#define __sfr volatile unsigned char")
+        add("#define __sbit volatile unsigned char")
+        add("#define __sfr16 volatile unsigned int")
+        add("#define __sfr32 volatile unsigned long")
+        add("#define __bit unsigned char")
         // __at(0x80) is used after the type in SFR declarations and after the
         // name in variables; erasing it parses both, and the placement itself
         // is not needed for code insight.
-        "#define __at(x)",
-        "#define __interrupt",
-        "#define __interrupt(x)",
-        "#define __using",
-        "#define __using(x)",
-        "#define __reentrant",
-        "#define __critical",
-        "#define __naked",
-    )
+        add("#define __at(x)")
+        // __interrupt carries a vector on mcs51 and stands alone on the other
+        // ports; one macro cannot expand both spellings.
+        if (sdccPort == "mcs51") {
+            add("#define __interrupt(x)")
+            add("#define __using(x)")
+        } else {
+            add("#define __interrupt")
+        }
+        add("#define __reentrant")
+        add("#define __critical")
+        add("#define __naked")
+    }
 }
 
 /** The directory the compile-commands entries run the compiler from, which a
