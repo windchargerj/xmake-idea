@@ -738,7 +738,7 @@ private class XMakeManagedCompiler(
      *  makes GCC-style checks true on a compiler where they are false.
      *  __thumb__/__thumb stay: armcc really defines them. */
     private val ARMCC_FORGED_MACROS = listOf(
-        "__ARMCOMPILER_VERSION", "__ARMEL__", "__ARM_32BIT_STATE", "__ARM_ACLE",
+        "__ARMEL__", "__ARM_32BIT_STATE", "__ARM_ACLE",
         "__ARM_ARCH", "__ARM_ARCH_PROFILE",
         "__ARM_ARCH_ISA_ARM", "__ARM_ARCH_ISA_THUMB",
         "__ARM_ARCH_6M__", "__ARM_ARCH_7M__", "__ARM_ARCH_7EM__",
@@ -751,7 +751,7 @@ private class XMakeManagedCompiler(
         "__ARM_EABI__", "__ARM_FPV5__",
         "__ARM_SIZEOF_MINIMAL_ENUM", "__ARM_SIZEOF_WCHAR_T",
         "__ARM_FP", "__ARM_FP16_ARGS", "__ARM_FP16_FORMAT_IEEE",
-        "__ARM_NO_IMAGINARY_TYPE", "__ARM_PCS", "__ARM_PCS_VFP", "__ARM_PROMISE",
+        "__ARM_PCS", "__ARM_PCS_VFP",
         "__ARM_VFPV2__", "__ARM_VFPV3__", "__ARM_VFPV4__", "__VFP_FP__",
         "__thumb2__",
     )
