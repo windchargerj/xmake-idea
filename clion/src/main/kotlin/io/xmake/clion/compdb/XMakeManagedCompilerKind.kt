@@ -326,17 +326,17 @@ private class XMakeManagedCompiler(
      *  filter drops the parser-only ones so that action still invokes the
      *  compiler with flags it understands. armclang receives no parser-only
      *  switches, so its user flags are left untouched. */
-    override fun createOptionsFilter(undefinedOptions: Set<String>): OCOptionsFilter =
+    override fun createOptionsFilter(skipOptions: Set<String>): OCOptionsFilter =
         object : OCOptionsFilter {
-            override fun isSwitch(option: String): Boolean = option.startsWith("-")
+            override fun isSwitch(parameter: String): Boolean = parameter.startsWith("-")
 
-            override fun apply(option: String, value: String?): OCOptionsFilter.Result {
+            override fun apply(parameter: String, nextParameter: String?): OCOptionsFilter.Result {
                 if (family == CompilerFamily.ARMCLANG) return OCOptionsFilter.Result.KEEP
-                val name = option.substringBefore('=')
+                val name = parameter.substringBefore('=')
                 return when {
                     name in PARSER_ONLY_VALUE_SWITCHES -> OCOptionsFilter.Result.SKIP_WITH_VALUE
                     name in PARSER_ONLY_SWITCHES ||
-                            PARSER_ONLY_PREFIXES.any { option.startsWith(it) } ->
+                            PARSER_ONLY_PREFIXES.any { parameter.startsWith(it) } ->
                         OCOptionsFilter.Result.SKIP
                     else -> OCOptionsFilter.Result.KEEP
                 }
