@@ -59,10 +59,16 @@ object XMakeArmccCompilerKind : OCCompilerKind {
 
     override fun getDisplayName() = "ARM Compiler 5 (armcc)"
 
-    /** armcc selects C++ with an explicit switch, so a `.c` file compiled in
-     *  C++ mode is parsed as C++; anything else keeps the extension default. */
+    /** armcc selects C++ with an explicit switch; C++11 and the old
+     *  single-dash spellings force it too. A file whose extension says C
+     *  keeps that default unless one of these switches is present. */
     override fun resolveLanguage(arguments: List<String>): OCLanguageKind? =
-        if (arguments.any { it.equals("--cpp", ignoreCase = true) }) CLanguageKind.CPP else null
+        if (arguments.any {
+                it.equals("--cpp", ignoreCase = true) ||
+                        it.equals("-cpp", ignoreCase = true) ||
+                        it.equals("--cpp11", ignoreCase = true) ||
+                        it.equals("-cpp11", ignoreCase = true)
+            }) CLanguageKind.CPP else null
 
     override fun getSwitchBuilder(builder: CidrSwitchBuilder) = XMakeArmccSwitchBuilder(builder)
 
@@ -163,8 +169,8 @@ class XMakeArmccSwitchBuilder(builder: CidrSwitchBuilder) :
     override fun withUndefMacro(macro: String) = withSwitch("-U$macro")
     override fun withLanguageKind(kind: OCLanguageKind) =
         if (kind.isCpp) withSwitch("--cpp") else this
-    // AC5 has no C++ standard switch and no C11 or later: the newest it knows
-    // is C99, so newer C levels fall back to it instead of being dropped.
+    // AC5 knows C90, C99 and C++11; newer C levels fall back to C99 and newer
+    // C++ levels add no switch, so the level is whatever the command selects.
     override fun withLanguageStandard(standard: OCLanguageStandard) = when (standard) {
         OCLanguageStandard.C89, OCLanguageStandard.ISO9899 -> withSwitch("--c90")
         OCLanguageStandard.GNU_C89 -> withGnu("--c90")
@@ -174,12 +180,14 @@ class XMakeArmccSwitchBuilder(builder: CidrSwitchBuilder) :
         OCLanguageStandard.GNU_C99, OCLanguageStandard.GNU_C11,
         OCLanguageStandard.GNU_C17, OCLanguageStandard.GNU_C23,
         -> withGnu("--c99")
+        OCLanguageStandard.CPP11 -> withSwitch("--cpp11")
+        OCLanguageStandard.GNU_CPP11 -> withGnu("--cpp11")
         else -> this
     }
 
-    /** AC5 has no separate GNU language level: GNU standards are C90/C99 with
-     *  --gnu, which is what makes the compiler define __GNUC__ and accept the
-     *  GNU extensions the parser already handles. */
+    /** AC5 has no separate GNU language level: GNU standards are C90/C99/C++11
+     *  with --gnu, which is what makes the compiler define __GNUC__ and accept
+     *  the GNU extensions the parser already handles. */
     private fun withGnu(level: String): XMakeArmccSwitchBuilder {
         withSwitch(level)
         withSwitch("--gnu")
@@ -699,7 +707,8 @@ private class XMakeManagedCompiler(
 
     private val probeStandaloneFlags = setOf(
         "-mthumb", "-marm", "-mbig-endian", "-mlittle-endian",
-        "-c99", "--c99", "-c90", "--c90", "-cpp", "--cpp", "--gnu",
+        "-c99", "--c99", "-c90", "--c90", "-cpp", "--cpp", "--cpp11", "-cpp11",
+        "--gnu",
     )
 
     private val probeFlagPrefixes = listOf(
