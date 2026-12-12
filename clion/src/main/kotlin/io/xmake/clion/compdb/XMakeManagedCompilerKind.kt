@@ -32,6 +32,7 @@ import com.jetbrains.cidr.lang.workspace.compiler.FeatureParseUtil
 import com.jetbrains.cidr.lang.workspace.compiler.OCCompiler
 import com.jetbrains.cidr.lang.workspace.compiler.OCCompilerFeatures
 import com.jetbrains.cidr.lang.workspace.compiler.OCCompilerKind
+import com.jetbrains.cidr.lang.workspace.compiler.OCCompilerId
 import com.jetbrains.cidr.lang.workspace.compiler.OCCompilerKindProvider
 import com.jetbrains.cidr.lang.workspace.compiler.OCOptionsFilter
 import com.jetbrains.cidr.lang.workspace.compiler.OCOptionsFilteringCapable
@@ -71,6 +72,9 @@ class XMakeCompilerKindProvider : OCCompilerKindProvider {
  *  by [XMakeCompilerResolver] for armcc executables. */
 object XMakeArmccCompilerKind : OCCompilerKind {
 
+    /** Stable workspace-storage id; the interface default logs an error and falls back to the class name. */
+    override fun getId() = OCCompilerId("xmake.armcc")
+
     override fun getDisplayName() = "ARM Compiler 5 (armcc)"
 
     /** armcc selects C++ with an explicit switch; C++11 and the old
@@ -109,6 +113,8 @@ object XMakeArmccCompilerKind : OCCompilerKind {
  *  armclang/armcl executables. */
 object XMakeArmclangCompilerKind : OCCompilerKind {
 
+    override fun getId() = OCCompilerId("xmake.armclang")
+
     override fun getDisplayName() = "Arm Compiler 6 (armclang)"
 
     override fun resolveLanguage(arguments: List<String>): OCLanguageKind? {
@@ -140,6 +146,8 @@ object XMakeArmclangCompilerKind : OCCompilerKind {
 /** SDCC, the retargetable 8051/Z80/STM8 compiler. Claimed for sdcc
  *  executables. */
 object XMakeSdccCompilerKind : OCCompilerKind {
+
+    override fun getId() = OCCompilerId("xmake.sdcc")
 
     override fun getDisplayName() = "SDCC"
 
