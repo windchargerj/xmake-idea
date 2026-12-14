@@ -21,6 +21,8 @@ dependencies {
         clion(providers.gradleProperty("runIdeVersion"))
         bundledModule("intellij.platform.dap")
         bundledModule("intellij.clion.toolchains")
+        bundledModule("intellij.cidr.projectModel")
+        bundledModule("intellij.cidr.workspaceModel")
         bundledPlugin("com.intellij.nativeDebug")
         bundledPlugin("com.intellij.clion-compdb")
     }

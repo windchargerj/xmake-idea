@@ -8,7 +8,7 @@ import io.xmake.project.toolkit.Toolkit
 import io.xmake.project.toolkit.ToolkitHostType
 import java.nio.file.Path
 
-internal fun interface RemotePathMapper {
+fun interface RemotePathMapper {
     fun toLocal(remotePath: Path): Path?
 
     companion object {
@@ -30,11 +30,15 @@ private class WslMapper(private val distribution: WSLDistribution?) : RemotePath
 private class SshMapper(private val remoteRoot: String, private val project: Project) : RemotePathMapper {
     override fun toLocal(remotePath: Path): Path? {
         val text = FileUtilRt.toSystemIndependentName(remotePath.toString())
-        val rootPrefix = "${remoteRoot.trimEnd('/')}/"
-        if (!text.startsWith(rootPrefix)) return null
+        val root = remoteRoot.trimEnd('/')
         val localRoot = runCatching {
             Path.of(project.xmakeProjectDirectories.resolveLocalSyncDirectory())
         }.getOrNull() ?: return null
+        // The project directory itself maps to the local sync directory; a path under
+        // it maps to the corresponding entry. Anything else has no local spelling.
+        if (text == root) return localRoot
+        val rootPrefix = "$root/"
+        if (!text.startsWith(rootPrefix)) return null
         return runCatching { localRoot.resolve(text.removePrefix(rootPrefix)).normalize() }.getOrNull()
     }
 }

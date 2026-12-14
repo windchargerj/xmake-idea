@@ -140,3 +140,14 @@ data class ToolkitHost(
         private val ENDPOINT_PATTERN = Regex("([^@]+)@([^:]+)(?::(\\d+))?")
     }
 }
+
+/** The WSL distribution of this host, or null when it is not a WSL host. Exposed for the
+ *  CLion integration, which builds a platform host machine from it. */
+fun ToolkitHost.wslDistributionOrNull(): WSLDistribution? = wslDistribution
+
+/** The SSH configuration of this host, or null when it is not an SSH host. Exposed for
+ *  the CLion integration, which builds a platform host machine from it. */
+fun ToolkitHost.sshConfigOrNull(): SshConfig? = sshConfig
+
+/** The display name of this host, for messages. */
+fun ToolkitHost.displayNameOrType(): String = displayName

@@ -3,6 +3,7 @@
         <module name="intellij.platform.dap"/>
         <module name="intellij.clion.toolchains"/>
         <module name="intellij.cidr.projectModel"/>
+        <module name="intellij.cidr.workspaceModel"/>
         <plugin id="com.intellij.modules.clion"/>
         <plugin id="com.intellij.nativeDebug"/>
         <plugin id="com.intellij.clion-compdb"/>
@@ -25,6 +26,15 @@
         <postStartupActivity implementation="io.xmake.clion.compdb.XMakeCompDBAutoLinkActivity"/>
     </extensions>
 
+    <!-- The native project model, in the direct-commit shape (the Bazel-plugin path):
+         the workspace commits project-model.json straight into the OCWorkspace through
+         its modifiable model. The CLion external-system framework modules are internal
+         to the jetbrains namespace in 2026.2 and cannot be depended on by a third-party
+         plugin, so the bundled CompDB/Meson shape is not available here. -->
+    <extensions defaultExtensionNs="cidr.project">
+        <workspaceProvider implementation="io.xmake.clion.native.XMakeWorkspaceProvider"/>
+    </extensions>
+
     <extensions defaultExtensionNs="com.intellij.platform.dap">
         <debugAdapterSupportProvider implementation="io.xmake.clion.dap.XMakeDebugAdapterProvider"/>
     </extensions>
@@ -34,6 +44,24 @@
                 class="io.xmake.clion.actions.XMakeProfileSwitcherAction">
             <add-to-group group-id="ExecutionTargetsToolbarGroup"/>
             <add-to-group group-id="ToolbarRunGroup" anchor="before" relative-to-action="RunConfiguration"/>
+        </action>
+        <action id="XMake.LinkNativeProject"
+                class="io.xmake.clion.native.XMakeLinkProjectAction"
+                text="Link XMake Project (Native Model)"
+                description="Import the xmake project model as a native CLion workspace">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+        <action id="XMake.ReloadNativeModel"
+                class="io.xmake.clion.native.XMakeReloadModelAction"
+                text="Reload XMake Project Model"
+                description="Regenerate and commit the xmake project model of the linked workspace">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+        <action id="XMake.UnlinkNativeProject"
+                class="io.xmake.clion.native.XMakeUnlinkProjectAction"
+                text="Unlink XMake Project (Native Model)"
+                description="Detach the native xmake workspace and fall back to the compilation database">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
     </actions>
 </idea-plugin>
