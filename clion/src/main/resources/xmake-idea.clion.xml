@@ -50,36 +50,32 @@
             <add-to-group group-id="ExecutionTargetsToolbarGroup"/>
             <add-to-group group-id="ToolbarRunGroup" anchor="before" relative-to-action="RunConfiguration"/>
         </action>
-        <action id="XMake.LinkNativeProject"
-                class="io.xmake.clion.native.XMakeLinkProjectAction"
-                text="Link XMake Project (Native Model)"
-                description="Import the xmake project model as a native CLion workspace">
-        </action>
         <group id="XMake.NativeModelGroup" class="com.intellij.openapi.actionSystem.DefaultActionGroup"
                popup="true" text="XMake" icon="/icons/XMake.svg"
                description="The native XMake workspace">
-            <reference ref="XMake.LinkNativeProject"/>
-            <reference ref="XMake.ReloadNativeModel"/>
-            <reference ref="XMake.UnlinkNativeProject"/>
+            <action id="XMake.LinkNativeProject"
+                    class="io.xmake.clion.native.XMakeLinkProjectAction"
+                    text="Link XMake Project"
+                    icon="/icons/XMakeLink.svg"
+                    description="Import the xmake project model as a native CLion workspace"/>
+            <action id="XMake.ReloadNativeModel"
+                    class="io.xmake.clion.native.XMakeReloadModelAction"
+                    text="Reload XMake Project"
+                    icon="/icons/XMakeReload.svg"
+                    description="Regenerate and commit the xmake project model of the linked workspace"/>
+            <action id="XMake.UnlinkNativeProject"
+                    class="io.xmake.clion.native.XMakeUnlinkProjectAction"
+                    text="Unlink XMake Project"
+                    icon="/icons/XMakeUnlink.svg"
+                    description="Detach the native xmake workspace so CMake or another project model can load the project"/>
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </group>
-        <action id="XMake.AttachNativeProject"
-                class="io.xmake.clion.native.XMakeAttachProjectAction"
-                text="Link XMake Project (Native Model)"
-                description="Import the xmake project model of this xmake.lua as a native CLion workspace">
-            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
-            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
-            <add-to-group group-id="EditorTabPopupMenu" anchor="last"/>
-        </action>
-        <action id="XMake.ReloadNativeModel"
-                class="io.xmake.clion.native.XMakeReloadModelAction"
-                text="Reload XMake Project Model"
-                description="Regenerate and commit the xmake project model of the linked workspace">
-        </action>
-        <action id="XMake.UnlinkNativeProject"
-                class="io.xmake.clion.native.XMakeUnlinkProjectAction"
-                text="Unlink XMake Project (Native Model)"
-                description="Detach the native xmake workspace and fall back to the compilation database">
-        </action>
+        <group id="XMake.ProjectFileMenu"
+               class="io.xmake.clion.native.XMakeProjectFileMenuActionGroup"
+               popup="false">
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="after" relative-to-action="WeighingNewGroup"/>
+            <add-to-group group-id="EditorPopupMenu" anchor="first"/>
+            <add-to-group group-id="EditorTabPopupMenu" anchor="first"/>
+        </group>
     </actions>
 </idea-plugin>
