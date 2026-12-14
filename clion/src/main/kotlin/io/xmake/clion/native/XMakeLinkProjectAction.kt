@@ -84,10 +84,10 @@ class XMakeAttachProjectAction : AnAction() {
 
     override fun update(event: AnActionEvent) {
         val project = event.project ?: return
-        val file = event.getData(CommonDataKeys.VIRTUAL_FILE)
-        val visible = file != null && file.name.equals(XMAKE_LUA_FILE_NAME, ignoreCase = true)
-        event.presentation.isEnabledAndVisible = visible && project.hasXMakeProjectDirectorySource
-        if (!visible) return
+        val file = event.xmakeLuaFile()
+        event.presentation.isEnabledAndVisible =
+            file != null && project.hasXMakeProjectDirectorySource
+        if (file == null) return
         // A single workspace serves the project: linking another directory re-links it,
         // so the entry keeps working there; only the already-linked root disables.
         val root = project.xmakeModelProjectRoot(file)
@@ -99,6 +99,26 @@ class XMakeAttachProjectAction : AnAction() {
         val project = event.project ?: return
         val root = project.xmakeModelProjectRoot(event.getData(CommonDataKeys.VIRTUAL_FILE)) ?: return
         project.linkNativeModel(root)
+    }
+}
+
+/** The context-menu twin of the Tools unlink, on an xmake.lua file itself: like the
+ *  attach twin, it lives only on that file and detaches the linked workspace from
+ *  where the project model was attached. */
+class XMakeDetachProjectAction : AnAction() {
+
+    override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
+
+    override fun update(event: AnActionEvent) {
+        val project = event.project ?: return
+        event.presentation.isEnabledAndVisible =
+            event.xmakeLuaFile() != null && project.hasXMakeProjectDirectorySource
+        // Only a linked workspace has something to detach.
+        event.presentation.isEnabled = project.hasLinkedWorkspace
+    }
+
+    override fun actionPerformed(event: AnActionEvent) {
+        event.project?.unlinkNativeModel()
     }
 }
 
@@ -135,6 +155,31 @@ internal fun Project.linkNativeModel(root: Path) {
         }
     }.queue()
 }
+
+/** Detaches the native XMake workspace in the background, the one flow every unlink
+ *  entry point goes through. */
+internal fun Project.unlinkNativeModel() {
+    object : Task.Backgroundable(this, "Unlinking the XMake project model", true) {
+        override fun run(indicator: ProgressIndicator) {
+            this@unlinkNativeModel.service<XMakeWorkspace>().unlinkProject()
+        }
+
+        override fun onThrowable(error: Throwable) {
+            notify(
+                "XMake project model",
+                "Unlinking the native XMake workspace failed: ${error.message}",
+                NotificationType.ERROR,
+            )
+        }
+    }.queue()
+}
+
+/** The xmake.lua file this popup targets, or null when it opened on anything else.
+ *  Every context-menu entry gates itself with this, so the entries stay on the file
+ *  even where the enclosing group's update never runs. */
+internal fun AnActionEvent.xmakeLuaFile(): VirtualFile? =
+    getData(CommonDataKeys.VIRTUAL_FILE)
+        ?.takeIf { it.name.equals(XMAKE_LUA_FILE_NAME, ignoreCase = true) }
 
 /** The nearest directory of [file] (defaulting to the project root) that contains an
  *  xmake.lua, in local spelling. */

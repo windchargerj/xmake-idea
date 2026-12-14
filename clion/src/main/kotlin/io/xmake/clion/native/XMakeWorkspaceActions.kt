@@ -56,20 +56,7 @@ class XMakeUnlinkProjectAction : XMakeWorkspaceAction() {
     override fun isEnabled(workspace: XMakeWorkspace): Boolean = workspace.isLinked
 
     override fun actionPerformed(event: AnActionEvent) {
-        val project = event.project ?: return
-        object : Task.Backgroundable(project, "Unlinking the XMake project model", true) {
-            override fun run(indicator: ProgressIndicator) {
-                project.service<XMakeWorkspace>().unlinkProject()
-            }
-
-            override fun onThrowable(error: Throwable) {
-                project.notify(
-                    "XMake project model",
-                    "Unlinking the native XMake workspace failed: ${error.message}",
-                    NotificationType.ERROR,
-                )
-            }
-        }.queue()
+        event.project?.unlinkNativeModel()
     }
 }
 

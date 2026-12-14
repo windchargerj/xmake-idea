@@ -22,14 +22,14 @@ package io.xmake.clion.native
 
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
-import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.DefaultActionGroup
 import io.xmake.icons.XMakeIcons
 import io.xmake.project.directory.hasXMakeProjectDirectorySource
 
 /** The xmake.lua context-menu section, shaped like CLion's own CMake block: a separator
- *  and the Link/Unlink pair in one section near the top of the popup. The group only
- *  shows on xmake.lua files and mirrors the Tools menu entries, icons included. */
+ *  and the Link/Unlink pair in one section near the top of the popup. Both entries gate
+ *  themselves on the targeted xmake.lua file, so the section stays on that file even
+ *  where the group's own update never runs; this mirrors the Tools menu, icons included. */
 class XMakeProjectFileMenuActionGroup : DefaultActionGroup() {
 
     init {
@@ -40,7 +40,7 @@ class XMakeProjectFileMenuActionGroup : DefaultActionGroup() {
                 "Import the xmake project model of this xmake.lua as a native CLion workspace"
             templatePresentation.icon = XMakeIcons.LINK
         })
-        add(XMakeUnlinkProjectAction().apply {
+        add(XMakeDetachProjectAction().apply {
             templatePresentation.text = "Unlink XMake Project"
             templatePresentation.description =
                 "Detach the native xmake workspace so CMake or another project model can " +
@@ -53,9 +53,8 @@ class XMakeProjectFileMenuActionGroup : DefaultActionGroup() {
     override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
 
     override fun update(event: AnActionEvent) {
-        val file = event.getData(CommonDataKeys.VIRTUAL_FILE)
-        event.presentation.isVisible = file != null &&
-                file.name.equals(XMAKE_LUA_FILE_NAME, ignoreCase = true) &&
+        // Hides the whole section early; each entry re-checks the file independently.
+        event.presentation.isVisible = event.xmakeLuaFile() != null &&
                 event.project?.hasXMakeProjectDirectorySource == true
     }
 }
