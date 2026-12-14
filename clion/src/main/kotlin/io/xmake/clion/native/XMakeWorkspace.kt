@@ -117,6 +117,14 @@ class XMakeWorkspace(project: Project) :
      *  sources at all. The bundled external-system workspaces all enable it. */
     override val isOCResolveConfigurationEntityEnabled: Boolean = true
 
+    /** Whether the native workspace ever linked for this project: once true, the
+     *  compilation database auto-link stays off; the user controls the fallback. */
+    @Volatile
+    private var everLinked = false
+
+    /** Whether the native workspace ever linked for this project. */
+    fun hasEverLinkedNativeModel(): Boolean = everLinked
+
     /** The configuration ids this model committed, refreshed on every commit and
      *  restored from the persisted state, so a target renamed between two sessions
      *  does not leave a stale configuration behind. */
@@ -402,6 +410,7 @@ class XMakeWorkspace(project: Project) :
         // the same gate load() uses, without triggering a second model reload here.
         runCatching { initializeAndStart() }
             .onFailure { Log.warn("Could not initialize the XMake workspace", it) }
+        everLinked = true
         runReloadBlocking()
         detachCompilationDatabase("the native XMake model took over")
         warnAboutCoexistingCompilationDatabase()
@@ -1180,6 +1189,9 @@ class XMakeWorkspace(project: Project) :
         } else {
             Element("state")
         }
+        if (everLinked) {
+            element.addContent(Element("option").setAttribute("name", "everLinked").setAttribute("value", "true"))
+        }
         for (id in knownConfigIds) {
             element.addContent(Element("option").setAttribute("name", "configId").setAttribute("value", id))
         }
@@ -1196,6 +1208,7 @@ class XMakeWorkspace(project: Project) :
                 "configId" -> option.getAttributeValue("value")?.let { id ->
                     knownConfigIds = knownConfigIds + id
                 }
+                "everLinked" -> everLinked = true
                 // "toolchainName" from older builds is ignored: the environment is derived
                 // from the model, not from a stored CLion toolchain.
             }
@@ -1208,6 +1221,9 @@ class XMakeWorkspace(project: Project) :
         val path = projectPathOrNull
         if (path != null && Files.isDirectory(path)) {
             linkWithProject(path, true)
+            // A project that is linked has linked before, so it must keep the database
+            // auto-link off after a later unlink.
+            everLinked = true
             runReloadBlocking()
             warnAboutCoexistingCompilationDatabase()
         }

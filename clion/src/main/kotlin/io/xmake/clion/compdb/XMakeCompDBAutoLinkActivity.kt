@@ -24,6 +24,7 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.startup.ProjectActivity
 import com.intellij.openapi.util.Disposer
+import io.xmake.clion.native.XMakeWorkspace
 import io.xmake.clion.native.hasLinkedWorkspace
 import io.xmake.run.command.compileCommandsFile
 
@@ -39,7 +40,10 @@ class XMakeCompDBAutoLinkActivity : ProjectActivity {
         // database storage has flushed its last save, so the drop cannot be undone.
         Disposer.register(project, Disposable { dropCompilationDatabaseStorageIfClaimed(project) })
         // The native workspace owns the resolve model once linked; the compilation
-        // database stays available only as the fallback of an unlinked project.
+        // database stays available only as the fallback of an unlinked project. A
+        // project that ever linked keeps it that way: the auto-link stays off until
+        // the user re-links the database themselves.
+        if (project.service<XMakeWorkspace>().hasEverLinkedNativeModel()) return
         if (project.hasLinkedWorkspace) return
         project.service<XMakeCompDBToolchainBindingService>().bindBeforeLink()
         autoLinkCompilationDatabase(project)
