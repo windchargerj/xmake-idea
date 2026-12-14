@@ -55,9 +55,6 @@ internal class XMakeDebugState private constructor(
             val profile = configuration.project.requireXMakeBuildProfileFor(environment.executionTarget)
             val commandFactory = configuration.project.xmakeCommands(profile)
             val buildCommand = commandFactory.createTargetBuild(configuration.runTarget)
-            if (buildCommand.toolkit.requiresBackend) {
-                throw ExecutionException("XMake debugging is supported only for local toolkits")
-            }
             val launchWorkingDirectory = resolveLaunchWorkingDirectory(
                 configuration.project,
                 buildCommand.toolkit,

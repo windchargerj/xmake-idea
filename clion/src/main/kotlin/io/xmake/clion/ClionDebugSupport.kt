@@ -27,7 +27,7 @@ import io.xmake.debug.XMakeDebugSupport
 import io.xmake.clion.dap.XMakeDapLaunchArguments
 import io.xmake.clion.dap.XMakeDapLaunchState
 import io.xmake.clion.dap.XMakeDebugAdapterId
-import io.xmake.clion.native.XMakeLocalDebugProcessStarter
+import io.xmake.clion.native.XMakeDebugProcessStarter
 
 class ClionDebugSupport : XMakeDebugSupport {
 
@@ -40,7 +40,7 @@ class ClionDebugSupport : XMakeDebugSupport {
                 "driver=${launch.driver.displayName}, target=${launch.executablePath}",
         )
         return when (val driver = launch.driver) {
-            XMakeDebugDriver.Native -> XMakeLocalDebugProcessStarter(launch)
+            XMakeDebugDriver.Native -> XMakeDebugProcessStarter(launch)
             is XMakeDebugDriver.Dap -> DapProcessStarter(
                 environment,
                 environment.executor,

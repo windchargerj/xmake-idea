@@ -16,6 +16,8 @@
  */
 package io.xmake.debug
 
+import io.xmake.run.command.XMakeModelRunenvs
+
 /**
  * Immutable boundary between cancellable background preparation and the
  * EDT-owned XDebugger session startup. Every value originates from the same
@@ -27,9 +29,18 @@ package io.xmake.debug
 data class XMakeDebugLaunch(
     val executablePath: String,
     val driver: XMakeDebugDriver,
+    /** The run target this launch debugs; names the resolve configuration whose
+     *  environment the debugger reuses. */
+    val targetName: String,
     val arguments: List<String>,
     val environment: Map<String, String>,
+    /** The target's raw `add`/`set` run environments from the workspace model; the
+     *  debugger applies them per host, where `xmake run` would apply them. */
+    val runenvs: XMakeModelRunenvs? = null,
     val workingDirectory: String,
+    /** The executable as the build host spells it, for running the debug server there;
+     *  null when the build host is this machine. */
+    val remoteExecutablePath: String? = null,
 )
 
 sealed interface XMakeDebugDriver {

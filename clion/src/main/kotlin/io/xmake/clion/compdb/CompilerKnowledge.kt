@@ -289,7 +289,7 @@ internal object CompilerKnowledge {
         null
     }
 
-    private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+    internal fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
 
     private fun isWindowsPath(path: String): Boolean = WINDOWS_PATH.matches(path)
 
