@@ -18,23 +18,24 @@ package io.xmake.project.directory
 
 import com.intellij.execution.configurations.RuntimeConfigurationError
 import com.intellij.openapi.Disposable
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
-import java.io.File
-import io.xmake.project.profile.xmakeBuildProfiles
-import com.intellij.openapi.vfs.VfsUtil
-import com.intellij.openapi.startup.ProjectActivity
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
+import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ModuleRootModificationUtil
+import com.intellij.openapi.startup.ProjectActivity
+import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VfsUtilCore
 import io.xmake.project.profile.XMakeBuildProfileManager
+import io.xmake.project.profile.xmakeBuildProfiles
 import io.xmake.utils.path.WorkingDirectoryResolver
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Service(Service.Level.PROJECT)
 class XMakeBuildDirectoryExclusions(
@@ -57,7 +58,7 @@ class XMakeBuildDirectoryExclusions(
     }
 
     fun excludeBuildDirectories() {
-        val urls = buildDirectoryUrls(project)
+        val urls = excludedDirectoryUrls(project)
         if (urls.isEmpty()) return
         for (module in ModuleManager.getInstance(project).modules) {
             ModuleRootModificationUtil.updateModel(module) { model ->
@@ -73,10 +74,26 @@ class XMakeBuildDirectoryExclusions(
     }
 
     companion object {
+        private val Log = logger<XMakeBuildDirectoryExclusions>()
+
+        /** The generated directories the platform must exclude from content roots: the
+         *  profile build directories and xmake's project cache. A project view hides
+         *  excluded directories by default, so they neither appear nor get indexed. */
+        fun excludedDirectoryUrls(project: Project): List<String> {
+            val projectDirectory = try {
+                project.xmakeProjectDirectories.resolveLocalSyncDirectory()
+            } catch (error: RuntimeConfigurationError) {
+                Log.info("No XMake build directories are excluded: ${error.message}")
+                return emptyList()
+            }
+            return (buildDirectoryUrls(project) + VfsUtil.pathToUrl("$projectDirectory/.xmake")).distinct()
+        }
+
         fun buildDirectoryUrls(project: Project): List<String> {
             val projectDirectory = try {
                 project.xmakeProjectDirectories.resolveLocalSyncDirectory()
-            } catch (_: RuntimeConfigurationError) {
+            } catch (error: RuntimeConfigurationError) {
+                Log.info("No XMake build directories are excluded: ${error.message}")
                 return emptyList()
             }
             return project.xmakeBuildProfiles.profiles
@@ -95,7 +112,8 @@ class XMakeBuildDirectoryExclusions(
 
         private fun resolveDirectorySetting(project: Project, directory: String): String? = try {
             WorkingDirectoryResolver.resolve(project, directory).takeIf(String::isNotEmpty)
-        } catch (_: RuntimeException) {
+        } catch (error: RuntimeException) {
+            Log.warn("The XMake build directory setting '$directory' did not resolve: ${error.message}")
             null
         }
 
