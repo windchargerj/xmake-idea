@@ -33,6 +33,7 @@ import com.intellij.ui.dsl.builder.AlignX
 import com.intellij.ui.dsl.builder.bindSelected
 import com.intellij.ui.dsl.builder.bindText
 import com.intellij.ui.dsl.builder.panel
+import io.xmake.native.hasNativeModel
 import io.xmake.project.directory.ui.XMakeProjectDirectoryPanel
 import io.xmake.project.toolkit.ToolkitListener
 import io.xmake.project.toolkit.ToolkitManager
@@ -112,6 +113,28 @@ class XMakeSettingsConfigurable(private val project: Project) :
         }
 
         return panel {
+            groupRowsRange("Native Project Model") {
+                val linked = project.hasNativeModel
+                row {
+                    label(
+                        if (linked) {
+                            "Linked: the native XMake project model owns the C/C++ resolve model."
+                        } else {
+                            "Not linked: the compilation database is the active C/C++ model."
+                        },
+                    )
+                }
+                row {
+                    label(
+                        if (linked) {
+                            "<html><span style='color:gray'>Use Tools | Reload/Unlink XMake Project to manage it.</span></html>"
+                        } else {
+                            "<html><span style='color:gray'>Use Tools | Link XMake Project (or the link banner) to activate it.</span></html>"
+                        },
+                    )
+                }
+            }
+
             groupRowsRange("Project Directory") {
                 projectDirectoryPanel.attachTo(this)
             }

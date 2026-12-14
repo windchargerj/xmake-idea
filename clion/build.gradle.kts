@@ -20,6 +20,7 @@ dependencies {
     intellijPlatform {
         clion(providers.gradleProperty("runIdeVersion"))
         bundledModule("intellij.platform.dap")
+        bundledModule("intellij.clion.projectStatus")
         bundledModule("intellij.clion.toolchains")
         bundledModule("intellij.cidr.projectModel")
         bundledModule("intellij.cidr.workspaceModel")

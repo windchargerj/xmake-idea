@@ -21,6 +21,9 @@
     <extensions defaultExtensionNs="io.xmake">
         <debugSupport implementation="io.xmake.clion.ClionDebugSupport"/>
         <nativeModelSupport implementation="io.xmake.clion.native.XMakeNativeModelSupport"/>
+        <notifications.editorNotificationWarningProvider implementation="io.xmake.clion.native.XMakeProjectStatusProvider"/>
+        <popup.projectFixesProvider implementation="io.xmake.clion.native.XMakeProjectStatusProvider"/>
+        <widget.widgetStatusProvider implementation="io.xmake.clion.native.XMakeProjectStatusProvider"/>
     </extensions>
 
     <extensions defaultExtensionNs="com.intellij">
