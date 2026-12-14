@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The tool window mark: the monochrome line rendering of the brand pinwheel
+     (ring + three blades from the hub, the original 32-grid drawing halved onto
+     the 16 grid, 1px stroke). Platform icon gray for the theme. -->
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="8" cy="8" r="6.5" fill="none" stroke="#6C707E" stroke-width="1"/>
+    <path d="M6.10 6.45 L2.80 4.45 M6.10 6.45 L13.55 11.00 M13.50 10.97 A6.25 6.25 0 0 1 1.84 9.05" fill="none" stroke="#6C707E" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M6.10 6.45 L11.75 2.95 M6.10 6.45 L1.85 9.05 M2.84 4.475 A6.25 6.25 0 0 1 11.725 2.98" fill="none" stroke="#6C707E" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

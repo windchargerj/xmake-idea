@@ -47,7 +47,7 @@ object XMakeLuaFileType : LanguageFileType(XMakeLuaLanguage) {
     }
 
     override fun getIcon(): Icon {
-        return XMakeIcons.FILE
+        return XMakeIcons.XMAKE
     }
 
     override fun getDisplayName(): String {

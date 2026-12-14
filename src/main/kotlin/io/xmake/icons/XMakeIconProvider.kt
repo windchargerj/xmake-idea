@@ -14,10 +14,10 @@
  *
  * Copyright (C) 2015-present, Xmake Open Source Community.
  *
- * @author      ruki
  * @file        XMakeIconProvider.kt
  *
  */
+
 package io.xmake.icons
 
 import com.intellij.ide.IconProvider
@@ -26,8 +26,6 @@ import javax.swing.Icon
 
 class XMakeIconProvider : IconProvider() {
 
-    override fun getIcon(element: PsiElement, flags: Int): Icon? = when {
-        element.containingFile?.name == "xmake.lua" -> XMakeIcons.FILE
-        else -> null
-    }
+    override fun getIcon(element: PsiElement, flags: Int): Icon? =
+        if (element.containingFile?.name == "xmake.lua") XMakeIcons.XMAKE else null
 }

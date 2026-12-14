@@ -48,7 +48,7 @@
                              displayName="XMake Profiles"/>
 
         <toolWindow id="XMake" anchor="bottom" factoryClass="io.xmake.project.console.XMakeToolWindowFactory"
-                    icon="/icons/xmake-dark.svg"/>
+                    icon="/icons/XMakeToolWindow.svg"/>
 
         <!-- run configurations -->
         <programRunner implementation="io.xmake.run.XMakeRunner"/>

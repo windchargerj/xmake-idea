@@ -26,11 +26,16 @@ import javax.swing.Icon
 
 object XMakeIcons {
 
-    // logo icon
-    val XMAKE = load("/icons/xmake.svg")
+    /** The brand mark everywhere except the tool window strip: the corrected colored
+     *  icon has no `_dark` sibling, so it renders identically in both themes. The tool
+     *  window keeps the theme-aware mono pair (XMakeToolWindow.svg) — that strip is
+     *  the only surface that turns gray in the dark theme. */
+    val XMAKE = load("/icons/XMake.svg")
 
-    // file icon
-    val FILE = load("/icons/xmake.svg")
+    // the native-project actions: one outline family in the brand color
+    val LINK = load("/icons/XMakeLink.svg")
+    val RELOAD = load("/icons/XMakeReload.svg")
+    val UNLINK = load("/icons/XMakeUnlink.svg")
 
     // error icon
     val ERROR = AllIcons.General.Error
