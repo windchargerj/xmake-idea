@@ -164,6 +164,18 @@ class SshToolkitHostExtensionImpl : ToolkitHostExtension {
             .start()
     }
 
+    /** The remote home via SFTP (no shell quoting involved), under a project-scoped
+     *  directory whose name follows the local project. */
+    override suspend fun defaultProjectDirectory(host: ToolkitHost, projectDisplayName: String): String? =
+        withContext(Dispatchers.IO) {
+            val channel = connectionBuilder(host.requireSshConfig()).openFailSafeSftpChannel()
+            try {
+                joinRemotePath(channel.home, "xmake-projects/$projectDisplayName")
+            } finally {
+                channel.close()
+            }
+        }
+
     private fun connectionBuilder(sshConfig: SshConfig): ConnectionBuilder =
         ConnectionBuilder(sshConfig.host)
             .withSshPasswordProvider(PlatformSshPasswordProvider(sshConfig.copyToCredentials()))

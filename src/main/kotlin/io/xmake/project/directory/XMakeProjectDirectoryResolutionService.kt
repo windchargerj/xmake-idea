@@ -1,5 +1,6 @@
 package io.xmake.project.directory
 
+import com.intellij.execution.configurations.RuntimeConfigurationError
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.logger
@@ -9,17 +10,21 @@ import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.vfs.newvfs.BulkFileListenerBackgroundable
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent
 import com.intellij.util.messages.Topic
-import io.xmake.utils.publish
 import io.xmake.project.toolkit.Toolkit
+import io.xmake.project.toolkit.ToolkitHostType
 import io.xmake.project.toolkit.ToolkitListener
 import io.xmake.project.toolkit.ToolkitManager
+import io.xmake.utils.extension.ToolkitHostExtension
+import io.xmake.utils.publish
+import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicInteger
 
 /** Caches whether a project has an XMake directory source, so action updates on the EDT never
  *  touch the disk. The answer is recomputed when configured directories change or an xmake.lua
@@ -53,6 +58,7 @@ class XMakeProjectDirectoryResolutionService(
 
     private val initialResolution = CompletableDeferred<Unit>()
     private val requestGeneration = AtomicInteger()
+    private val failedSshDirectorySuggestions: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val messageBusConnection = project.messageBus.connect(this)
 
     init {
@@ -77,7 +83,10 @@ class XMakeProjectDirectoryResolutionService(
         val request = requestGeneration.incrementAndGet()
         scope.launch {
             try {
-                val resolution = withContext(Dispatchers.IO) { resolveDirectories() }
+                val resolution = withContext(Dispatchers.IO) {
+                    suggestSshProjectDirectories()
+                    resolveDirectories()
+                }
                 publishLatestResolution(request, resolution)
             } catch (error: CancellationException) {
                 throw error
@@ -100,6 +109,42 @@ class XMakeProjectDirectoryResolutionService(
             .filter { directories.canResolve(it) }
             .mapTo(mutableSetOf()) { it.id }
         return DirectoryResolution(directories.hasDirectorySource(), project.hasRootXMakeLua, resolvableToolkitIds)
+    }
+
+    /** The SSH toolkits with no configured directory get one suggested by the host
+     *  itself, so the user never has to invent a remote path. A probe failure is
+     *  remembered for the session: an unreachable host must not be retried on every
+     *  resolution pass. */
+    private suspend fun suggestSshProjectDirectories() {
+        val directories = project.xmakeProjectDirectories
+        val state = directories.state
+        for (toolkit in ToolkitManager.getInstance().registeredToolkits(project)) {
+            if (toolkit.host.type != ToolkitHostType.SSH) continue
+            val hostId = toolkit.host.id.canonical
+            if (state.hostDirectories.any { it.hostId == hostId }) continue
+            if (hostId in failedSshDirectorySuggestions) continue
+            val localDirectory = try {
+                directories.resolveLocalSyncDirectory()
+            } catch (notConfigured: RuntimeConfigurationError) {
+                continue
+            }
+            val projectDisplayName = Path.of(localDirectory).fileName?.toString() ?: continue
+            val suggested = try {
+                ToolkitHostExtension.requireForHostType(ToolkitHostType.SSH)
+                    .defaultProjectDirectory(toolkit.host, projectDisplayName)
+            } catch (cancellation: CancellationException) {
+                // The pass is over (the project closed or a newer one superseded it): the host
+                // answered nothing that this session should remember as failed.
+                throw cancellation
+            } catch (unreachable: Exception) {
+                null
+            } ?: run {
+                failedSshDirectorySuggestions.add(hostId)
+                continue
+            }
+            directories.suggestHostDirectory(hostId, suggested)
+            Log.info("Suggested the XMake project directory on ${toolkit.host.displayName}: $suggested")
+        }
     }
 
     /** A newer request supersedes an older result; only the newest result becomes visible. */

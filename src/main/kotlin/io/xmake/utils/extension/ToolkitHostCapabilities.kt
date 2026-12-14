@@ -36,4 +36,9 @@ interface ToolkitHostCapabilities {
     )
 
     fun startProcess(host: ToolkitHost, command: GeneralCommandLine): Process
+
+    /** The directory xmake projects live in on this host by default, or null when the
+     *  host cannot provide one (unreachable, probe failed, meaningless for the kind).
+     *  Callers use it so the user does not have to invent a path. */
+    suspend fun defaultProjectDirectory(host: ToolkitHost, projectDisplayName: String): String? = null
 }

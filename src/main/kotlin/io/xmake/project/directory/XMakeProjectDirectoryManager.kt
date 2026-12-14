@@ -66,6 +66,18 @@ class XMakeProjectDirectoryManager(private val project: Project) :
 
     fun resolveLocalSyncDirectory(): String = resolver().resolveLocalSyncDirectory()
 
+    /** Fills a host directory the host itself suggested, when the user has not
+     *  configured one; the settings page then shows it like any configured entry. */
+    fun suggestHostDirectory(hostId: String, directory: String) {
+        updateState { state ->
+            if (state.hostDirectories.any { it.hostId == hostId }) state
+            else state.copy(
+                hostDirectories = (state.hostDirectories + XMakeProjectDirectoryState.HostDirectory(hostId, directory))
+                    .toMutableList(),
+            )
+        }
+    }
+
     private fun resolver(): XMakeProjectDirectoryResolver {
         migrateSshHostIds()
         return XMakeProjectDirectoryResolver(project, current)
