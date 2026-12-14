@@ -398,8 +398,12 @@ class XMakeWorkspace(project: Project) :
         // previously configured one: a monorepo can link a nested xmake project.
         alignConfiguredProjectDirectory(root)
         linkWithProject(root, true)
+        // Linking after an unlink must bring the workspace back: initializeAndStart is
+        // the same gate load() uses, without triggering a second model reload here.
+        runCatching { initializeAndStart() }
+            .onFailure { Log.warn("Could not initialize the XMake workspace", it) }
         runReloadBlocking()
-        unlinkCompilationDatabase()
+        detachCompilationDatabase("the native XMake model took over")
         warnAboutCoexistingCompilationDatabase()
     }
 
@@ -418,8 +422,10 @@ class XMakeWorkspace(project: Project) :
         runReloadBlocking()
     }
 
-    /** Detaches the native workspace: the resolve model, the stored configuration ids
-     *  and the link state are dropped, and the compilation database can take over again. */
+    /** Detaches the native workspace. The resolve model, the stored configuration ids and
+     *  the link state are dropped. The compilation database workspace is detached as
+     *  well: it is a second Cidr workspace and, as long as it stays initialized, CMake's
+     *  own Load action stays disabled even though the XMake model is gone. */
     fun unlinkProject() {
         if (!isLinked && knownConfigIds.isEmpty()) {
             project.notify(
@@ -433,13 +439,17 @@ class XMakeWorkspace(project: Project) :
         // A reload in flight would commit its model right back over the detach.
         reloadLock.lock()
         try {
+            val root = projectPathOrNull
             val workspace = OCWorkspace.getInstance(project)
             val modifiable = workspace.getModifiableModel(CLIENT_KEY)
             try {
                 modifiable.setClientVersion(1)
-                for (config in modifiable.configurations) {
+                // A client key can hold configurations of several clients (the "Legacy"
+                // key is the merge point), so remove a snapshot, not a live view.
+                for (config in modifiable.configurations.toList()) {
                     if (config.uniqueId.startsWith(CONFIG_ID_PREFIX)) {
                         runCatching { modifiable.removeConfiguration(config) }
+                            .onFailure { Log.warn("Could not remove ${config.uniqueId}", it) }
                     }
                 }
                 modifiable.preCommit()
@@ -448,6 +458,14 @@ class XMakeWorkspace(project: Project) :
                 modifiable.dispose()
             }
             unlink()
+            // The platform keeps the content root across unlink(); clearing it keeps our
+            // module roots from surviving the detach.
+            runCatching { setContentRoot(root, null) }
+                .onFailure { Log.warn("Could not clear the XMake content root", it) }
+            // An initialized workspace keeps CMake's own Load action disabled; leave the
+            // project to CMake once the user detaches the native model.
+            runCatching { unload(true) }
+                .onFailure { Log.warn("Could not unload the XMake workspace", it) }
             knownConfigIds = emptySet()
             knownSourcePaths = emptySet()
             lastEnvironments.clear()
@@ -456,45 +474,117 @@ class XMakeWorkspace(project: Project) :
         } finally {
             reloadLock.unlock()
         }
+        detachCompilationDatabase("the native XMake model was unlinked")
         syncContentRoots("Could not sync the workspace content roots after the unlink")
-        Log.info("The native XMake workspace was unlinked")
+        Log.info(
+            "The native XMake workspace was unlinked; initialized workspaces: " +
+                CidrWorkspace.getInitializedWorkspaces(project)
+                    .map { it.javaClass.simpleName } +
+                ", resolve configurations: " +
+                OCWorkspace.getInstance(project).configurations.size,
+        )
         project.notify(
             "XMake project model",
-            "The native XMake workspace was unlinked. The resolve model now comes from the " +
-                "compilation database again (it is re-linked automatically when present).",
+            "The native XMake workspace was unlinked. CMake can load the project again, " +
+                "or link the XMake model from the Tools menu when you need it back.",
             NotificationType.INFORMATION,
         )
-        // The auto-link skipped itself while this workspace was linked; offer it again now.
-        runCatching { io.xmake.clion.compdb.autoLinkCompilationDatabase(project) }
-            .onFailure { Log.warn("Could not re-link the compilation database after the unlink", it) }
     }
 
-    /** A compilation database linked as an IDE project would compete with the native
-     *  model for the same files, so linking the native workspace removes it; the
-     *  database file itself stays on disk for an unlinked fallback. */
-    private fun unlinkCompilationDatabase() {
+    /** Detaches the compilation database workspace. Removing the settings alone is not
+     *  enough: `.idea/misc.xml` persists the workspace's own project directory, so it is
+     *  linked again on every project open and keeps CMake's Load action disabled. The
+     *  resolve configurations it committed are dropped, the workspace is unloaded and
+     *  its persisted state is cleared. */
+    private fun detachCompilationDatabase(reason: String): Boolean {
+        val workspace = runCatching {
+            com.jetbrains.cidr.cpp.compdb.CompDBWorkspace.getInstance(project)
+        }.getOrNull() ?: return false
+        var detached = false
+        var announced = false
         val settings = runCatching {
             com.jetbrains.cidr.cpp.compdb.settings.CompDBSettings.getInstance(project)
-        }.getOrNull() ?: return
-        val linked = runCatching { com.jetbrains.cidr.cpp.compdb.CompDBUtil.linkedProjectSettings(project) }
-            .getOrNull()
-            .orEmpty()
-        if (linked.isEmpty()) return
+        }.getOrNull()
+        val linked = runCatching {
+            com.jetbrains.cidr.cpp.compdb.CompDBUtil.linkedProjectSettings(project)
+        }.getOrNull().orEmpty()
         for (entry in linked) {
             val path = entry.externalProjectPath ?: continue
-            if (runCatching { settings.unlinkExternalProject(path) }.getOrDefault(false)) {
+            val unlinked = runCatching { settings?.unlinkExternalProject(path) }.getOrNull() == true
+            if (unlinked) {
                 Log.info("Unlinked the compilation database project: $path")
+                announced = true
             } else {
                 Log.warn("Could not unlink the compilation database project: $path")
             }
         }
-        project.notify(
-            "Compilation database was unlinked",
-            "The native XMake workspace now owns the resolve model, so the linked compilation " +
-                "database project was removed from the IDE. The <code>compile_commands.json</code> " +
-                "file itself was not deleted.",
-            NotificationType.INFORMATION,
-        )
+        val clientKey = runCatching { workspace.clientKey }.getOrNull()
+        if (clientKey != null) {
+            val configurations = runCatching {
+                OCWorkspace.getInstance(project).getConfigurations(clientKey)
+            }.getOrDefault(emptyList())
+            if (configurations.isNotEmpty()) {
+                removeClientConfigurations(clientKey)
+                detached = true
+            }
+        }
+        if (workspace.isLinked || workspace.wasLinkedBefore()) {
+            runCatching { workspace.unload(true) }
+                .onFailure { Log.warn("Could not unload the compilation database workspace", it) }
+            // Clear the state the workspace would otherwise persist into .idea/misc.xml.
+            runCatching { workspace.loadState(CidrWorkspace.State(null, null).createElement()) }
+                .onFailure {
+                    Log.warn("Could not clear the compilation database workspace state", it)
+                }
+            // The database workspace contributes roots as well as configurations.
+            runCatching {
+                com.intellij.openapi.application.ApplicationManager.getApplication().invokeAndWait {
+                    com.intellij.openapi.application.ApplicationManager.getApplication().runWriteAction {
+                        runCatching {
+                            OCRootsSynchronizer.getInstance(project).updateRootsBlocking(
+                                mapOf<CidrWorkspace, File?>(workspace to null),
+                            )
+                        }.onFailure {
+                            Log.warn("Could not drop the compilation database roots", it)
+                        }
+                    }
+                }
+            }
+            detached = true
+        }
+        if (detached) {
+            Log.info("Detached the compilation database workspace ($reason)")
+        }
+        if (announced) {
+            project.notify(
+                "Compilation database was unlinked",
+                "The linked compilation database project was removed from the IDE because " +
+                    "the native XMake workspace owns the resolve model. The " +
+                    "<code>compile_commands.json</code> file itself was not deleted.",
+                NotificationType.INFORMATION,
+            )
+        }
+        return detached
+    }
+
+    /** Removes every resolve configuration committed under [clientKey] and contributes
+     *  the change, so the files of that model lose their project-source marks. */
+    private fun removeClientConfigurations(clientKey: String) {
+        val workspace = OCWorkspace.getInstance(project)
+        val modifiable = workspace.getModifiableModel(clientKey)
+        try {
+            modifiable.setClientVersion(1)
+            for (config in modifiable.configurations.toList()) {
+                runCatching { modifiable.removeConfiguration(config) }
+                    .onFailure { Log.warn("Could not remove ${config.uniqueId}", it) }
+            }
+            modifiable.preCommit()
+            runBlocking { modifiable.commitAndContribute() }
+        } catch (error: Throwable) {
+            Log.warn("Could not remove the resolve configurations of $clientKey", error)
+        } finally {
+            modifiable.dispose()
+        }
     }
 
     /** Makes [root] the configured local project directory, keeping the per-host
