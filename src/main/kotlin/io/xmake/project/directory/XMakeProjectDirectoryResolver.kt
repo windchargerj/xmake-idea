@@ -7,6 +7,7 @@ import com.intellij.util.IncorrectOperationException
 import io.xmake.project.toolkit.Toolkit
 import io.xmake.project.toolkit.ToolkitHost
 import io.xmake.project.toolkit.ToolkitHostType
+import io.xmake.run.command.lastModelProjectDirectory
 import io.xmake.utils.path.WorkingDirectoryResolver
 
 /** Computes the directory xmake should run in. The rules are deliberately asymmetric: WSL maps
@@ -49,8 +50,18 @@ internal class XMakeProjectDirectoryResolver(
      *  [resolveLocalProjectDirectory] it does not require xmake.lua to exist yet, so it must not
      *  be merged with it: a freshly created project references it before its first build. */
     fun resolveLocalSyncDirectory(): String {
-        val configuredDirectoryPath = state.localDirectory
-            .ifBlank { project.basePath }
+        val configuredDirectoryPath = state.localDirectory.ifBlank { null }
+            ?: run {
+                // Nothing configured: the IDE root is the default, but when it has no
+                // xmake.lua and a generated project model names the real directory
+                // (a lost xmake.xml, a wrapper root), recover that directory instead.
+                val base = project.basePath
+                if (base == null || project.hasRootXMakeLua) {
+                    base
+                } else {
+                    project.lastModelProjectDirectory() ?: base
+                }
+            }
             ?: throw RuntimeConfigurationError("XMake project directory is not configured")
         return try {
             WorkingDirectoryResolver.resolve(project, configuredDirectoryPath)
