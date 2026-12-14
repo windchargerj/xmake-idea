@@ -34,11 +34,8 @@ import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFileManager
-import com.intellij.openapi.vfs.newvfs.events.VFileContentChangeEvent
-import com.intellij.openapi.vfs.newvfs.events.VFileEvent
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.vfs.LocalFileSystem
-import com.intellij.util.Alarm
 import com.jetbrains.cidr.lang.workspace.OCWorkspace
 import com.jetbrains.cidr.project.workspace.CidrWorkspace
 import com.jetbrains.cidr.project.workspace.OCRootsSynchronizer
@@ -56,7 +53,6 @@ import org.jdom.Element
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.concurrent.locks.ReentrantLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -64,7 +60,7 @@ import kotlinx.coroutines.withContext
 private val Log = logger<XMakeWorkspace>()
 
 /** What a reload regenerates: a configure pass and the export, or the export alone. */
-private enum class ReloadKind { WithConfigure, SourcesOnly }
+internal enum class ReloadKind { WithConfigure, SourcesOnly }
 
 /** Whether the project has a linked native XMake workspace right now; the platform
  *  workspace state is the only source of this. */
@@ -111,6 +107,13 @@ class XMakeWorkspace(project: Project) :
     /** The target names of the last committed model; empty when unlinked. */
     fun committedTargetNames(): Set<String> = committer.committedTargets.keys
 
+    /** The sources of the last committed model, for the reload event classification. */
+    internal val knownSourcePaths: Set<String>
+        get() = committer.knownSourcePaths
+
+    /** Debounces and serializes the reloads; it calls back into [reloadModel]. */
+    private val scheduler = XMakeReloadScheduler(project, this)
+
     /** The environment for the debugger, or null before the first commit. */
     fun debuggerEnvironment(targetName: String?): com.jetbrains.cidr.cpp.toolchains.CPPEnvironment? =
         targetName?.let { committer.lastEnvironments[it] } ?: committer.lastEnvironment
@@ -119,44 +122,18 @@ class XMakeWorkspace(project: Project) :
      *  points use it to keep an already-linked root from re-linking itself. */
     fun linkedProjectDirectory(): java.nio.file.Path? = projectPathOrNull
 
-    /** Serializes reloads: a change that arrives during one reload waits for the
-     *  next one instead of committing two models concurrently. */
-    private val reloadLock = ReentrantLock()
-
-    @Volatile
-    private var reloadQueued = false
-
-    /** The last failure already shown to the user, so an unchanged failure does not
-     *  produce a balloon on every reload. */
-    @Volatile
-    private var lastReloadFailure: String? = null
-
-    /** A create and its first write can arrive as two events around a reload; a
-     *  duplicate source-set trigger for the same path inside this window would run a
-     *  second configure pass for the same change. */
-    @Volatile
-    private var lastSourceEventPath: String? = null
-
-    @Volatile
-    private var lastSourceEventAt: Long = 0
-
-    /** Debounces the automatic reload: one save can produce several VFS events, and a
-     *  configure pass is expensive. The alarm runs on a pooled thread, where the
-     *  model generation already belongs. */
-    private val autoReloadAlarm = Alarm(Alarm.ThreadToUse.POOLED_THREAD, project)
-
     init {
-        refreshExcludedSourcePrefixes()
+        scheduler.refreshExcludedSourcePrefixes()
         val connection = project.messageBus.connect(project)
         connection.subscribe(
             ExecutionTargetManager.TOPIC,
-            ExecutionTargetListener { scheduleAutoReload("the execution target changed") },
+            ExecutionTargetListener { scheduler.scheduleAutoReload("the execution target changed") },
         )
         connection.subscribe(
             XMakeBuildProfileManager.TOPIC,
             XMakeBuildProfileManager.Listener {
-                refreshExcludedSourcePrefixes()
-                scheduleAutoReload("the build profile changed")
+                scheduler.refreshExcludedSourcePrefixes()
+                scheduler.scheduleAutoReload("the build profile changed")
             },
         )
         // The configured project directory is the workspace's content root: moving it
@@ -164,158 +141,23 @@ class XMakeWorkspace(project: Project) :
         connection.subscribe(
             XMakeProjectDirectoryManager.TOPIC,
             XMakeProjectDirectoryManager.Listener {
-                refreshExcludedSourcePrefixes()
-                scheduleAutoReload("the project directory changed")
+                scheduler.refreshExcludedSourcePrefixes()
+                scheduler.scheduleAutoReload("the project directory changed")
             },
         )
         // The compilation-commands path refreshes on the same signal; the native model
         // must describe the file that is about to be built, not the one from the link.
         VirtualFileManager.getInstance().addAsyncFileListener({ events ->
-            if (events.any(::isXMakeLuaEvent)) {
-                scheduleAutoReload("xmake.lua changed")
-            } else if (events.any(::isSourceSetEvent)) {
+            if (events.any(scheduler::isXMakeLuaEvent)) {
+                scheduler.scheduleAutoReload("xmake.lua changed")
+            } else if (events.any(scheduler::isSourceSetEvent)) {
                 // A source-only change needs no configure: every xmake process re-reads
                 // the project script and re-globs the files, so the exporter sees the
                 // change on its own and the reload skips that pass entirely.
-                scheduleSourceSetReload()
+                scheduler.scheduleSourceSetReload()
             }
             null
         }, project)
-    }
-
-    /** Regenerates and commits the model after the project's build description changed.
-     *  Only linked projects reload: an unlinked workspace has no model to refresh. */
-    private fun scheduleAutoReload(reason: String) = scheduleReload(reason, ReloadKind.WithConfigure)
-
-    private fun scheduleSourceSetReload() =
-        scheduleReload("a source file was added or removed", ReloadKind.SourcesOnly)
-
-    /** A source-only event waiting to reload must not downgrade a project-script
-     *  change that scheduled before it, so the two levels merge here. */
-    @Volatile
-    private var pendingKind: ReloadKind? = null
-
-    private fun scheduleReload(reason: String, kind: ReloadKind) {
-        if (!isLinked || project.isDisposed) return
-        pendingKind = when (kind) {
-            ReloadKind.WithConfigure -> ReloadKind.WithConfigure
-            ReloadKind.SourcesOnly -> pendingKind ?: ReloadKind.SourcesOnly
-        }
-        Log.info("Scheduling an XMake model reload: $reason" + if (kind == ReloadKind.WithConfigure) "" else " (no configure)")
-        autoReloadAlarm.cancelAllRequests()
-        autoReloadAlarm.addRequest({
-            val kindNow = pendingKind
-            pendingKind = null
-            if (kindNow == null || !isLinked || project.isDisposed) return@addRequest
-            runCatching { runAutoReload(kindNow) }
-                .onFailure { notifyReloadFailure("The automatic XMake model reload failed", it) }
-        }, AUTO_RELOAD_DELAY_MS)
-    }
-
-    /** Runs one automatic reload; a request that arrives while another reload is in
-     *  flight is coalesced into a single follow-up run. */
-    private fun runAutoReload(kind: ReloadKind) {
-        if (!reloadLock.tryLock()) {
-            reloadQueued = true
-            pendingKind = when (kind) {
-                ReloadKind.WithConfigure -> ReloadKind.WithConfigure
-                ReloadKind.SourcesOnly -> pendingKind ?: ReloadKind.SourcesOnly
-            }
-            return
-        }
-        try {
-            reloadModel(kind)
-        } finally {
-            reloadLock.unlock()
-            if (reloadQueued) {
-                reloadQueued = false
-                scheduleAutoReload("a change arrived during the reload")
-            }
-        }
-    }
-
-    /** A manual link or a project-open reload waits for an automatic one to finish. */
-    private fun runReloadBlocking(kind: ReloadKind = ReloadKind.WithConfigure) {
-        reloadLock.lock()
-        try {
-            reloadModel(kind)
-        } finally {
-            reloadLock.unlock()
-            // An automatic reload that arrived while this blocking run held the lock
-            // could not run; schedule its coalesced follow-up now.
-            if (reloadQueued) {
-                reloadQueued = false
-                scheduleAutoReload("a change arrived during the reload")
-            }
-        }
-    }
-
-    private fun isXMakeLuaEvent(event: VFileEvent): Boolean =
-        event.file?.name?.equals(XMAKE_LUA_FILE_NAME, ignoreCase = true) == true
-
-    /** A source set change can alter what xmake's globs collect. A content edit alone
-     *  cannot, but the VFS coalesces "create then write" into one content event, so a
-     *  source the last model does not contain is treated as an addition either way. */
-    private fun isSourceSetEvent(event: VFileEvent): Boolean {
-        val path = projectSourcePath(event) ?: return false
-        if (event is VFileContentChangeEvent && path in committer.knownSourcePaths) return false
-        val now = System.currentTimeMillis()
-        if (path == lastSourceEventPath && now - lastSourceEventAt < SOURCE_EVENT_DEDUPE_MS) {
-            return false
-        }
-        lastSourceEventPath = path
-        lastSourceEventAt = now
-        return true
-    }
-
-    /** The normalized path of a project source file carried by [event], or null. */
-    private fun projectSourcePath(event: VFileEvent): String? {
-        val path = sourceEventPath(event)?.replace(File.separatorChar, '/') ?: run {
-            // Create events can carry the child only by name before a refresh applies
-            // it; logging keeps a swallowed source-set change diagnosable.
-            if (event is com.intellij.openapi.vfs.newvfs.events.VFileCreateEvent) {
-                Log.info("A source create event carried no resolvable path: " + event.path)
-            }
-            return null
-        }
-        val extension = path.substringAfterLast('.', "").lowercase()
-        if (extension !in SOURCE_EXTENSIONS) return null
-        // A linked project directory may live outside the IDE project root (a
-        // monorepo sibling); both roots describe sources of this workspace.
-        val roots = buildList {
-            project.basePath?.let { add(it.replace(File.separatorChar, '/')) }
-            projectPathOrNull?.toString()?.let { add(it.replace(File.separatorChar, '/')) }
-        }.distinct()
-        val relative = roots.firstNotNullOfOrNull { root ->
-            path.takeIf { it.startsWith("$root/") }?.removePrefix("$root/")
-        } ?: return null
-        if (relative.split('/').any { it in EXCLUDED_DIRECTORIES }) return null
-        // A profile can send its build output to a custom directory; sources appearing
-        // there are generated artifacts, not the user's inputs.
-        if (excludedSourcePrefixes.any { path.startsWith("$it/") }) return null
-        return path
-    }
-
-    /** The path a source-set event names, whether or not the platform has resolved the
-     *  file into the VFS yet. */
-    private fun sourceEventPath(event: VFileEvent): String? {
-        event.file?.let { return it.path }
-        val create = event as? com.intellij.openapi.vfs.newvfs.events.VFileCreateEvent ?: return null
-        val parent = create.parent ?: return null
-        return parent.path + "/" + create.childName
-    }
-
-    /** The profile build directories in local spelling; a source event under one of
-     *  them is generated output. Refreshed when the profiles or the project directory
-     *  change, because the VFS listener thread must not resolve settings itself. */
-    @Volatile
-    private var excludedSourcePrefixes: Set<String> = emptySet()
-
-    private fun refreshExcludedSourcePrefixes() {
-        excludedSourcePrefixes = XMakeBuildDirectoryExclusions.buildDirectoryUrls(project)
-            .mapNotNull { url ->
-                runCatching { VfsUtil.urlToPath(url).replace(File.separatorChar, '/').trimEnd('/') }.getOrNull()
-            }.toSet()
     }
 
     /** Links [root] (the directory with xmake.lua), then generates and commits the model. */
@@ -329,7 +171,7 @@ class XMakeWorkspace(project: Project) :
         runCatching { initializeAndStart() }
             .onFailure { Log.warn("Could not initialize the XMake workspace", it) }
         everLinked = true
-        runReloadBlocking()
+        scheduler.runReloadBlocking()
         detachCompilationDatabase(project, "the native XMake model took over")
         warnAboutCoexistingCompilationDatabase()
     }
@@ -346,7 +188,7 @@ class XMakeWorkspace(project: Project) :
             )
             return
         }
-        runReloadBlocking()
+        scheduler.runReloadBlocking()
     }
 
     /** Detaches the native workspace. The resolve model, the stored configuration ids and
@@ -362,9 +204,9 @@ class XMakeWorkspace(project: Project) :
             )
             return
         }
-        autoReloadAlarm.cancelAllRequests()
+        scheduler.cancelAutoReloadRequests()
         // A reload in flight would commit its model right back over the detach.
-        reloadLock.lock()
+        scheduler.lockReloads()
         try {
             val root = projectPathOrNull
             val workspace = OCWorkspace.getInstance(project)
@@ -399,7 +241,7 @@ class XMakeWorkspace(project: Project) :
             committer.lastEnvironment = null
             committer.committedTargets = emptyMap()
         } finally {
-            reloadLock.unlock()
+            scheduler.unlockReloads()
         }
         detachCompilationDatabase(project, "the native XMake model was unlinked")
         syncContentRoots("Could not sync the workspace content roots after the unlink")
@@ -427,7 +269,7 @@ class XMakeWorkspace(project: Project) :
         if (state.localDirectory != localRoot) {
             directories.replaceState(state.copy(localDirectory = localRoot))
             // The link itself is about to run the reload that this change requests.
-            autoReloadAlarm.cancelAllRequests()
+            scheduler.cancelAutoReloadRequests()
         }
     }
 
@@ -492,7 +334,7 @@ class XMakeWorkspace(project: Project) :
 
     /** One reload: generate the model, commit it into OCWorkspace, sync the roots.
      *  Runs on a pooled thread (the link action posts it as a backgroundable task). */
-    private fun reloadModel(kind: ReloadKind) {
+    internal fun reloadModel(kind: ReloadKind) {
         alignLinkedProjectDirectory()
         Log.info("Generating the XMake project model" + if (kind == ReloadKind.WithConfigure) "" else " (no configure)")
         val generated = runCatching {
@@ -505,17 +347,17 @@ class XMakeWorkspace(project: Project) :
                 }
             }
         }.getOrElse { error ->
-            notifyReloadFailure("The XMake project model could not be generated", error)
+            scheduler.notifyReloadFailure("The XMake project model could not be generated", error)
             return
         }
         val model = generated?.let { path ->
             runCatching { parseXMakeModel(path) }.getOrElse { error ->
-                notifyReloadFailure("The XMake project model could not be parsed", error)
+                scheduler.notifyReloadFailure("The XMake project model could not be parsed", error)
                 return
             }
         }
         if (model == null) {
-            notifyReloadFailure("The XMake project model was empty or unreadable")
+            scheduler.notifyReloadFailure("The XMake project model was empty or unreadable")
             return
         }
         Log.info("Committing the XMake model: ${model.targets.size} targets")
@@ -525,31 +367,13 @@ class XMakeWorkspace(project: Project) :
         Log.info("Bridge module before commit: " + (module?.name ?: "<none>"))
         val commitFailure = runCatching { committer.commitModel(model) }.exceptionOrNull()
         if (commitFailure != null) {
-            notifyReloadFailure("The XMake model could not be committed", commitFailure)
+            scheduler.notifyReloadFailure("The XMake model could not be committed", commitFailure)
         } else {
-            lastReloadFailure = null
+            scheduler.clearReloadFailure()
         }
         Log.info("Syncing the workspace content roots")
         syncContentRoots("Could not sync the workspace content roots")
         Log.info("The XMake workspace reload finished")
-    }
-
-    /** Reports one reload failure per distinct reason; the workspace keeps its last
-     *  good model, so the user needs to know the editor is looking at stale data. */
-    private fun notifyReloadFailure(message: String, error: Throwable? = null) {
-        val detail = error?.message?.take(300).orEmpty()
-        val key = message + "|" + detail
-        if (lastReloadFailure == key) return
-        lastReloadFailure = key
-        Log.warn(message, error)
-        project.notify(
-            "XMake project model was not updated",
-            StringUtil.escapeXmlEntities(message) +
-                (if (detail.isBlank()) "" else "<br/><br/>" + StringUtil.escapeXmlEntities(detail)) +
-                "<br/><br/>The workspace keeps its previous model. Fix xmake.lua or the build " +
-                "profile, then save it again.",
-            NotificationType.WARNING,
-        )
     }
 
     /** Synchronizes the roots with the platform's suspend entry point: it applies the
@@ -634,32 +458,15 @@ class XMakeWorkspace(project: Project) :
             // A project that is linked has linked before, so it must keep the database
             // auto-link off after a later unlink.
             everLinked = true
-            runReloadBlocking()
+            scheduler.runReloadBlocking()
             warnAboutCoexistingCompilationDatabase()
         }
         return result
     }
 
     companion object {
-        /** A save can raise several VFS events and a configure pass is expensive, so
-         *  the reload waits for the burst to settle. */
-        private const val AUTO_RELOAD_DELAY_MS: Long = 1_000
-
-        /** Two events for one file change (create then write) must not schedule two
-         *  configure passes. */
-        private const val SOURCE_EVENT_DEDUPE_MS: Long = 5_000
-
         /** xmake's default build directory when a profile does not set one. */
         private const val DEFAULT_BUILD_DIRECTORY: String = "build"
-
-        /** Compiled sources whose appearance or removal can change an xmake glob. */
-        private val SOURCE_EXTENSIONS = setOf(
-            "c", "cc", "cpp", "cxx", "c++", "m", "mm", "s", "asm", "cu",
-        )
-
-        /** IDE, build and VCS output: a generated source there does not belong to the
-         *  project's globs and must not trigger a configure pass. */
-        private val EXCLUDED_DIRECTORIES = setOf(".idea", ".xmake", "build", ".git", ".gradle")
 
         /** The OCWorkspace client key. The legacy key is what the platform's
          *  workspace-model contributor iterates (`getConfigurations()` for "Legacy",
