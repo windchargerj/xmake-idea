@@ -31,6 +31,7 @@
 
         <!-- icons -->
         <iconProvider implementation="io.xmake.icons.XMakeIconProvider"/>
+        <projectViewNodeDecorator implementation="io.xmake.icons.XMakeProjectViewNodeDecorator"/>
 
         <!-- module-based IDE-->
         <moduleBuilder builderClass="io.xmake.project.wizard.XMakeProjectModuleBuilder"/>
