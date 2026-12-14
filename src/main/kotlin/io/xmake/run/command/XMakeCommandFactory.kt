@@ -144,6 +144,26 @@ internal class XMakeCommandFactory(
         }
     }
 
+    /** Generates the native project model JSON: `xmake lua model.lua <output>`. The
+     *  script ships with the plugin and dumps the current configuration's targets,
+     *  toolchains (with run environments) and per-file compile commands. */
+    fun createUpdateModel(): XMakeCommand {
+        val scriptPath = stageModelScript()
+        return createCommand(environmentOverrides = QUERY_ENVIRONMENT) {
+            lua {
+                script = scriptPath
+                scriptArguments = listOf(modelOutputPath)
+            }
+        }
+    }
+
+    /** Copies the bundled exporter into the project's IDE directory and returns its
+     *  path in the toolkit host's spelling. The project directory is the one place
+     *  every host sees (drvfs for WSL, the synced copy for SSH), so the command needs
+     *  no per-host translation of a Temp file. */
+    private fun stageModelScript(): String =
+        stageScript(MODEL_SCRIPT_NAME, "The project model script was not found")
+
     /** Copies one bundled xmake script into the project's IDE directory. A script
      *  staged in the local Temp is unreachable from a WSL distribution or an SSH host,
      *  so every script the build host runs goes through the project directory. */
@@ -191,6 +211,14 @@ internal class XMakeCommandFactory(
             throw RuntimeConfigurationError("Could not stage $remotePath on the SSH host (exit $exit)")
         }
     }
+
+    /** The model file this profile generates: one file per profile, at the IDE-owned
+     *  .idea/xmake/profiles/<profileId>/ level (not inside the per-configuration hash
+     *  directory — the model always describes the latest reload of this profile, and
+     *  every reload overwrites it). */
+    val modelOutputPath: String =
+        configurationDirectory.replace('\\', '/').substringBeforeLast('/') +
+            "/" + XMAKE_MODEL_FILE_NAME
 
     fun createRun(
         targetName: String,
@@ -247,6 +275,8 @@ internal class XMakeCommandFactory(
     private companion object {
         private const val ANDROID_PLATFORM = "android"
 
+        /** The bundled project model exporter script. */
+        private const val MODEL_SCRIPT_NAME = "model.lua"
         private const val TARGET_PATH_SCRIPT_NAME = "targetpath.lua"
         private const val MODEL_SCRIPT_DIRECTORY = ".idea/xmake"
 

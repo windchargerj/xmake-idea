@@ -130,6 +130,7 @@ internal class XMakeCommandLine internal constructor(installation: CliInstallati
         options.target
             ?.takeUnless { it.isBlank() || it == DEFAULT_TARGET }
             ?.let { args(it) }
+        args(options.scriptArguments)
     }
 
     internal companion object {
@@ -183,6 +184,9 @@ internal class ProjectScope internal constructor() {
 internal class LuaScope internal constructor() {
     lateinit var script: String
     var target: String? = null
+
+    /** Extra arguments passed through to the script verbatim, after the target. */
+    var scriptArguments: List<String> = emptyList()
 }
 
 /** Starts an xmake command line for [toolkit]. */
