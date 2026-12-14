@@ -8,6 +8,7 @@
         <extensionPoint name="debugSupport" interface="io.xmake.debug.XMakeDebugSupport"/>
         <extensionPoint name="toolkitHostExtension" interface="io.xmake.utils.extension.ToolkitHostExtension"
                         dynamic="true"/>
+        <extensionPoint name="nativeModelSupport" interface="io.xmake.native.NativeModelSupport" dynamic="true"/>
     </extensionPoints>
 
     <!--all-->

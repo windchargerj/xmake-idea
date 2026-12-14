@@ -32,6 +32,7 @@ import com.intellij.openapi.startup.ProjectActivity
 import com.intellij.openapi.vfs.VirtualFileManager
 import io.xmake.build.XMakeBuildTask
 import io.xmake.build.XMakeBuildTaskExecution
+import io.xmake.native.hasNativeModel
 import io.xmake.project.XMakeSettings
 import io.xmake.project.directory.isXMakeLuaVfsEvent
 import io.xmake.project.directory.xmakeProjectDirectories
@@ -113,6 +114,12 @@ class XMakeCompileCommandsSynchronizer(
     }
 
     private suspend fun refreshCompileCommands() {
+        // The native workspace owns the resolve model; regenerating a second model
+        // would run another configure and can compete for the same files.
+        if (project.hasNativeModel) {
+            Log.info("Skipped the compile-commands refresh: the native XMake workspace is linked")
+            return
+        }
         val profile = project.activeOrSingleXMakeBuildProfile
         if (profile == null) {
             Log.info("Skipped a compile-commands refresh: no XMake build profile is selected")

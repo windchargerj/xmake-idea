@@ -126,6 +126,10 @@ class XMakeSettingsConfigurable(private val project: Project) :
                 row {
                     checkBox("Auto-update compile_commands.json after build")
                         .bindSelected(settings.state::autoUpdateCompileCommands)
+                        .comment(
+                            "Ignored while the native XMake project model is linked; " +
+                                "use Tools | Update Compile Commands to generate it explicitly.",
+                        )
                 }
                 row {
                     checkBox("Link the compilation database automatically")

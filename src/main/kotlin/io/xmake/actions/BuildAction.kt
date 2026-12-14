@@ -25,6 +25,7 @@ import io.xmake.build.XMakeBuildTask
 import io.xmake.project.profile.XMakeBuildProfile
 import io.xmake.project.xmakeSettings
 import io.xmake.run.command.XMakeCommandFactory
+import io.xmake.native.hasNativeModel
 
 open class BuildAction : XMakeBuildAction() {
 
@@ -32,17 +33,23 @@ open class BuildAction : XMakeBuildAction() {
         project: Project,
         profile: XMakeBuildProfile,
         commandFactory: XMakeCommandFactory,
-    ): XMakeBuildTask = XMakeBuildTask(
-        presentableName = "Build '${profile.name}'",
-        commands = buildList {
-            add(commandFactory.createConfigure())
-            add(commandFactory.createBuild())
-            if (project.xmakeSettings.autoUpdateCompileCommands) {
-                add(commandFactory.createUpdateCompileCommands())
-            }
-        },
-        fetchOnSuccess = if (project.xmakeSettings.autoUpdateCompileCommands) {
-            commandFactory.compileCommandsGeneratedPath
-        } else null,
-    )
+    ): XMakeBuildTask {
+        // The native workspace owns the resolve model; a second compile database
+        // would only add a configure pass and compete with it.
+        val generateCompileCommands = project.xmakeSettings.autoUpdateCompileCommands &&
+                !project.hasNativeModel
+        return XMakeBuildTask(
+            presentableName = "Build '${profile.name}'",
+            commands = buildList {
+                add(commandFactory.createConfigure())
+                add(commandFactory.createBuild())
+                if (generateCompileCommands) {
+                    add(commandFactory.createUpdateCompileCommands())
+                }
+            },
+            fetchOnSuccess = if (generateCompileCommands) {
+                commandFactory.compileCommandsGeneratedPath
+            } else null,
+        )
+    }
 }

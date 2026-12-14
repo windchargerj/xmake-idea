@@ -27,6 +27,7 @@ import com.intellij.notification.NotificationType
 import com.intellij.openapi.components.PersistentStateComponent
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.State
+import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.components.Storage
 import com.intellij.openapi.components.StoragePathMacros
 import com.intellij.openapi.diagnostic.logger
@@ -85,6 +86,11 @@ private val Log = logger<XMakeWorkspace>()
 
 /** What a reload regenerates: a configure pass and the export, or the export alone. */
 private enum class ReloadKind { WithConfigure, SourcesOnly }
+
+/** Whether the project has a linked native XMake workspace right now; the platform
+ *  workspace state is the only source of this. */
+internal val Project.hasLinkedWorkspace: Boolean
+    get() = serviceIfCreated<XMakeWorkspace>()?.isLinked == true
 
 /**
  * The native XMake workspace, in the direct-commit shape: the model produced by the

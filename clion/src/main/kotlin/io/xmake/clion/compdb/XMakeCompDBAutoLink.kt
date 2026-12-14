@@ -21,13 +21,24 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.jetbrains.cidr.cpp.compdb.CompDBUtil
+import io.xmake.clion.native.hasLinkedWorkspace
 import io.xmake.project.XMakeSettings
 import io.xmake.run.command.compileCommandsFile
 import java.nio.file.Files
 
+private val Log = com.intellij.openapi.diagnostic.Logger.getInstance(
+    "io.xmake.clion.compdb.XMakeCompDBAutoLink",
+)
+
 internal fun autoLinkCompilationDatabase(project: Project) {
     if (project.isDisposed) return
     if (!XMakeSettings.getInstance(project).state.autoLinkCompilationDatabase) return
+    // The native workspace owns the resolve model once linked; a second model would
+    // only compete with it for the same files.
+    if (project.hasLinkedWorkspace) {
+        Log.info("Skipped the compilation database auto-link: the native XMake workspace is linked")
+        return
+    }
     if (CompDBUtil.linkedProjectSettings(project).isNotEmpty()) return
     val file = compileCommandsFile(project)?.takeIf { Files.isRegularFile(it) } ?: return
     val application = ApplicationManager.getApplication()

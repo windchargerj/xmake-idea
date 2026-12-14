@@ -20,6 +20,7 @@
 
     <extensions defaultExtensionNs="io.xmake">
         <debugSupport implementation="io.xmake.clion.ClionDebugSupport"/>
+        <nativeModelSupport implementation="io.xmake.clion.native.XMakeNativeModelSupport"/>
     </extensions>
 
     <extensions defaultExtensionNs="com.intellij">
