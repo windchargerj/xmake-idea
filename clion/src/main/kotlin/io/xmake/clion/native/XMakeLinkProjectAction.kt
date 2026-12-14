@@ -56,7 +56,17 @@ class XMakeLinkProjectAction : AnAction() {
         // every menu render and for Find Action, where no VIRTUAL_FILE is available. The
         // project-directory source is cached and EDT-safe.
         val project = event.project ?: return
-        event.presentation.isEnabledAndVisible = project.hasXMakeProjectDirectorySource
+        if (!project.hasXMakeProjectDirectorySource) {
+            event.presentation.isEnabledAndVisible = false
+            return
+        }
+        event.presentation.isEnabledAndVisible = true
+        // Link and Unlink are mutually exclusive: an already-linked root has nothing
+        // to link; another root can still be linked (it re-links the workspace).
+        val linked = project.serviceIfCreated<XMakeWorkspace>()?.linkedProjectDirectory()
+        val root = project.xmakeModelProjectRoot(null)
+        event.presentation.isEnabled = linked == null || root == null ||
+                linked.normalize() != root.normalize()
     }
 
     override fun actionPerformed(event: AnActionEvent) {
