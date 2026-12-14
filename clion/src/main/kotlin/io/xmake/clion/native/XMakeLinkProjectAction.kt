@@ -26,7 +26,9 @@ import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.components.service
+import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.diagnostic.logger
+import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.LocalFileSystem
@@ -60,42 +62,73 @@ class XMakeLinkProjectAction : AnAction() {
     override fun actionPerformed(event: AnActionEvent) {
         val project = event.project ?: return
         val root = project.xmakeModelProjectRoot(event.getData(CommonDataKeys.VIRTUAL_FILE)) ?: return
-
-        // The model generation runs xmake on the profile toolkit, locally or on WSL/SSH.
-        val toolkit = project.projectModelToolkit()
-        if (toolkit == null) {
-            project.notify(
-                "XMake project model",
-                "No available XMake toolkit for the selected profile, so the native model cannot be generated.",
-                NotificationType.WARNING,
-            )
-            return
-        }
-        object : Task.Backgroundable(project, "Importing the XMake project model", true) {
-            override fun run(indicator: com.intellij.openapi.progress.ProgressIndicator) {
-                project.service<XMakeWorkspace>().linkAndReload(root)
-                project.notify(
-                    "XMake project model",
-                    "Linked ${root.fileName}: the model was generated and committed.",
-                    NotificationType.INFORMATION,
-                )
-            }
-
-            override fun onThrowable(error: Throwable) {
-                Log.warn("Could not link the native XMake workspace", error)
-                project.notify(
-                    "XMake project model",
-                    "Linking the native XMake workspace failed: ${error.message}",
-                    NotificationType.ERROR,
-                )
-            }
-        }.queue()
+        project.linkNativeModel(root)
     }
+}
+
+/** The context-menu twin of the Tools action, on an xmake.lua file itself: linking
+ *  works the way CMakeLists.txt attaches, from where the file lives. */
+class XMakeAttachProjectAction : AnAction() {
+
+    override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
+
+    override fun update(event: AnActionEvent) {
+        val project = event.project ?: return
+        val file = event.getData(CommonDataKeys.VIRTUAL_FILE)
+        val visible = file != null && file.name.equals(XMAKE_LUA_FILE_NAME, ignoreCase = true)
+        event.presentation.isEnabledAndVisible = visible && project.hasXMakeProjectDirectorySource
+        if (!visible) return
+        // A single workspace serves the project: linking another directory re-links it,
+        // so the entry keeps working there; only the already-linked root disables.
+        val root = project.xmakeModelProjectRoot(file)
+        val linked = project.serviceIfCreated<XMakeWorkspace>()?.linkedProjectDirectory()
+        event.presentation.isEnabled = root != null && root.normalize() != linked?.normalize()
+    }
+
+    override fun actionPerformed(event: AnActionEvent) {
+        val project = event.project ?: return
+        val root = project.xmakeModelProjectRoot(event.getData(CommonDataKeys.VIRTUAL_FILE)) ?: return
+        project.linkNativeModel(root)
+    }
+}
+
+/** Links [root] and reloads its model in the background, the one flow every link
+ *  entry point goes through. */
+internal fun Project.linkNativeModel(root: Path) {
+    // The model generation runs xmake on the profile toolkit, locally or on WSL/SSH.
+    val toolkit = projectModelToolkit()
+    if (toolkit == null) {
+        notify(
+            "XMake project model",
+            "No available XMake toolkit for the selected profile, so the native model cannot be generated.",
+            NotificationType.WARNING,
+        )
+        return
+    }
+    object : Task.Backgroundable(this, "Importing the XMake project model", true) {
+        override fun run(indicator: ProgressIndicator) {
+            this@linkNativeModel.service<XMakeWorkspace>().linkAndReload(root)
+            notify(
+                "XMake project model",
+                "Linked ${root.fileName}: the model was generated and committed.",
+                NotificationType.INFORMATION,
+            )
+        }
+
+        override fun onThrowable(error: Throwable) {
+            Log.warn("Could not link the native XMake workspace", error)
+            notify(
+                "XMake project model",
+                "Linking the native XMake workspace failed: ${error.message}",
+                NotificationType.ERROR,
+            )
+        }
+    }.queue()
 }
 
 /** The nearest directory of [file] (defaulting to the project root) that contains an
  *  xmake.lua, in local spelling. */
-private fun Project.xmakeModelProjectRoot(file: VirtualFile?): Path? {
+internal fun Project.xmakeModelProjectRoot(file: VirtualFile?): Path? {
     var current: VirtualFile? = file ?: projectRootFile()
     while (current != null) {
         if (current.isDirectory && current.findChild(XMAKE_LUA_FILE_NAME) != null) {
@@ -108,12 +141,11 @@ private fun Project.xmakeModelProjectRoot(file: VirtualFile?): Path? {
 
 /** The project root as a VirtualFile. findFileByPath wants a system-independent path,
  *  so the Windows base path goes through the NIO overload instead. */
-private fun Project.projectRootFile(): VirtualFile? {
+internal fun Project.projectRootFile(): VirtualFile? {
     val root = basePath ?: return null
     val fileSystem = LocalFileSystem.getInstance()
     return runCatching { fileSystem.findFileByNioFile(Path.of(root)) }.getOrNull()
         ?: fileSystem.findFileByPath(root.replace('\\', '/'))
 }
-
 
 internal const val XMAKE_LUA_FILE_NAME: String = "xmake.lua"

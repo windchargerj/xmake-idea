@@ -138,6 +138,10 @@ class XMakeWorkspace(project: Project) :
     fun debuggerEnvironment(targetName: String?): com.jetbrains.cidr.cpp.toolchains.CPPEnvironment? =
         targetName?.let { lastEnvironments[it] } ?: lastEnvironment
 
+    /** The directory this workspace is linked to, or null when unlinked; the entry
+     *  points use it to keep an already-linked root from re-linking itself. */
+    fun linkedProjectDirectory(): java.nio.file.Path? = projectPathOrNull
+
     /** Serializes reloads: a change that arrives during one reload waits for the
      *  next one instead of committing two models concurrently. */
     private val reloadLock = ReentrantLock()

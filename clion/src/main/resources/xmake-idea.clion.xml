@@ -25,6 +25,7 @@
 
     <extensions defaultExtensionNs="com.intellij">
         <postStartupActivity implementation="io.xmake.clion.compdb.XMakeCompDBAutoLinkActivity"/>
+        <postStartupActivity implementation="io.xmake.clion.native.XMakeLinkSuggestionActivity"/>
     </extensions>
 
     <!-- The native project model, in the direct-commit shape (the Bazel-plugin path):
@@ -51,6 +52,14 @@
                 text="Link XMake Project (Native Model)"
                 description="Import the xmake project model as a native CLion workspace">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+        <action id="XMake.AttachNativeProject"
+                class="io.xmake.clion.native.XMakeAttachProjectAction"
+                text="Link XMake Project (Native Model)"
+                description="Import the xmake project model of this xmake.lua as a native CLion workspace">
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="EditorTabPopupMenu" anchor="last"/>
         </action>
         <action id="XMake.ReloadNativeModel"
                 class="io.xmake.clion.native.XMakeReloadModelAction"
