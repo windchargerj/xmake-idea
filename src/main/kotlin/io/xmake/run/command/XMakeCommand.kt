@@ -37,6 +37,9 @@ internal class XMakeCommand(
     val toolkit: Toolkit,
     val workingDirectory: String,
     val configurationDirectory: String,
+    /** Marks `xmake f`: the executor coalesces a repeat of the same configure within a
+     *  short window, because every caller runs its own configure before its real work. */
+    val isConfigure: Boolean = false,
 ) {
     fun createProcess(project: Project): Process =
         commandLine.createProcess(toolkit, project, workingDirectory)

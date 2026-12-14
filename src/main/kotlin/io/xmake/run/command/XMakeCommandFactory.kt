@@ -119,12 +119,18 @@ internal class XMakeCommandFactory(
         }
     }
 
-    fun createConfigure(): XMakeCommand = createCommand {
-        config {
-            yes = true
-            arguments = configureArguments
-            verbose = profile.verbose
+    fun createConfigure(): XMakeCommand {
+        val command = createCommand {
+            config {
+                yes = true
+                arguments = configureArguments
+                verbose = profile.verbose
+            }
         }
+        return XMakeCommand(
+            command.commandLine, command.toolkit, command.workingDirectory,
+            command.configurationDirectory, isConfigure = true,
+        )
     }
 
     fun createUpdateCMakeLists(): XMakeCommand = createCommand {

@@ -39,3 +39,21 @@ internal fun isXMakeLuaVfsEvent(event: VFileEvent, includeContentChanges: Boolea
 
         else -> false
     }
+
+/** Whether [event] may change what xmake loads as the project's description: an xmake.lua
+ *  file ([isXMakeLuaVfsEvent]), or any other Lua file, since an `includes` may load any of
+ *  them. Over-inclusive on purpose: a Lua file that is no description costs one configure
+ *  pass, a description change that goes unnoticed costs a stale answer. */
+internal fun isDescriptionVfsEvent(event: VFileEvent): Boolean =
+    isXMakeLuaVfsEvent(event, includeContentChanges = true) || event.namesLuaFile()
+
+private fun VFileEvent.namesLuaFile(): Boolean = when (this) {
+    is VFileCreateEvent -> !isDirectory && childName.endsWith(".lua", ignoreCase = true)
+    is VFileContentChangeEvent, is VFileDeleteEvent ->
+        file?.extension?.equals("lua", ignoreCase = true) == true
+    is VFileMoveEvent -> file?.extension?.equals("lua", ignoreCase = true) == true
+    is VFilePropertyChangeEvent ->
+        propertyName == VirtualFile.PROP_NAME &&
+            listOf(oldValue, newValue).any { it is String && it.endsWith(".lua", ignoreCase = true) }
+    else -> false
+}
