@@ -82,6 +82,9 @@ data class XMakeModelTarget(
     val runenvs: XMakeModelRunenvs? = null,
     /** The arguments `xmake run` would pass; empty when the target declares none. */
     val runargs: List<String> = emptyList(),
+    /** The precompiled header per language kind (\c\/"cxx"), as the build host
+     *  spells it; null when the target declares none. */
+    val pch: Map<String, String>? = null,
     val deps: List<String>,
     val toolchains: List<String>,
     val includedirs: List<XMakeModelEntry>,
@@ -199,6 +202,7 @@ private fun parseTarget(element: kotlinx.serialization.json.JsonElement): XMakeM
             )
         }?.takeUnless { it.isEmpty },
         runargs = obj.array("runargs").map { it.jsonPrimitive.content },
+        pch = obj.obj("pch")?.entries?.associate { it.key to it.value.jsonPrimitive.content },
         deps = obj.array("deps").map { it.jsonPrimitive.content },
         toolchains = obj.array("toolchains").map { it.jsonPrimitive.content },
         includedirs = obj.array("includedirs").map(::parseEntry),

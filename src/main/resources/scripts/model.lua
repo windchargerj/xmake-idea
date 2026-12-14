@@ -331,13 +331,18 @@ function _target_info(target)
     info.links = _values_with_source(target, "links")
     info.syslinks = _values_with_source(target, "syslinks")
     info.frameworks = _values_with_source(target, "frameworks")
-    -- precompiled headers per language kind, when configured
+    -- precompiled headers per language kind, when configured; the IDE feeds them
+    -- back as a plain `-include` switch, so give it the build host's absolute path
     local pch = nil
     for _, langkind in ipairs({"c", "cxx"}) do
         local header = _safe(function () return target:pcheaderfile(langkind) end)
         if header then
+            header = tostring(header)
+            if not path.is_absolute(header) then
+                header = path.absolute(header, os.projectdir())
+            end
             pch = pch or {}
-            pch[langkind] = tostring(header)
+            pch[langkind] = header
         end
     end
     if pch then

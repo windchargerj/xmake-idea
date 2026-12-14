@@ -805,6 +805,11 @@ class XMakeWorkspace(project: Project) :
                 XMakeArmccCompilerKind -> listOf("-fasm-blocks")
                 else -> emptyList()
             }
+            // The precompiled header rides as a plain -include switch: the compiler
+            // probe extracts it into the PCH mapping, no special workspace API needed.
+            val pchSwitches = target.pch?.get(batch.language)?.takeIf(String::isNotBlank)
+                ?.let { header -> listOf("-include", localFile(localBase, header, mapper)?.path ?: header) }
+                ?: emptyList()
             val languageSettings = config.getLanguageCompilerSettings(languageKind)
             executable?.let {
                 // The compiler is spelled for the toolkit host, exactly as the build runs
@@ -816,7 +821,8 @@ class XMakeWorkspace(project: Project) :
             }
             languageSettings.setCompilerSwitches(
                 CidrCompilerSwitches(
-                    probeSafeSwitches(representative.arguments.drop(1), representative.path) + parserSwitches,
+                    probeSafeSwitches(representative.arguments.drop(1), representative.path) +
+                        parserSwitches + pchSwitches,
                 ),
             )
 
@@ -837,7 +843,7 @@ class XMakeWorkspace(project: Project) :
                 val fileSettings = config.addSource(source, languageKind)
                 fileSettings.setCompilerSwitches(
                     CidrCompilerSwitches(
-                        probeSafeSwitches(file.arguments.drop(1), file.path) + parserSwitches,
+                        probeSafeSwitches(file.arguments.drop(1), file.path) + parserSwitches + pchSwitches,
                     ),
                 )
             }
