@@ -134,6 +134,15 @@ class XMakeWorkspace(project: Project) :
     @Volatile
     private var lastEnvironment: com.jetbrains.cidr.cpp.toolchains.CPPEnvironment? = null
 
+    /** The targets of the last committed model (name -> kind), refreshed on every
+     *  commit, so run-configuration checks can reject an unknown target without
+     *  touching the disk on the EDT. Empty when the workspace is unlinked. */
+    @Volatile
+    private var committedTargets: Map<String, String> = emptyMap()
+
+    /** The target names of the last committed model; empty when unlinked. */
+    fun committedTargetNames(): Set<String> = committedTargets.keys
+
     /** The environment for the debugger, or null before the first commit. */
     fun debuggerEnvironment(targetName: String?): com.jetbrains.cidr.cpp.toolchains.CPPEnvironment? =
         targetName?.let { lastEnvironments[it] } ?: lastEnvironment
@@ -443,6 +452,7 @@ class XMakeWorkspace(project: Project) :
             knownSourcePaths = emptySet()
             lastEnvironments.clear()
             lastEnvironment = null
+            committedTargets = emptyMap()
         } finally {
             reloadLock.unlock()
         }
@@ -731,6 +741,7 @@ class XMakeWorkspace(project: Project) :
             // A target the model no longer names must not keep serving its old
             // environment to the debugger.
             lastEnvironments.keys.retainAll(model.targets.map { it.name }.toSet())
+            committedTargets = model.targets.associate { it.name to it.kind }
             val committed = OCWorkspace.getInstance(project).configurations
             Log.info(
                 "Committed the XMake model: " + model.targets.size + " targets; OCWorkspace now has " +

@@ -25,6 +25,7 @@ import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import io.xmake.build.XMakeBuildTask
 import io.xmake.build.XMakeBuildTaskExecution
+import io.xmake.native.hasNativeModel
 import io.xmake.project.directory.xmakeProjectDirectories
 import io.xmake.project.profile.XMakeBuildProfile
 import io.xmake.project.toolkit.ToolkitHost
@@ -59,6 +60,28 @@ private fun Project.localModelFilePath(): Path? = runCatching {
         ".idea", "xmake", "profiles", profile.id, XMAKE_MODEL_FILE_NAME,
     )
 }.getOrNull()
+
+/** The last generated model of the active profile, when its file is locally readable.
+ *  Consumers that run before a reload (the debugger, for example) can use the model
+ *  already on disk instead of asking xmake again. */
+fun Project.linkedProjectModel(): XMakeModel? {
+    if (!hasNativeModel) return null
+    val profile = projectModelProfile() ?: return null
+    val path = readableModelPath(projectModelToolkit()?.host, xmakeCommands(profile).modelOutputPath)
+        ?: return null
+    if (!Files.isRegularFile(path)) return null
+    // The automatic reload is debounced: a model older than the script it describes
+    // would send the debugger to the previous executable.
+    val script = runCatching {
+        Path.of(xmakeProjectDirectories.resolveLocalSyncDirectory(), "xmake.lua")
+    }.getOrNull()
+    if (script != null && Files.isRegularFile(script) &&
+        runCatching { Files.getLastModifiedTime(path) < Files.getLastModifiedTime(script) }.getOrDefault(false)
+    ) {
+        return null
+    }
+    return parseXMakeModel(path)
+}
 
 /** The project directory recorded by the last generated model, when it still holds a
  *  root xmake.lua. The recovery source for a project whose configured directory was

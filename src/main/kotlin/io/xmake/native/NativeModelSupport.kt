@@ -32,8 +32,17 @@ interface NativeModelSupport {
 
     /** Whether a native XMake workspace currently owns the C/C++ model of [project]. */
     fun isLinked(project: Project): Boolean
+
+    /** The target names of the last committed model of [project]; empty when the
+     *  workspace is unlinked or has not committed a model yet. */
+    fun targetNames(project: Project): Set<String>
 }
 
 /** Whether an implementation answers that the native XMake workspace is linked. */
 val Project.hasNativeModel: Boolean
     get() = EP_NAME.extensionList.firstOrNull()?.isLinked(this) == true
+
+/** The target names of the linked native workspace's last commit; empty when nothing
+ *  is linked. */
+val Project.nativeModelTargets: Set<String>
+    get() = EP_NAME.extensionList.firstOrNull()?.targetNames(this) ?: emptySet()

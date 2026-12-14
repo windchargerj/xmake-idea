@@ -47,6 +47,8 @@ import io.xmake.project.toolkit.ToolkitListener
 import io.xmake.project.toolkit.XMakeVersionRefusal
 import io.xmake.project.toolkit.XMakeVersionRefusalException
 import io.xmake.project.toolkit.installationKey
+import io.xmake.run.command.linkedProjectModel
+import io.xmake.run.command.projectModelProfile
 import io.xmake.run.command.withProfileCommands
 import io.xmake.run.target.activeOrSingleXMakeBuildProfile
 import io.xmake.utils.notify
@@ -163,9 +165,17 @@ class XMakeInfoManager(
     }
 
     /** Loads the build targets of one profile; the discovery keeps its configure side effect,
-     *  which a cache hit skips. */
-    internal suspend fun loadBuildTargets(profile: XMakeBuildProfile): List<String> =
-        buildTargets.obtain(profile) { project.discoverXMakeBuildTargets(it) }
+     *  which a cache hit skips. A linked native workspace already carries the target list,
+     *  so the run-configuration editor does not need another xmake query. */
+    internal suspend fun loadBuildTargets(profile: XMakeBuildProfile): List<String> {
+        if (project.projectModelProfile() == profile) {
+            val modelTargets = withContext(Dispatchers.IO) {
+                project.linkedProjectModel()?.targets?.map { target -> target.name }
+            }
+            if (modelTargets != null) return modelTargets
+        }
+        return buildTargets.obtain(profile) { project.discoverXMakeBuildTargets(it) }
+    }
 
     /** Drops every cached query result; the cached apis listing survives, because it answers
      *  for the installation, not the project. */

@@ -39,6 +39,7 @@ import com.intellij.util.xmlb.XmlSerializer
 import com.intellij.util.xmlb.annotations.OptionTag
 import com.intellij.util.xmlb.annotations.Transient
 import io.xmake.debug.EMPTY_DAP_DRIVER_PATH_MESSAGE
+import io.xmake.native.nativeModelTargets
 import io.xmake.utils.info.XMakeInfoManager
 import io.xmake.migration.readLegacyBuildSettings
 import io.xmake.migration.removeLegacyBuildSettings
@@ -141,6 +142,18 @@ class XMakeRunConfiguration(
                 (target.isEmpty() || target == DEFAULT_TARGET || target == ALL_TARGET)
         if (needsConcreteTarget) {
             throw RuntimeConfigurationError("Program arguments require a concrete run target, got '$target'")
+        }
+        // The workspace pushes the target names of its last commit; rejecting an unknown
+        // one here beats an `xmake build` failure later. Read-only, so the EDT path
+        // never touches the disk; an unlinked or never-committed project skips this.
+        val knownTargets = project.nativeModelTargets
+        if (knownTargets.isNotEmpty() && target.isNotBlank() &&
+            target != DEFAULT_TARGET && target != ALL_TARGET && target !in knownTargets
+        ) {
+            throw RuntimeConfigurationError(
+                "Unknown XMake target '$target'. Reload the XMake project model, or pick one of: " +
+                    knownTargets.sorted().joinToString(),
+            )
         }
         if (useDapDriver && !dapDriverAutoDetect) {
             val driverPath = dapDriverPath.trim()

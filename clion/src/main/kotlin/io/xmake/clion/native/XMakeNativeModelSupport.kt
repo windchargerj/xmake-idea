@@ -20,6 +20,7 @@
 
 package io.xmake.clion.native
 
+import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.project.Project
 import io.xmake.native.NativeModelSupport
 
@@ -28,4 +29,7 @@ import io.xmake.native.NativeModelSupport
 class XMakeNativeModelSupport : NativeModelSupport {
 
     override fun isLinked(project: Project): Boolean = project.hasLinkedWorkspace
+
+    override fun targetNames(project: Project): Set<String> =
+        project.serviceIfCreated<XMakeWorkspace>()?.committedTargetNames() ?: emptySet()
 }
