@@ -16,7 +16,7 @@
  */
 package io.xmake.run.command
 
-import com.intellij.execution.ExecutionException
+import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.configuration.EnvironmentVariablesData
 import com.intellij.execution.configurations.RuntimeConfigurationError
 import com.intellij.openapi.project.Project
@@ -29,13 +29,16 @@ import io.xmake.project.toolkit.ToolkitHostType.SSH
 import io.xmake.project.toolkit.ToolkitHostType.WSL
 import io.xmake.project.xmakeSettings
 import io.xmake.utils.SystemUtils
+import io.xmake.utils.execute.createProcess
 import io.xmake.utils.cli.XMakeCommandLine
 import io.xmake.utils.cli.DEFAULT_TARGET
 import io.xmake.utils.cli.QUERY_ENVIRONMENT
 import io.xmake.utils.cli.xmake
+import java.io.File
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.Path
 import java.security.MessageDigest
+import java.util.Base64
 import java.util.HexFormat
 
 /** Builds commands from one project-owned build profile captured at construction time. */
@@ -141,6 +144,54 @@ internal class XMakeCommandFactory(
         }
     }
 
+    /** Copies one bundled xmake script into the project's IDE directory. A script
+     *  staged in the local Temp is unreachable from a WSL distribution or an SSH host,
+     *  so every script the build host runs goes through the project directory. */
+    private fun stageScript(scriptName: String, missingMessage: String): String {
+        val source = SystemUtils.getScriptPath(scriptName)
+            ?: throw RuntimeConfigurationError(missingMessage)
+        val content = File(source).readText()
+        val scriptDirectory = hostPath(toolkit.host.type, projectDirectory, MODEL_SCRIPT_DIRECTORY)
+        val scriptPath = "$scriptDirectory/$scriptName"
+        when (toolkit.host.type) {
+            LOCAL -> File(scriptPath).apply { parentFile?.mkdirs() }.writeText(content)
+            // The project lies under the distribution's mount or inside the distribution:
+            // where its directory is on this machine is the distribution's answer, not a guess.
+            WSL -> File(toolkit.host.requireWslDistribution().getWindowsPath(scriptPath))
+                .apply { parentFile?.mkdirs() }
+                .writeText(content)
+            SSH -> writeRemoteFile(scriptPath, content)
+        }
+        return scriptPath
+    }
+
+    /** Writes a file on an SSH host through the host channel. The path and the payload travel
+     *  as arguments to the shell, not inside its command string: a quote, a `$` or a blank in
+     *  the project directory is then the argument it is, and base64 keeps the content intact. */
+    private fun writeRemoteFile(remotePath: String, content: String) {
+        val encoded = Base64.getEncoder().encodeToString(content.toByteArray(UTF_8))
+        val commandLine = GeneralCommandLine("sh")
+            .withParameters(
+                "-c",
+                "mkdir -p \"\$(dirname \"\$1\")\" && printf %s \"\$2\" | base64 -d > \"\$1\"",
+                "sh",
+                remotePath,
+                encoded,
+            )
+        val process = commandLine.createProcess(toolkit)
+        val exit = if (process.waitFor(REMOTE_WRITE_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)) {
+            process.exitValue()
+        } else {
+            process.destroyForcibly()
+            throw RuntimeConfigurationError(
+                "Staging $remotePath on the SSH host did not finish within $REMOTE_WRITE_TIMEOUT_SECONDS s",
+            )
+        }
+        if (exit != 0) {
+            throw RuntimeConfigurationError("Could not stage $remotePath on the SSH host (exit $exit)")
+        }
+    }
+
     fun createRun(
         targetName: String,
         arguments: String,
@@ -164,8 +215,7 @@ internal class XMakeCommandFactory(
     }
 
     fun createTargetPathQuery(targetName: String): XMakeCommand {
-        val scriptPath = SystemUtils.getScriptPath("targetpath.lua")
-            ?: throw ExecutionException("The target path script was not found")
+        val scriptPath = stageScript(TARGET_PATH_SCRIPT_NAME, "The target path script was not found")
         return createCommand(environmentOverrides = QUERY_ENVIRONMENT) {
             lua {
                 script = scriptPath
@@ -196,6 +246,11 @@ internal class XMakeCommandFactory(
 
     private companion object {
         private const val ANDROID_PLATFORM = "android"
+
+        private const val TARGET_PATH_SCRIPT_NAME = "targetpath.lua"
+        private const val MODEL_SCRIPT_DIRECTORY = ".idea/xmake"
+
+        private const val REMOTE_WRITE_TIMEOUT_SECONDS: Long = 10
 
         private fun compileCommandsOutputDirectory(generatedPath: String): String? =
             generatedPath.substringBeforeLast('/', "").takeIf { it.isNotEmpty() }
