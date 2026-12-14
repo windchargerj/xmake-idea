@@ -38,8 +38,12 @@ import com.jetbrains.cidr.lang.workspace.compiler.OCOptionsFilter
 import com.jetbrains.cidr.lang.workspace.compiler.OCOptionsFilteringCapable
 import com.jetbrains.cidr.lang.workspace.compiler.TempFilesPool
 import com.jetbrains.cidr.lang.workspace.headerRoots.HeadersSearchPath
+import io.xmake.project.directory.xmakeProjectDirectories
 import io.xmake.project.toolkit.ToolkitHost
+import io.xmake.project.toolkit.ToolkitHostType
+import io.xmake.utils.path.drvfsToWindows
 import io.xmake.run.command.compileCommandsContext
+import io.xmake.run.command.projectModelToolkit
 import java.io.File
 
 private val Log = Logger.getInstance("io.xmake.clion.compdb.XMakeManagedCompiler")
@@ -96,13 +100,18 @@ object XMakeArmccCompilerKind : OCCompilerKind {
         cxxCompilerExecutable: File,
         environment: CidrToolEnvironment,
         tempFilesPool: TempFilesPool,
-    ): OCCompiler = XMakeManagedCompiler(
-        File(drvfsToWindows(cCompilerExecutable.path)),
-        includeBaseDirectory(project),
-        compileCommandsContext(project)?.host,
-        project,
-        CompilerFamily.ARMCC,
-    )
+    ): OCCompiler {
+        val host = compilerHost(project)
+        return XMakeManagedCompiler(
+            File(drvfsToWindows(cCompilerExecutable.path)),
+            includeBaseDirectory(project),
+            host,
+            project,
+            CompilerFamily.ARMCC,
+            compilerWorkingDirectory(project),
+            hostExecutablePath(cCompilerExecutable, host),
+        )
+    }
 
     private fun readResolve(): Any = XMakeArmccCompilerKind
 }
@@ -132,13 +141,18 @@ object XMakeArmclangCompilerKind : OCCompilerKind {
         cxxCompilerExecutable: File,
         environment: CidrToolEnvironment,
         tempFilesPool: TempFilesPool,
-    ): OCCompiler = XMakeManagedCompiler(
-        File(drvfsToWindows(cCompilerExecutable.path)),
-        includeBaseDirectory(project),
-        compileCommandsContext(project)?.host,
-        project,
-        CompilerFamily.ARMCLANG,
-    )
+    ): OCCompiler {
+        val host = compilerHost(project)
+        return XMakeManagedCompiler(
+            File(drvfsToWindows(cCompilerExecutable.path)),
+            includeBaseDirectory(project),
+            host,
+            project,
+            CompilerFamily.ARMCLANG,
+            compilerWorkingDirectory(project),
+            hostExecutablePath(cCompilerExecutable, host),
+        )
+    }
 
     private fun readResolve(): Any = XMakeArmclangCompilerKind
 }
@@ -161,13 +175,18 @@ object XMakeSdccCompilerKind : OCCompilerKind {
         cxxCompilerExecutable: File,
         environment: CidrToolEnvironment,
         tempFilesPool: TempFilesPool,
-    ): OCCompiler = XMakeManagedCompiler(
-        File(drvfsToWindows(cCompilerExecutable.path)),
-        includeBaseDirectory(project),
-        compileCommandsContext(project)?.host,
-        project,
-        CompilerFamily.SDCC,
-    )
+    ): OCCompiler {
+        val host = compilerHost(project)
+        return XMakeManagedCompiler(
+            File(drvfsToWindows(cCompilerExecutable.path)),
+            includeBaseDirectory(project),
+            host,
+            project,
+            CompilerFamily.SDCC,
+            compilerWorkingDirectory(project),
+            hostExecutablePath(cCompilerExecutable, host),
+        )
+    }
 
     private fun readResolve(): Any = XMakeSdccCompilerKind
 }
@@ -348,6 +367,11 @@ private class XMakeManagedCompiler(
     private val host: ToolkitHost? = null,
     private val project: Project? = null,
     private val family: CompilerFamily,
+    /** The compile directory in the build host's spelling; the probe runs there so
+     *  relative include flags resolve exactly as the real build resolves them. */
+    private val workingDirectoryPath: String? = null,
+    /** The executable in the build host's spelling; null for a local compiler. */
+    private val remoteExecutablePath: String? = null,
 ) : OCCompiler, OCOptionsFilteringCapable {
 
     /** The parser switches include flags the real compilers do not accept
@@ -390,13 +414,35 @@ private class XMakeManagedCompiler(
         // CompilerKnowledge keys on the flags, so this stays one probe per
         // flag set.
         val arguments = switches.getList(CidrCompilerSwitches.Format.RAW)
-        val userIncludeDirs = includeDirs(arguments, workingDir)
+        // A compiler on a build host has no local file system to canonicalize or
+        // stat the include directories against; the probe runs there, so the
+        // command's own relative -I flags stay and resolve from the build directory.
+        val remote = host != null && host.type != ToolkitHostType.LOCAL &&
+                (remoteExecutablePath != null || !WINDOWS_ABSOLUTE_PATH.matches(executable.path))
+        val userIncludeDirs = if (remote) {
+            hostIncludeDirs(arguments, workingDirectoryPath)
+        } else {
+            includeDirs(arguments, workingDir)
+        }
+        // The remote probe runs in the build directory and replays the command's own
+        // relative include flags; the absolute directories above are what the editor
+        // receives as header search paths.
+        val probeIncludeDirs = if (remote) emptyList() else userIncludeDirs
         val knowledge = CompilerKnowledge.measure(
             executable,
-            probeFlags(arguments, userIncludeDirs),
+            probeFlags(arguments, probeIncludeDirs, keepIncludeFlags = remote),
             host,
             project,
+            workingDirectoryPath,
+            remoteExecutablePath,
+            measureCpp = family != CompilerFamily.SDCC,
         )
+        if (remote && knowledge.c.macros.isEmpty() && knowledge.cpp.macros.isEmpty()) {
+            Log.info(
+                "Remote compiler knowledge is empty for " + executable.path +
+                    " (host=" + host?.type + ", directory=" + workingDirectoryPath + ")",
+            )
+        }
         val language = if (kind.isCpp) knowledge.cpp else knowledge.c
         val sdccPort = if (family == CompilerFamily.SDCC) sdccPortOf(arguments) else null
         val defines = language.macros.map { (name, value) ->
@@ -602,7 +648,14 @@ private class XMakeManagedCompiler(
      *  "C9912E: No --cpu selected" and armclang with "no target architecture
      *  given". armclang falls back to the insight target when the command
      *  carries none. */
-    private fun probeFlags(arguments: List<String>, dirs: List<File>): List<String> {
+    private fun probeFlags(
+        arguments: List<String>,
+        dirs: List<File>,
+        /** A remote probe runs in the build directory, so the command's own
+         *  relative include flags are meaningful there; a local probe gets the
+         *  absolutized [dirs] instead. */
+        keepIncludeFlags: Boolean = false,
+    ): List<String> {
         // SDCC selects its port and memory model only through these flags, and
         // they decide the predefined macro table and the pointer width, so the
         // probe has to replay them. A flag naming an unknown port is not
@@ -624,6 +677,15 @@ private class XMakeManagedCompiler(
                     if (index < arguments.size) preprocessor += arguments[index++]
                 }
                 argument.startsWith("-D") || argument.startsWith("-U") -> preprocessor += argument
+                keepIncludeFlags &&
+                        (argument == "-I" || argument == "-J" || argument == "-isystem" || argument == "-iquote") -> {
+                    preprocessor += argument
+                    if (index < arguments.size) preprocessor += arguments[index++]
+                }
+                keepIncludeFlags &&
+                        (argument.startsWith("-I") || argument.startsWith("-J") ||
+                                argument.startsWith("-isystem") || argument.startsWith("-iquote")) ->
+                    preprocessor += argument
                 argument in probeStandaloneFlags -> preprocessor += argument
                 probeFlagPrefixes.any { argument.startsWith(it) } -> preprocessor += argument
                 else -> {}
@@ -802,6 +864,8 @@ private class XMakeManagedCompiler(
         "-fshort-enums", "-fno-short-enums", "-fshort-wchar", "-fno-short-wchar",
         "-fsigned-char", "-funsigned-char", "-fno-wchar",
         "-fexceptions", "-fno-exceptions", "-fno-rtti", "-ffreestanding",
+        // Parser dialect flags added by the native workspace for the ARM compilers.
+        "-fasm-blocks", "-fdeclspec",
     )
     private val PARSER_ONLY_VALUE_SWITCHES = setOf("--target", "-mfpu", "-mfloat-abi", "-include")
     private val PARSER_ONLY_PREFIXES = listOf("--target=", "-mfpu=", "-mfloat-abi=")
@@ -855,7 +919,7 @@ private class XMakeManagedCompiler(
         }
         .distinct()
 
-    private fun includeDirs(arguments: List<String>, workingDir: File?): List<File> {
+    private fun rawIncludeDirs(arguments: List<String>): List<String> {
         val raw = mutableListOf<String>()
         var index = 0
         while (index < arguments.size) {
@@ -869,7 +933,11 @@ private class XMakeManagedCompiler(
                 else -> {}
             }
         }
-        return raw.asSequence()
+        return raw
+    }
+
+    private fun includeDirs(arguments: List<String>, workingDir: File?): List<File> =
+        rawIncludeDirs(arguments).asSequence()
             .map(::drvfsToWindows)
             .mapNotNull { path ->
                 // Relative include paths resolve against the directory the
@@ -881,7 +949,22 @@ private class XMakeManagedCompiler(
             .filter { it.isDirectory }
             .distinct()
             .toList()
-    }
+
+    /** Includes of a command that runs on a build host: absolute in that host's
+     *  spelling. The local file system cannot stat them, so the local-directory
+     *  filter does not apply; CLion's host layer maps them to its remote view. */
+    private fun hostIncludeDirs(arguments: List<String>, workingDirectory: String?): List<File> =
+        rawIncludeDirs(arguments).asSequence()
+            .mapNotNull { path ->
+                val absolute = when {
+                    path.startsWith("/") || WINDOWS_ABSOLUTE_PATH.matches(path) -> path
+                    workingDirectory != null -> workingDirectory.trimEnd('/', '\\') + "/" + path
+                    else -> return@mapNotNull null
+                }
+                File(absolute)
+            }
+            .distinct()
+            .toList()
 
     /** ARM Compiler 5 reports its type sizes as __sizeof_int, __sizeof_long
      *  and __sizeof_ptr rather than the GCC __SIZEOF_* spelling the platform
@@ -933,8 +1016,30 @@ private fun CompilerFamily.dialectDefines(sdccPort: String? = null): List<String
         "#define __declspec(x)",
         "#define __weak",
         "#define __forceinline",
+        // AC5's own keywords, verified against armcc 5.06: any of them left in the
+        // source is an "unknown type name" or a broken declarator for the parser.
+        // They only carry calling-convention/layout semantics, which code insight
+        // does not need, so erasing them keeps the declarations readable.
+        "#define __irq",
+        "#define __swi(x)",
+        "#define __svc(x)",
+        "#define __svc_indirect(x)",
+        "#define __svc_indirect_r7(x)",
+        "#define __value_in_regs",
+        "#define __pure",
+        "#define __packed",
+        "#define __align(x)",
+        "#define __global_reg(x)",
+        "#define __softfp",
+        "#define __int64 long long",
+        // Intrinsics used as statements; the erasure has to keep the semicolon valid.
+        "#define __schedule_barrier() ((void)0)",
+        "#define __breakpoint(x) ((void)0)",
     )
-    CompilerFamily.ARMCLANG -> emptyList()
+    // Arm Compiler 6 still accepts __declspec (deprecated, warns); the IDE's own
+    // parser does not enable the dialect from the command line, so erasing it keeps
+    // the declaration readable in both engines.
+    CompilerFamily.ARMCLANG -> listOf("#define __declspec(x)")
     CompilerFamily.SDCC -> buildList {
         // Storage qualifiers and SFR declarations from the sdcc manual.
         add("#define __data")
@@ -977,17 +1082,35 @@ private fun CompilerFamily.dialectDefines(sdccPort: String? = null): List<String
  *  File operation work. */
 private fun includeBaseDirectory(project: Project): File? =
     compileCommandsContext(project)?.workingDirectory?.let { File(drvfsToWindows(it)) }
+        ?: nativeProjectDirectoryPath(project)?.let(::File)
         ?: project.basePath?.let(::File)
 
-/** Translates a WSL drvfs path to its Windows equivalent; every other
- *  spelling passes through unchanged. A Windows compiler visible from WSL
- *  appears under /mnt/<drive>/..., and running it locally in its Windows
- *  spelling is its native mode. */
-internal fun drvfsToWindows(path: String): String {
-    val match = WSL_DRVFS.matchEntire(path) ?: return path
-    val drive = match.groupValues[1].uppercase()
-    val rest = match.groupValues[2].replace('/', '\\')
-    return "$drive:\\$rest"
+/** The host that runs the compiler: the compilation database names one when it
+ *  exists, and the native workspace's toolkit names it otherwise. Without either,
+ *  the probe stays on this machine. */
+private fun compilerHost(project: Project): ToolkitHost? =
+    compileCommandsContext(project)?.host ?: project.projectModelToolkit()?.host
+
+/** The compile directory in the build host's spelling. The database carries one;
+ *  a native-only project falls back to the directory its model was generated for
+ *  (drvfs for WSL, the remote path for SSH). */
+private fun compilerWorkingDirectory(project: Project): String? =
+    compileCommandsContext(project)?.workingDirectory ?: nativeProjectDirectoryPath(project)
+
+private fun nativeProjectDirectoryPath(project: Project): String? = runCatching {
+    val toolkit = project.projectModelToolkit() ?: return@runCatching null
+    project.xmakeProjectDirectories.resolveProjectDirectory(toolkit)
+}.getOrNull()
+
+/** The compiler in the build host's spelling. CLion hands a File whose POSIX path has
+ *  lost its separators on Windows (\usr\bin\sdcc); a real Windows executable
+ *  reached through drvfs keeps its drive letter and stays local. */
+private fun hostExecutablePath(executable: File, host: ToolkitHost?): String? {
+    if (host == null || host.type == ToolkitHostType.LOCAL) return null
+    val path = executable.path
+    if (WINDOWS_ABSOLUTE_PATH.matches(path)) return null
+    return path.replace('\\', '/')
 }
 
-private val WSL_DRVFS = Regex("/mnt/([a-z])/(.+)")
+/** A Windows path is reachable from this machine; a host path is not. */
+private val WINDOWS_ABSOLUTE_PATH = Regex("[A-Za-z]:[\\/].*")

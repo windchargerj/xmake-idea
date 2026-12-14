@@ -57,18 +57,25 @@ internal object CompilerKnowledge {
         flags: List<String>,
         host: ToolkitHost? = null,
         project: Project? = null,
+        workingDirectory: String? = null,
+        /** The executable in the build host's spelling; the File above cannot carry
+         *  a POSIX path on Windows without normalizing its separators. */
+        remoteExecutablePath: String? = null,
+        measureCpp: Boolean = true,
     ): Measurement {
         // A local probe needs the executable on this machine; a remote one
         // runs on the build host, where the path is meaningful but the local
         // file system knows nothing of it. A Windows executable reached
         // through WSL drvfs runs natively here.
-        val remote = host != null && host.type != ToolkitHostType.LOCAL && !isWindowsPath(executable.path)
+        val remote = host != null && host.type != ToolkitHostType.LOCAL &&
+                (remoteExecutablePath != null || !isWindowsPath(executable.path))
         if (!remote && !Files.isRegularFile(executable.toPath())) return Measurement.EMPTY
         val stamp = if (remote) 0L
         else runCatching { Files.getLastModifiedTime(executable.toPath()).toMillis() }.getOrDefault(0L)
         val hostKey = host?.takeIf { it.type != ToolkitHostType.LOCAL }?.let { "${it.type}:${it.backendId}" } ?: "local"
-        val key = "$hostKey:${executable.absolutePath}:$stamp:${flags.joinToString(" ")}"
-        return cache.computeIfAbsent(key) { rawMeasure(executable, flags, host, project) }
+        val key = "$hostKey:${remoteExecutablePath ?: executable.absolutePath}:$stamp:" +
+            "${flags.joinToString(" ")}:$workingDirectory:$measureCpp"
+        return cache.computeIfAbsent(key) { rawMeasure(executable, flags, host, project, workingDirectory, remoteExecutablePath, measureCpp) }
     }
 
     /** One raw -E invocation, capturing both the macro output and the #line
@@ -89,12 +96,14 @@ internal object CompilerKnowledge {
         extension: String,
         host: ToolkitHost?,
         project: Project?,
+        workingDirectory: String?,
+        remoteExecutablePath: String?,
     ): Map<String, String>? {
         // GCC and clang dump the table with -dM; ARM Compiler 5 spells it
         // --list_macros. A compiler that knows neither returns no definitions,
         // and the candidate probe below still measures what it can.
         for (extra in listOf(listOf("-dM"), listOf("--list_macros"))) {
-            val output = runOnce(executable, flags, extension, host, project, extra, DUMP_SOURCE).rawOutput
+            val output = runOnce(executable, flags, extension, host, project, workingDirectory, remoteExecutablePath, extra, DUMP_SOURCE).rawOutput
             val dumped = parseDefineLines(output)
             if (dumped.isNotEmpty()) return dumped
         }
@@ -125,17 +134,26 @@ internal object CompilerKnowledge {
         flags: List<String>,
         host: ToolkitHost?,
         project: Project?,
+        workingDirectory: String?,
+        remoteExecutablePath: String?,
+        measureCpp: Boolean,
     ): Measurement {
-        var c = measureLanguage(executable, flags, ".c", host, project)
-        var cpp = measureLanguage(executable, flags, ".cpp", host, project)
+        var c = measureLanguage(executable, flags, ".c", host, project, workingDirectory, remoteExecutablePath)
+        var cpp = if (measureCpp) {
+            measureLanguage(executable, flags, ".cpp", host, project, workingDirectory, remoteExecutablePath)
+        } else {
+            ProbeOutput(emptyMap(), null, "")
+        }
         // A project can carry flags the compiler rejects — xmake passes the
         // project archetype (--cpu arm) where armcc expects a device name. The
         // baseline measurement without flags still yields the version macros
         // and the include directory, so the editor keeps working.
         if (c.macros.isEmpty() && cpp.macros.isEmpty() && flags.isNotEmpty()) {
             Log.info("Knowledge probe rejected flags $flags; measuring the baseline")
-            c = measureLanguage(executable, emptyList(), ".c", host, project)
-            cpp = measureLanguage(executable, emptyList(), ".cpp", host, project)
+            c = measureLanguage(executable, emptyList(), ".c", host, project, workingDirectory, remoteExecutablePath)
+            if (measureCpp) {
+                cpp = measureLanguage(executable, emptyList(), ".cpp", host, project, workingDirectory, remoteExecutablePath)
+            }
         }
         val includeDir = c.includeDir ?: cpp.includeDir
         return Measurement(
@@ -155,9 +173,11 @@ internal object CompilerKnowledge {
         extension: String,
         host: ToolkitHost?,
         project: Project?,
+        workingDirectory: String?,
+        remoteExecutablePath: String?,
     ): ProbeOutput {
-        val probed = runOnce(executable, flags, extension, host, project)
-        val dumped = dumpMacros(executable, flags, extension, host, project)
+        val probed = runOnce(executable, flags, extension, host, project, workingDirectory, remoteExecutablePath)
+        val dumped = dumpMacros(executable, flags, extension, host, project, workingDirectory, remoteExecutablePath)
         return ProbeOutput(dumped ?: probed.macros, probed.includeDir, probed.rawOutput)
     }
 
@@ -167,14 +187,21 @@ internal object CompilerKnowledge {
         extension: String,
         host: ToolkitHost?,
         project: Project?,
+        workingDirectory: String?,
+        remoteExecutablePath: String?,
         extraArgs: List<String> = emptyList(),
         source: String = PROBE_SOURCE,
     ): ProbeOutput {
         // A compiler on a remote build host — or a Linux binary inside WSL —
         // cannot run on this machine. The probe travels to that host as a
         // shell script and the output comes back through the process stream.
-        if (host != null && host.type != ToolkitHostType.LOCAL && !isWindowsPath(executable.path)) {
-            val output = remoteProbe(executable, flags, source, extension, host, project, extraArgs)
+        if (host != null && host.type != ToolkitHostType.LOCAL &&
+            (remoteExecutablePath != null || !isWindowsPath(executable.path))
+        ) {
+            val output = remoteProbe(
+                remoteExecutablePath ?: executable.path,
+                flags, source, extension, host, project, workingDirectory, extraArgs,
+            )
                 ?: return ProbeOutput(emptyMap(), null, "")
             return ProbeOutput(parseMacros(output), parseIncludeDir(output, verifyLocally = false), output)
         }
@@ -189,7 +216,7 @@ internal object CompilerKnowledge {
                 add("-E")
                 add(file.absolutePath)
             }
-            if (!runFor(command, captured)) return ProbeOutput(emptyMap(), null, "")
+            if (!runFor(command, captured, workingDirectory)) return ProbeOutput(emptyMap(), null, "")
             val output = runCatching { captured.readText() }.getOrDefault("")
             return ProbeOutput(parseMacros(output), parseIncludeDir(output, verifyLocally = true), output)
         } catch (e: Exception) {
@@ -205,17 +232,18 @@ internal object CompilerKnowledge {
      *  as a here-document, the compiler runs where its path is meaningful,
      *  and stdout carries both the macro output and the #line paths back. */
     private fun remoteProbe(
-        executable: File,
+        executablePath: String,
         flags: List<String>,
         source: String,
         extension: String,
         host: ToolkitHost,
         project: Project?,
+        workingDirectory: String?,
         extraArgs: List<String> = emptyList(),
     ): String? = try {
         val probePath = "/tmp/xmake-knowledge-${System.nanoTime()}$extension"
         val invocation = buildList {
-            add(shellQuote(executable.path))
+            add(shellQuote(executablePath))
             addAll(flags.map(::shellQuote))
             addAll(extraArgs.map(::shellQuote))
             add("-E")
@@ -225,6 +253,11 @@ internal object CompilerKnowledge {
             appendLine("cat > $probePath <<'XMAKE_KNOWLEDGE_EOF'")
             appendLine(source)
             appendLine("XMAKE_KNOWLEDGE_EOF")
+            // A relative include flag resolves against the build directory, exactly
+            // as the real compilation runs; /tmp would silently drop it.
+            if (workingDirectory != null) {
+                appendLine("cd " + shellQuote(workingDirectory) + " || exit 1")
+            }
             appendLine("$invocation 2>&1")
             appendLine("rc=" + '$' + "?")
             appendLine("rm -f $probePath")
@@ -236,10 +269,19 @@ internal object CompilerKnowledge {
             runCatching { process.inputStream.bufferedReader().readText() }.getOrDefault("")
         }
         if (process.waitFor(15, java.util.concurrent.TimeUnit.SECONDS)) {
-            reader.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            val text = reader.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            if (process.exitValue() != 0) {
+                // A probe that fails on the host leaves no header and no macro; the
+                // reason has to be visible or the editor silently loses the dialect.
+                Log.info(
+                    "Remote knowledge probe exited with " + process.exitValue() + ": " +
+                        text.lineSequence().take(4).joinToString(" | ").take(400),
+                )
+            }
+            text
         } else {
             process.destroyForcibly()
-            Log.info("Remote knowledge probe did not finish in time: ${executable.path}")
+            Log.info("Remote knowledge probe did not finish in time: $executablePath")
             null
         }
     } catch (e: Exception) {
@@ -256,10 +298,12 @@ internal object CompilerKnowledge {
     /** Runs a probe under a hard deadline. The output is captured through a
      *  file, never a stream read, and a compiler whose probe never exits is
      *  killed instead of blocking the workspace update. */
-    private fun runFor(command: List<String>, output: File): Boolean = try {
+    private fun runFor(command: List<String>, output: File, workingDirectory: String?): Boolean = try {
+        val directory = workingDirectory?.let(::File)?.takeIf { it.isDirectory }
         val process = ProcessBuilder(command)
             .redirectErrorStream(true)
             .redirectOutput(output)
+            .apply { if (directory != null) directory(directory) }
             .start()
         if (process.waitFor(15, java.util.concurrent.TimeUnit.SECONDS)) true
         else {
