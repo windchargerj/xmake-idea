@@ -1,0 +1,10 @@
+-- P1: minimal legal project (root xmake.lua, single target)
+set_project("p1-minimal")
+set_xmakever("2.9.4")
+
+target("hello")
+    set_kind("binary")
+    add_files("src/*.c", "src/*.cpp")
+    add_includedirs("src/include")
+    set_languages("c99", "cxx17")
+target_end()

@@ -1,0 +1,43 @@
+REVIEW localfun DESCRIPTION null | [Unresolved function 'f'] | f @6 | null | []
+REVIEW callback SCRIPT null | [Unresolved function 'cb'] | cb @20 | null | []
+REVIEW repeat DESCRIPTION null | [Unresolved variable 'done'] | null @null | null | []
+REVIEW member SCRIPT null | [] | name @6 | null | []
+REVIEW write DESCRIPTION null | [] | null @null | null | []
+REVIEW alias SCRIPT null | [] | import('core.base.json',{alias='b'}) @69 | Module(path=core.base.json, hasUnknownMembers=true) | []
+REVIEW key SCRIPT null | [Unresolved variable 'lib'] | null @null | null | []
+REVIEW super SCRIPT null | [Unresolved variable '_super'] | null @null | null | []
+REVIEW reopen SCRIPT null | [Unresolved variable 'json'] | null @null | null | []
+REVIEW cold CONFIGURATION TARGET | [Unresolved function 'add_files'] | null @null | null | []
+REVIEW tree 0 Namespace 0
+REVIEW tree 1 Target 18
+REVIEW tree 2 Target 18
+REVIEW tree 3 Target 18
+REVIEW tree 4 Target 18
+REVIEW parse factory().value = 1 | [mismatched input '.' expecting {<EOF>, ';', 'break', 'goto', 'do', 'while', 'repeat', 'if', 'for', 'function', 'local', 'return', '::', '(', NAME}
+] | []
+REVIEW parse local x = a & b == 0 | [] | [a & b == 0, a, b == 0, b, 0]
+REVIEW parse local a = 1 | 2 & 4 | [] | [1 | 2 & 4, 1 | 2, 1, 2, 4]
+REVIEW parse local a = 'a
+b' | [] | ['a
+b']
+REVIEW policy [build.]
+REVIEW surface [inner, plain, answer]
+REVIEW shadow CONFIGURATION TARGET | [] | print @80669 | null | []
+REVIEW dot CONFIGURATION TARGET | [] | print @80669 | null | []
+REVIEW mismatch CONFIGURATION TARGET | [] | add_defines @92605 | null | []
+REVIEW wrongEnd CONFIGURATION TARGET | [Unmatched 'option_end'; current domain is configuration domain (target).] | null @null | null | []
+REVIEW nsEnd DESCRIPTION null | [] | namespace_end @48640 | null | []
+REVIEW helper SCRIPT null | [API 'add_files' is not available in script domain. Available in: description domain (global root), description domain (namespace root), configuration domain (target), Unresolved function 'add_files'] | null @null | null | []
+REVIEW rule SCRIPT null | [] | t @27 | null | []
+REVIEW zero CONFIGURATION TARGET | [target() requires a name.] | target @91263 | null | []
+REVIEW false DESCRIPTION null | [] | print @80669 | null | []
+REVIEW hook SCRIPT null | [] | t @29 | Instance(instanceType=target) | []
+REVIEW before SCRIPT null | [] | import('core.base.json') @46 | Module(path=core.base.json, hasUnknownMembers=true) | []
+REVIEW typeof SCRIPT null | [] | a @38 | Instance(instanceType=target) | []
+REVIEW string DESCRIPTION null | [Unresolved variable 'x'] | null @null | null | []
+REVIEW label DESCRIPTION null | [Label 'finish' is not visible in this block or function] | null @null | null | []
+REVIEW init DESCRIPTION null | [] | n @6 | null | []
+REVIEW recur SCRIPT null | [] | rec @15 | null | []
+REVIEW assignfield DESCRIPTION null | [] | name @2 | null | []
+REVIEW hookshadow SCRIPT null | [] | x @65 | Instance(instanceType=target) | []
+BUILD SUCCESSFUL in 49s

@@ -1,0 +1,7 @@
+target("a")
+    set_kind("phony")
+    option_end()
+    add_defines("AFTER")
+target("b")
+    set_kind("phony")
+    on_load(function(t) print("LOADED",t:name(),t:get("defines")) end)

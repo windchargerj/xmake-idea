@@ -1,0 +1,8 @@
+allprojects { p ->
+    p.afterEvaluate {
+        if (p == p.rootProject) {
+            p.sourceSets.test.kotlin.srcDir(p.file('docs/reports/2026-12-13-xmake-lua/probe'))
+            p.tasks.named('test') { testLogging.showStandardStreams = true }
+        }
+    }
+}

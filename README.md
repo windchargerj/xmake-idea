@@ -56,6 +56,7 @@ Please see [XMake on GitHub](https://github.com/xmake-io/xmake) and the [website
 * **Build, run, and clean targets** — from the `XMake` menu or the toolbar
 * **Native debugging through CLion debug profiles** — or through an external DAP driver
 * **C/C++ navigation in CLion** — powered by the generated `compile_commands.json`
+* **xmake.lua editing**: completion, parameter info, navigation, and symbol checks in the file named `xmake.lua`, based on the APIs of the XMake installation that the build profile selects
 * **Problems navigation** — compiler problems link back to the source location
 * **XMake tool window** — the console for xmake builds and commands
 * **Build profile switcher in the toolbar** — merged with CLion's debug profile switcher
@@ -91,7 +92,7 @@ Open `Settings > Build, Execution, Deployment > XMake`. The page contains three 
 | Section | What it configures |
 | --- | --- |
 | `Project Directory` | The directory that contains the root `xmake.lua` file |
-| `IntelliSense` | The `compile_commands.json` output directory, automatic update after build, and automatic compilation database linking |
+| `IntelliSense` | The `compile_commands.json` output directory, automatic update after build, automatic compilation database linking, and when the xmake API catalog that the `xmake.lua` editor follows is refreshed |
 | `Toolkit` | The registered XMake installations — local, WSL, or SSH |
 
 <p align="center">

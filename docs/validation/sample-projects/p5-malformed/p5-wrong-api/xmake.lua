@@ -1,0 +1,11 @@
+-- P5: wrong/unknown APIs in description domain
+target("p5wrong")
+    set_kindx("binary")
+    add_filez("src/*.c")
+    set_kin("static")
+    add_requiresx("zlib")
+    on_load(function (target)
+        target:unknown_method()
+        print(undefined_variable_here)
+    end)
+target_end()
