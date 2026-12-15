@@ -19,6 +19,7 @@ package io.xmake.project
 
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.components.service
 import com.intellij.openapi.options.BoundConfigurable
 import com.intellij.openapi.options.SearchableConfigurable
 import com.intellij.openapi.project.Project
@@ -27,12 +28,17 @@ import com.intellij.openapi.ui.Messages
 import com.intellij.ui.ColoredListCellRenderer
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.ToolbarDecorator
+import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBList
 import com.intellij.ui.dsl.builder.Align
 import com.intellij.ui.dsl.builder.AlignX
+import com.intellij.ui.dsl.builder.Panel
+import com.intellij.ui.dsl.builder.bindItem
 import com.intellij.ui.dsl.builder.bindSelected
 import com.intellij.ui.dsl.builder.bindText
 import com.intellij.ui.dsl.builder.panel
+import io.xmake.lang.xmake.catalog.XMakeCatalogSource
+import io.xmake.project.language.XMakeCatalogRefreshed
 import io.xmake.native.hasNativeModel
 import io.xmake.project.directory.ui.XMakeProjectDirectoryPanel
 import io.xmake.project.toolkit.ToolkitListener
@@ -53,10 +59,41 @@ class XMakeSettingsConfigurable(private val project: Project) :
 
     private val pendingToolkitRemovals = mutableSetOf<String>()
 
+    private var lastRefreshResult: JBLabel? = null
+
+    private val catalogService: XMakeCatalogSource
+        get() = project.service()
+
     override fun getId(): String = "XMakeSettings"
 
     override fun createPanel(): DialogPanel {
-        val toolkitList = JBList(toolkitListModel).apply {
+        val toolkitList = toolkitListComponent()
+        this.toolkitList = toolkitList
+        refreshToolkitList()
+
+        val projectDirectoryPanel = XMakeProjectDirectoryPanel(project)
+        this.projectDirectoryPanel = projectDirectoryPanel
+
+        addToolkitAndCatalogListeners(projectDirectoryPanel)
+        val decoratedToolkitList = decoratedToolkitList(toolkitList)
+
+        return panel {
+            nativeModelGroup()
+            groupRowsRange("Project Directory") {
+                projectDirectoryPanel.attachTo(this)
+            }
+            intelliSenseGroup()
+            groupRowsRange("Toolkit", indent = false) {
+                row {
+                    cell(decoratedToolkitList).align(Align.FILL)
+                }.resizableRow()
+            }
+        }
+    }
+
+    /** The one list of registered toolkits, each row named, its kinds grayed. */
+    private fun toolkitListComponent(): JBList<ToolkitListItem> =
+        JBList(toolkitListModel).apply {
             cellRenderer = object : ColoredListCellRenderer<ToolkitListItem>() {
                 override fun customizeCellRenderer(
                     list: JList<out ToolkitListItem>,
@@ -79,12 +116,9 @@ class XMakeSettingsConfigurable(private val project: Project) :
                 }
             }
         }
-        this.toolkitList = toolkitList
-        refreshToolkitList()
 
-        val projectDirectoryPanel = XMakeProjectDirectoryPanel(project)
-        this.projectDirectoryPanel = projectDirectoryPanel
-
+    /** The toolkits and the catalog refreshes announce themselves while the page is open. */
+    private fun addToolkitAndCatalogListeners(projectDirectoryPanel: XMakeProjectDirectoryPanel) {
         project.messageBus.connect(disposable!!).subscribe(
             ToolkitListener.TOPIC,
             ToolkitListener {
@@ -95,78 +129,113 @@ class XMakeSettingsConfigurable(private val project: Project) :
                 }, ModalityState.any())
             },
         )
+        project.messageBus.connect(disposable!!).subscribe(
+            XMakeCatalogRefreshed.TOPIC,
+            XMakeCatalogRefreshed.Listener { showLastRefreshResult() },
+        )
+    }
 
-        val decorator = ToolbarDecorator.createDecorator(toolkitList)
-        decorator.setRemoveAction {
-            val toolkit = (toolkitList.selectedValue as? ToolkitListItem.Entry)?.toolkit
-                ?: return@setRemoveAction
-            if (Messages.showYesNoDialog(
-                    project,
-                    "Unregister '${toolkit.name}'?",
-                    "Unregister Toolkit",
-                    Messages.getQuestionIcon()
-                ) == Messages.YES
-            ) {
-                pendingToolkitRemovals += toolkit.id
-                toolkitListModel.removeElement(toolkitList.selectedValue)
-            }
-        }
-
-        return panel {
-            groupRowsRange("Native Project Model") {
-                val linked = project.hasNativeModel
-                row {
-                    label(
-                        if (linked) {
-                            "Linked: the native XMake project model owns the C/C++ resolve model."
-                        } else {
-                            "Not linked: the compilation database is the active C/C++ model."
-                        },
-                    )
-                }
-                row {
-                    label(
-                        if (linked) {
-                            "<html><span style='color:gray'>Use Tools | Reload/Unlink XMake Project to manage it.</span></html>"
-                        } else {
-                            "<html><span style='color:gray'>Use Tools | Link XMake Project (or the link banner) to activate it.</span></html>"
-                        },
-                    )
+    /** The toolkit list with the remove action; removing waits for the page's apply. */
+    private fun decoratedToolkitList(toolkitList: JBList<ToolkitListItem>): JComponent =
+        ToolbarDecorator.createDecorator(toolkitList).apply {
+            setRemoveAction {
+                val toolkit = (toolkitList.selectedValue as? ToolkitListItem.Entry)?.toolkit
+                    ?: return@setRemoveAction
+                if (Messages.showYesNoDialog(
+                        project,
+                        "Unregister '${toolkit.name}'?",
+                        "Unregister Toolkit",
+                        Messages.getQuestionIcon()
+                    ) == Messages.YES
+                ) {
+                    pendingToolkitRemovals += toolkit.id
+                    toolkitListModel.removeElement(toolkitList.selectedValue)
                 }
             }
+        }.createPanel()
 
-            groupRowsRange("Project Directory") {
-                projectDirectoryPanel.attachTo(this)
+    /** Whether the native XMake project model owns the C/C++ resolve model. */
+    private fun Panel.nativeModelGroup() {
+        groupRowsRange("Native Project Model") {
+            val linked = project.hasNativeModel
+            row {
+                label(
+                    if (linked) {
+                        "Linked: the native XMake project model owns the C/C++ resolve model."
+                    } else {
+                        "Not linked: the compilation database is the active C/C++ model."
+                    },
+                )
             }
-
-            groupRowsRange("IntelliSense") {
-                row("Compile commands directory:") {
-                    textField()
-                        .bindText(settings.state::compileCommandsPath)
-                        .align(AlignX.FILL)
-                        .comment("Directory for the generated compile_commands.json, relative to the project directory.")
-                }
-                row {
-                    checkBox("Auto-update compile_commands.json after build")
-                        .bindSelected(settings.state::autoUpdateCompileCommands)
-                        .comment(
-                            "Ignored while the native XMake project model is linked; " +
-                                "use Tools | Update Compile Commands to generate it explicitly.",
-                        )
-                }
-                row {
-                    checkBox("Link the compilation database automatically")
-                        .bindSelected(settings.state::autoLinkCompilationDatabase)
-                }
-            }
-
-            groupRowsRange("Toolkit", indent = false) {
-                row {
-                    cell(decorator.createPanel()).align(Align.FILL)
-                }.resizableRow()
+            row {
+                label(
+                    if (linked) {
+                        "<html><span style='color:gray'>Use Tools | Reload/Unlink XMake Project to manage it.</span></html>"
+                    } else {
+                        "<html><span style='color:gray'>Use Tools | Link XMake Project (or the link banner) to activate it.</span></html>"
+                    },
+                )
             }
         }
     }
+
+    private fun Panel.intelliSenseGroup() {
+        groupRowsRange("IntelliSense") {
+            row("Refresh the xmake API catalog:") {
+                comboBox(XMakeCatalogRefreshTrigger.entries)
+                    .applyToComponent {
+                        renderer = object : ColoredListCellRenderer<XMakeCatalogRefreshTrigger>() {
+                            override fun customizeCellRenderer(
+                                list: JList<out XMakeCatalogRefreshTrigger>,
+                                value: XMakeCatalogRefreshTrigger?,
+                                index: Int,
+                                isSelected: Boolean,
+                                cellHasFocus: Boolean,
+                            ) {
+                                append(value?.optionLabel().orEmpty())
+                            }
+                        }
+                    }
+                    .bindItem(
+                        { settings.state.catalogRefreshTrigger },
+                        { settings.catalogRefreshTrigger(requireNotNull(it)) },
+                    )
+            }
+            row {
+                button("Refresh now") {
+                    catalogService.requestRefresh()
+                    lastRefreshResult?.text = "Refreshing..."
+                }
+            }
+            row {
+                cell(JBLabel(catalogService.lastRefreshResult()).also { lastRefreshResult = it })
+            }
+            row("Compile commands directory:") {
+                textField()
+                    .bindText({ settings.state.compileCommandsPath }, { settings.compileCommandsPath(it) })
+                    .align(AlignX.FILL)
+                    .comment("Directory for the generated compile_commands.json, relative to the project directory.")
+            }
+            row {
+                checkBox("Auto-update compile_commands.json after build")
+                    .bindSelected({ settings.state.autoUpdateCompileCommands }, { settings.autoUpdateCompileCommands(it) })
+                    .comment(
+                        "Ignored while the native XMake project model is linked; " +
+                            "use Tools | Update Compile Commands to generate it explicitly.",
+                    )
+            }
+            row {
+                checkBox("Link the compilation database automatically")
+                    .bindSelected({ settings.state.autoLinkCompilationDatabase }, { settings.autoLinkCompilationDatabase(it) })
+            }
+        }
+    }
+
+    private fun XMakeCatalogRefreshTrigger.optionLabel(): String =
+        when (this) {
+            XMakeCatalogRefreshTrigger.EVERY_CHANGE -> "On every change"
+            XMakeCatalogRefreshTrigger.EXCEPT_SCRIPT_CHANGES -> "On every change except changes to the description"
+        }
 
     override fun getPreferredFocusedComponent(): JComponent? =
         projectDirectoryPanel?.focusableComponent ?: super<BoundConfigurable>.getPreferredFocusedComponent()
@@ -189,6 +258,7 @@ class XMakeSettingsConfigurable(private val project: Project) :
     override fun disposeUIResources() {
         toolkitList = null
         projectDirectoryPanel = null
+        lastRefreshResult = null
         super<BoundConfigurable>.disposeUIResources()
     }
 
@@ -209,6 +279,11 @@ class XMakeSettingsConfigurable(private val project: Project) :
         refreshToolkitList()
         projectDirectoryPanel?.reset()
         super<BoundConfigurable>.reset()
+        showLastRefreshResult()
+    }
+
+    private fun showLastRefreshResult() {
+        lastRefreshResult?.text = catalogService.lastRefreshResult()
     }
 
     override fun cancel() {

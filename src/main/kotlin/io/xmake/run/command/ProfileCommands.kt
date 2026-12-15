@@ -20,11 +20,9 @@ import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import io.xmake.project.profile.XMakeBuildProfile
 import io.xmake.project.toolkit.Toolkit
-import io.xmake.project.toolkit.ToolkitInstallationKey
 import io.xmake.project.toolkit.XMakeVersionRefusalException
 import io.xmake.project.toolkit.installationKey
 import io.xmake.utils.runCancellable
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 
 /** The command context of one build profile: one xmake run at a time, with the version
@@ -39,7 +37,7 @@ internal class ProfileCommands internal constructor(
      *  a failed listing retries the plain form, and that version keeps using it. A refusal
      *  caused by the project requiring a newer xmake becomes [XMakeVersionRefusalException]. */
     suspend fun listing(name: String): String {
-        if (factory.toolkit.installationKey() in PLAIN_LISTING_TOOLKITS) {
+        if (factory.toolkit.installationKey() in PLAIN_LISTING_INSTALLATIONS) {
             return executor.captureStandardOutput(factory.createInfoQuery(name, jsonOutput = false))
         }
         return runCancellable {
@@ -54,7 +52,7 @@ internal class ProfileCommands internal constructor(
             // A failed retry surfaces its own error: the plain listing is the one this version
             // keeps using, so its failure is the diagnostic one.
             val plain = executor.captureStandardOutput(factory.createInfoQuery(name, jsonOutput = false))
-            PLAIN_LISTING_TOOLKITS.add(factory.toolkit.installationKey())
+            PLAIN_LISTING_INSTALLATIONS.add(factory.toolkit.installationKey())
             Log.warn("XMake ${factory.toolkit.version} has no --json listings, using plain output")
             plain
         }
@@ -73,6 +71,12 @@ internal class ProfileCommands internal constructor(
             Log.warn("Failed to load the XMake '$name' listing on ${factory.toolkit.name}", error)
             null
         }
+
+    /** One run of the bundled multi-source dump, staged where the build host reads it. */
+    suspend fun apiDumpOutput(): String =
+        executor.captureStandardOutput(factory.createApiDump())
+
+    internal fun remotePathMapper(): RemotePathMapper = factory.remotePathMapper()
 
     /** Runs `xmake config`; failures are tolerated because targets can be queried without a
      *  fresh config. */
@@ -100,7 +104,5 @@ internal suspend fun <T> Project.withProfileCommands(
         ProfileCommands(XMakeCommandFactory(this@withProfileCommands, profile, toolkit), executor).action()
     }
 }
-
-private val PLAIN_LISTING_TOOLKITS = ConcurrentHashMap.newKeySet<ToolkitInstallationKey>()
 
 private val Log = logger<ProfileCommands>()

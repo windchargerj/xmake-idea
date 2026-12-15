@@ -16,12 +16,12 @@
  */
 package io.xmake.run.command
 
-import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.configuration.EnvironmentVariablesData
+import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.configurations.RuntimeConfigurationError
 import com.intellij.openapi.project.Project
-import io.xmake.project.profile.XMakeBuildProfile
 import io.xmake.project.directory.xmakeProjectDirectories
+import io.xmake.project.profile.XMakeBuildProfile
 import io.xmake.project.toolkit.Toolkit
 import io.xmake.project.toolkit.ToolkitHostType
 import io.xmake.project.toolkit.ToolkitHostType.LOCAL
@@ -29,11 +29,11 @@ import io.xmake.project.toolkit.ToolkitHostType.SSH
 import io.xmake.project.toolkit.ToolkitHostType.WSL
 import io.xmake.project.xmakeSettings
 import io.xmake.utils.SystemUtils
-import io.xmake.utils.execute.createProcess
-import io.xmake.utils.cli.XMakeCommandLine
 import io.xmake.utils.cli.DEFAULT_TARGET
 import io.xmake.utils.cli.QUERY_ENVIRONMENT
+import io.xmake.utils.cli.XMakeCommandLine
 import io.xmake.utils.cli.xmake
+import io.xmake.utils.execute.createProcess
 import java.io.File
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.Path
@@ -84,6 +84,9 @@ internal class XMakeCommandFactory(
         projectDirectory,
         configureArguments,
     )
+
+    internal fun remotePathMapper(): RemotePathMapper =
+        RemotePathMapper.forToolkit(toolkit, projectDirectory, project)
 
     fun createBuild(): XMakeCommand = createTargetBuild(DEFAULT_TARGET)
 
@@ -164,9 +167,7 @@ internal class XMakeCommandFactory(
     }
 
     /** Copies the bundled exporter into the project's IDE directory and returns its
-     *  path in the toolkit host's spelling. The project directory is the one place
-     *  every host sees (drvfs for WSL, the synced copy for SSH), so the command needs
-     *  no per-host translation of a Temp file. */
+     *  path in the toolkit host's spelling. */
     private fun stageModelScript(): String =
         stageScript(MODEL_SCRIPT_NAME, "The project model script was not found")
 
@@ -263,6 +264,16 @@ internal class XMakeCommandFactory(
             show(queryName, json = jsonOutput)
         }
 
+    /** One `xmake lua <path>` execution of the bundled API dump: the inline form mis-parses
+     *  longer scripts (module-name resolution), so the script is staged like every other. */
+    fun createApiDump(): XMakeCommand =
+        createCommand(environmentOverrides = QUERY_ENVIRONMENT) {
+            lua {
+                inline = false
+                script = stageScript(DUMP_SCRIPT_NAME, "The API dump script was not found")
+            }
+        }
+
     private fun createCommand(
         environmentVariables: EnvironmentVariablesData = EnvironmentVariablesData.DEFAULT,
         environmentOverrides: Map<String, String> = emptyMap(),
@@ -284,6 +295,7 @@ internal class XMakeCommandFactory(
         /** The bundled project model exporter script. */
         private const val MODEL_SCRIPT_NAME = "model.lua"
         private const val TARGET_PATH_SCRIPT_NAME = "targetpath.lua"
+        private const val DUMP_SCRIPT_NAME = "xmake-api-dump-v2.lua"
         private const val MODEL_SCRIPT_DIRECTORY = ".idea/xmake"
 
         private const val REMOTE_WRITE_TIMEOUT_SECONDS: Long = 10
