@@ -33,10 +33,11 @@ import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
-import io.xmake.utils.path.drvfsToWindows
+import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
 import io.xmake.project.directory.hasXMakeProjectDirectorySource
 import io.xmake.run.command.projectModelToolkit
 import io.xmake.utils.notify
+import io.xmake.utils.path.drvfsToWindows
 import java.nio.file.Path
 
 private val Log = logger<XMakeLinkProjectAction>()
@@ -203,4 +204,3 @@ internal fun Project.projectRootFile(): VirtualFile? {
         ?: fileSystem.findFileByPath(root.replace('\\', '/'))
 }
 
-internal const val XMAKE_LUA_FILE_NAME: String = "xmake.lua"

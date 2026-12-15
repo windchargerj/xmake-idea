@@ -20,9 +20,9 @@
 
 package io.xmake.clion.native
 
+import com.intellij.clion.projectStatus.notifications.EditorNotificationWarningProvider
 import com.intellij.clion.projectStatus.notifications.NotificationType
 import com.intellij.clion.projectStatus.notifications.ProjectNotification
-import com.intellij.clion.projectStatus.notifications.EditorNotificationWarningProvider
 import com.intellij.clion.projectStatus.popup.ProjectFixesProvider
 import com.intellij.clion.projectStatus.widget.Scope
 import com.intellij.clion.projectStatus.widget.Status
@@ -35,6 +35,7 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
+import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
 import io.xmake.project.directory.hasXMakeProjectDirectorySource
 
 /** The CMake-style project status surface, on xmake.lua files: the editor banner, the
