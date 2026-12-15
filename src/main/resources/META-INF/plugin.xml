@@ -30,8 +30,8 @@
         <project.converterProvider implementation="io.xmake.migration.XMakeProjectSettingsConverterProvider"/>
 
         <!-- icons -->
-        <iconProvider implementation="io.xmake.icons.XMakeIconProvider"/>
-        <projectViewNodeDecorator implementation="io.xmake.icons.XMakeProjectViewNodeDecorator"/>
+        <iconProvider implementation="io.xmake.project.view.XMakeIconProvider"/>
+        <projectViewNodeDecorator implementation="io.xmake.project.view.XMakeProjectViewNodeDecorator"/>
 
         <!-- module-based IDE-->
         <moduleBuilder builderClass="io.xmake.project.wizard.XMakeProjectModuleBuilder"/>
@@ -39,6 +39,12 @@
         <directoryProjectGenerator implementation="io.xmake.project.wizard.XMakeProjectDirectoryGenerator"/>
         <!-- opening an existing folder with a root xmake.lua -->
         <directoryProjectConfigurator implementation="io.xmake.project.wizard.XMakeDirectoryProjectConfigurator"/>
+
+        <!-- application-level switches shared by every project -->
+        <applicationConfigurable instance="io.xmake.lang.xmake.ide.settings.XMakeExperimentalConfigurable"
+                                 id="XMakeExperimentalSettings"
+                                 displayName="XMake Experimental"
+                                 groupId="tools"/>
 
         <!-- XMake project settings -->
         <projectConfigurable instance="io.xmake.project.XMakeSettingsConfigurable"
@@ -48,6 +54,10 @@
                              id="XMakeBuildProfilesSettings"
                              parentId="XMakeSettings"
                              displayName="XMake Profiles"/>
+        <projectConfigurable instance="io.xmake.lang.xmake.ide.settings.LuaDialectConfigurable"
+                             id="XMakeLuaDialectSettings"
+                             parentId="XMakeSettings"
+                             displayName="Lua"/>
 
         <toolWindow id="XMake" anchor="bottom" factoryClass="io.xmake.project.console.XMakeToolWindowFactory"
                     icon="/icons/XMakeToolWindow.svg"/>
@@ -64,18 +74,69 @@
                            bundle="messages.XMakeBundle" key="notification.group.name"/>
 
         <postStartupActivity implementation="io.xmake.project.directory.XMakeProjectDirectoryResolutionActivity"/>
-        <postStartupActivity implementation="io.xmake.utils.info.XMakeInfoActivity"/>
+        <postStartupActivity implementation="io.xmake.project.XMakeInfoActivity"/>
+        <postStartupActivity implementation="io.xmake.project.toolkit.XMakeToolkitDetectActivity"/>
+        <platform.backend.documentation.targetProvider implementation="io.xmake.lang.xmake.ide.documentation.XMakeCatalogDocumentationTargetsProvider"/>
+        <platform.backend.documentation.lookupElementTargetProvider implementation="io.xmake.lang.xmake.ide.documentation.XMakeLookupDocumentationTargetsProvider"/>
         <postStartupActivity implementation="io.xmake.run.target.XMakeExecutionTargetSyncActivity"/>
         <postStartupActivity implementation="io.xmake.project.directory.XMakeBuildDirectoryExcludeActivity"/>
         <postStartupActivity implementation="io.xmake.run.command.XMakeCompileCommandsSyncActivity"/>
+        <postStartupActivity implementation="io.xmake.lang.xmake.ide.highlighting.XMakeScopePairHighlighterActivity"/>
+
+        <projectService serviceInterface="io.xmake.lang.xmake.catalog.XMakeCatalogSource"
+                        serviceImplementation="io.xmake.project.language.XMakeRuntimeCatalogService"/>
+        <projectService serviceInterface="io.xmake.lang.xmake.catalog.XMakeEngineListener"
+                        serviceImplementation="io.xmake.lang.xmake.language.ProjectLuaDialectListener"/>
+
+        <projectService serviceInterface="io.xmake.lang.xmake.analysis.project.XMakeProjectSemantics"
+                        serviceImplementation="io.xmake.lang.intellij.project.XMakeApi"/>
 
         <fileType name="xmake.lua" language="xmake.lua" fieldName="INSTANCE"
-                  fileNames="xmake.lua" fileNamesCaseInsensitive="xmake.lua"
-                  implementationClass="io.xmake.file.XMakeLuaFileType"/>
+                  fileNamesCaseInsensitive="xmake.lua"
+                  implementationClass="io.xmake.lang.xmake.language.XMakeFileType"/>
 
-        <lang.parserDefinition language="xmake.lua" implementationClass="io.xmake.file.parser.XMakeLuaParserDefinition"/>
-        <lang.syntaxHighlighterFactory language="xmake.lua" implementationClass="io.xmake.file.highlight.XMakeLuaSyntaxHighlighterFactory"/>
-        <completion.contributor language="xmake.lua" implementationClass="io.xmake.file.completion.XMakeLuaCompletionContributor"/>
+        <lang.ast.factory language="xmake.lua" implementationClass="io.xmake.lang.xmake.language.XMakeASTFactory"/>
+        <lang.parserDefinition language="xmake.lua" implementationClass="io.xmake.lang.xmake.language.XMakeParserDefinition"/>
+        <lang.syntaxHighlighterFactory language="xmake.lua" implementationClass="io.xmake.lang.xmake.ide.highlighting.XMakeLuaSyntaxHighlighterFactory"/>
+        <additionalTextAttributes scheme="Default" file="colorSchemes/xmake-lua-light.xml"/>
+        <additionalTextAttributes scheme="Darcula" file="colorSchemes/xmake-lua-darcula.xml"/>
+        <colorSettingsPage id="XMake.ColorSettings" implementation="io.xmake.lang.xmake.ide.settings.XMakeColorSettingsPage"/>
+
+        <!-- above an xmake.lua while no build profile selects an xmake -->
+        <editorNotificationProvider implementation="io.xmake.project.language.NoXMakeSelectedNotificationProvider"/>
+
+        <annotator language="xmake.lua" implementationClass="io.xmake.lang.xmake.ide.annotation.XMakeAnnotator"/>
+
+        <completion.contributor language="xmake.lua" implementationClass="io.xmake.lang.xmake.ide.completion.XMakeCompletionContributor"/>
+
+        <codeInsight.parameterInfo language="xmake.lua" implementationClass="io.xmake.lang.xmake.ide.parameterinfo.XMakeParameterInfoHandler"/>
+        <codeInsight.parameterNameHints language="xmake.lua" implementationClass="io.xmake.lang.xmake.ide.parameterinfo.XMakeParameterNameHintsProvider"/>
+        <codeInsight.declarativeInlayProvider language="xmake.lua" providerId="xmake.closing.labels" group="OTHER_GROUP"
+                                              isEnabledByDefault="true" bundle="messages.XMakeBundle"
+                                              nameKey="inlay.closing.labels.name" descriptionKey="inlay.closing.labels.description"
+                                              implementationClass="io.xmake.lang.xmake.ide.inlay.XMakeClosingLabelHintsProvider"/>
+
+        <lang.commenter language="xmake.lua" implementationClass="io.xmake.lang.lua.editor.commenting.LuaCommenter"/>
+        <lang.foldingBuilder language="xmake.lua" implementationClass="io.xmake.lang.xmake.ide.folding.XMakeLuaFoldingBuilder"/>
+        <lang.braceMatcher language="xmake.lua" implementationClass="io.xmake.lang.xmake.ide.typing.XMakeLuaBraceMatcher"/>
+        <lang.quoteHandler language="xmake.lua" implementationClass="io.xmake.lang.xmake.ide.typing.XMakeLuaQuoteHandler"/>
+        <liveTemplateContext id="XMAKE_LUA" contextId="XMAKE_LUA" baseContextId="OTHER" implementation="io.xmake.lang.xmake.ide.template.XMakeLuaLiveTemplateContext"/>
+        <defaultLiveTemplates file="/liveTemplates/xmake-lua.xml"/>
+        <typedHandler implementation="io.xmake.lang.xmake.ide.typing.XMakeLuaTypedHandler"/>
+        <enterHandlerDelegate implementation="io.xmake.lang.xmake.ide.typing.XMakeLuaEnterBetweenBlockDelimitersHandler"/>
+
+        <langCodeStyleSettingsProvider implementation="io.xmake.lang.xmake.ide.settings.XMakeCodeStyleSettingsProvider"/>
+
+        <lang.formatter language="xmake.lua" implementationClass="io.xmake.lang.xmake.ide.formatting.XMakeFormattingModelBuilder"/>
+
+        <lang.psiStructureViewFactory language="xmake.lua" implementationClass="io.xmake.lang.xmake.ide.navigation.structure.XMakeStructureViewFactory"/>
+        <breadcrumbsInfoProvider implementation="io.xmake.lang.xmake.ide.navigation.breadcrumbs.XMakeBreadcrumbsProvider"/>
+        <lang.elementManipulator forClass="io.xmake.lang.lua.psi.LuaString" implementationClass="io.xmake.lang.lua.psi.shape.LuaStringManipulator"/>
+        <pom.declarationSearcher implementation="io.xmake.lang.xmake.ide.reference.XMakeDeclaredNameDeclarationSearcher"/>
+        <psi.referenceContributor language="xmake.lua" implementation="io.xmake.lang.xmake.ide.reference.XMakeReferenceContributor"/>
+        <psi.declarationProvider implementation="io.xmake.lang.xmake.ide.navigation.XMakeDeclarationProvider"/>
+        <renamePsiElementProcessor implementation="io.xmake.lang.xmake.ide.reference.XMakeDeclaredNameRenameProcessor"/>
+        <lookup.charFilter implementation="io.xmake.lang.xmake.ide.completion.lookup.XMakeCompletionCharFilter"/>
 
     </extensions>
 
