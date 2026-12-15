@@ -1,0 +1,144 @@
+package io.xmake.lang.xmake.analysis.resolution.identifier
+
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.psi.PsiElement
+import com.intellij.util.concurrency.annotations.RequiresReadLock
+import io.xmake.lang.xmake.analysis.catalog.ProjectApiSemantics
+import io.xmake.lang.xmake.analysis.imports.ImportLookup
+import io.xmake.lang.xmake.analysis.imports.lookup.ImportBindingDestination
+import io.xmake.lang.xmake.analysis.imports.lookup.ImportBindingDestinations
+import io.xmake.lang.xmake.analysis.imports.lookup.ResolvedImportModuleView
+import io.xmake.lang.xmake.analysis.location.toSemanticLocation
+import io.xmake.lang.xmake.analysis.project.ImportMemberSemantics
+import io.xmake.lang.xmake.analysis.project.ImportedModuleBindingFacts
+import io.xmake.lang.xmake.analysis.resolution.ApiResolutionResult
+import io.xmake.lang.xmake.analysis.resolution.ImportedMemberCall
+import io.xmake.lang.xmake.analysis.types.toXMakeType
+import io.xmake.lang.xmake.catalog.api.ApiModel
+import io.xmake.lang.xmake.language.XMakeFile
+import io.xmake.lang.xmake.language.source.SemanticLocation
+
+/**
+ * Resolves imported module members and inherited callable APIs.
+ *
+ * Handles receiver-based member resolution, return-capture binding resolution,
+ * and declaration element lookup for imported modules.
+ */
+internal class ImportMemberResolver(
+    lookup: ProjectApiSemantics,
+    private val imports: ImportLookup
+) : ImportMemberSemantics {
+
+    private val memberLookup: ImportedModuleMemberLookup by lazy {
+        ImportedModuleMemberLookup(
+            lookup
+        )
+    }
+
+    override fun isImportedReceiver(
+        file: XMakeFile,
+        receiverName: String,
+        place: PsiElement?
+    ): Boolean = imports.findReceiverModule(file, receiverName, place) != null
+
+    override fun importedReceiverNames(
+        file: XMakeFile,
+        place: PsiElement?
+    ): List<String> =
+        imports.viewAt(file, place)
+            .importedModules
+            .flatMap { it.receiverBindingNames }
+            .distinct()
+
+    override fun inheritedCallableApis(
+        file: XMakeFile,
+        place: PsiElement?
+    ): List<ApiModel> =
+        imports.listInheritedModules(file, place)
+            .flatMap { it.apis }
+            .distinctBy { it.fullName }
+
+    @RequiresReadLock
+    override fun findReceiverBindingFacts(
+        file: XMakeFile,
+        receiverName: String,
+        place: PsiElement?
+    ): ImportedModuleBindingFacts? {
+        ApplicationManager.getApplication().assertReadAccessAllowed()
+        if (!isValidLookupContext(file, place)) return null
+        val view = imports.viewAt(file, place)
+        val destinations = view.resolveReceiverBindingDestinations(receiverName)
+        val primary = destinations?.primary ?: return null
+        val bindingLocation = view.getDeclarationElement(primary).toSemanticLocation()
+        return primary.toImportedModuleBindingFacts(bindingLocation)
+    }
+
+    override fun findInheritedApi(
+        file: XMakeFile,
+        name: String,
+        place: PsiElement?
+    ): ApiModel? =
+        imports.findInheritedApiExposures(file, name, place)
+            ?.primary
+
+    @RequiresReadLock
+    override fun findReceiverBindingDeclarationElement(
+        file: XMakeFile,
+        receiverName: String,
+        place: PsiElement?
+    ): PsiElement? {
+        ApplicationManager.getApplication().assertReadAccessAllowed()
+        if (!isValidLookupContext(file, place)) return null
+        val view = imports.viewAt(file, place)
+        val primary = view.resolveReceiverBindingDestinations(receiverName)?.primary ?: return null
+        return view.getDeclarationElement(primary)
+    }
+
+    override fun resolveImportedReceiverMember(member: ImportedMemberCall): ApiResolutionResult? {
+        val module = imports.findReceiverModule(member.file, member.receiverPath.substringBefore('.'), member.place)
+            ?: return null
+        return memberLookup.resolve(module, member.receiverPath, member.memberName, member.context)
+    }
+
+    override fun resolveReturnCaptureImportedMember(
+        member: ImportedMemberCall,
+        returnCaptureName: String
+    ): ApiResolutionResult? {
+        val module = imports.viewAt(member.file, member.place)
+            .resolveUnqualifiedBindingDestinations(returnCaptureName)
+            ?.returnCaptureModule()
+            ?: return null
+        return memberLookup.resolve(module, member.receiverPath, member.memberName, member.context)
+    }
+
+    @RequiresReadLock
+    override fun findImportedReceiverMemberDeclarationElement(
+        file: XMakeFile,
+        receiverName: String,
+        receiverPath: String,
+        memberName: String,
+        place: PsiElement?
+    ): PsiElement? {
+        val module = imports.findReceiverModule(file, receiverName, place) ?: return null
+        return memberLookup.findDeclarationElement(module, receiverPath, memberName)
+    }
+
+    private fun isValidLookupContext(file: XMakeFile, place: PsiElement?): Boolean =
+        !file.project.isDisposed &&
+            file.isValid &&
+            (place == null || (place.project === file.project && place.isValid))
+}
+
+private fun ImportBindingDestinations.returnCaptureModule(): ResolvedImportModuleView? =
+    (sequenceOf(primary) + shadowed.asSequence() + conflicts.asSequence())
+        .firstOrNull { destination -> destination.isReturnCapture }
+        ?.module
+
+private fun ImportBindingDestination.toImportedModuleBindingFacts(
+    bindingLocation: SemanticLocation?
+): ImportedModuleBindingFacts =
+    ImportedModuleBindingFacts(
+        modulePath = module.modulePath,
+        inferredType = module.kind.toXMakeType(module.modulePath),
+        bindingLocation = bindingLocation
+    )
