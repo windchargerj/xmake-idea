@@ -1,0 +1,126 @@
+package io.xmake.lang.lua.psi.shape
+
+import com.intellij.psi.util.PsiTreeUtil
+import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.lua.psi.LuaFunctionBody
+import io.xmake.lang.lua.psi.LuaFunctionCall
+
+class LuaCallArgumentShapesTest : XMakeTestCase() {
+
+    fun testFirstStaticStringArgumentOnlyAcceptsStaticStringShape() {
+        assertEquals(
+            "demo",
+            LuaCallArgumentShapes.firstStaticStringArgument(call("target(\"demo\")"))
+        )
+        assertNull(
+            LuaCallArgumentShapes.firstStaticStringArgument(call("target(prefix .. name)"))
+        )
+        assertNull(
+            LuaCallArgumentShapes.firstStaticStringArgument(call("target(prefix .. \"demo\")"))
+        )
+        assertNull(
+            LuaCallArgumentShapes.firstStaticStringArgument(call("target({\"demo\"})"))
+        )
+    }
+
+    fun testFirstArgumentDisplayTextPreservesLegacyTextDisplay() {
+        assertEquals(
+            "demo",
+            LuaCallArgumentShapes.firstArgumentDisplayText(call("target('demo')"))
+        )
+        assertEquals(
+            "demo",
+            LuaCallArgumentShapes.firstArgumentDisplayText(call("target([[demo]])"))
+        )
+        assertEquals(
+            "prefix .. name",
+            LuaCallArgumentShapes.firstArgumentDisplayText(call("target(prefix .. name)"))
+        )
+    }
+
+    fun testArgumentKindClassifiesStringTableFunctionAndDynamicArguments() {
+        val call = call(
+            """
+            target("demo", {
+                kind = "binary"
+            }, function()
+            end, prefix .. name)
+            """.trimIndent()
+        )
+
+        assertEquals(LuaCallArgumentKind.STRING, LuaCallArgumentShapes.argumentKind(call, 0))
+        assertEquals(LuaCallArgumentKind.TABLE, LuaCallArgumentShapes.argumentKind(call, 1))
+        assertEquals(LuaCallArgumentKind.FUNCTION, LuaCallArgumentShapes.argumentKind(call, 2))
+        assertEquals(LuaCallArgumentKind.DYNAMIC, LuaCallArgumentShapes.argumentKind(call, 3))
+        assertNull(LuaCallArgumentShapes.argumentKind(call, 4))
+    }
+
+    fun testArgumentKindKeepsDirectFunctionArgumentWithNestedTableAsFunction() {
+        assertEquals(
+            LuaCallArgumentKind.FUNCTION,
+            LuaCallArgumentShapes.argumentKind(call("target(function() local options = {} end)"), 0)
+        )
+    }
+
+    fun testArgumentKindRejectsDynamicTableWrapperAsTableArgument() {
+        assertEquals(
+            LuaCallArgumentKind.DYNAMIC,
+            LuaCallArgumentShapes.argumentKind(call("target(({ name = \"demo\" }).name)"), 0)
+        )
+        assertEquals(
+            LuaCallArgumentKind.DYNAMIC,
+            LuaCallArgumentShapes.argumentKind(call("target(make_specs({\"core.base.json\"}))"), 0)
+        )
+        assertEquals(
+            LuaCallArgumentKind.DYNAMIC,
+            LuaCallArgumentShapes.argumentKind(call("target(make_specs({ cb = function() end }))"), 0)
+        )
+    }
+
+    fun testArgumentListStabilityDistinguishesCompleteAndRecoveredShapes() {
+        listOf(
+            "target()",
+            "target( )",
+            "target(\"app\")",
+            "target \"app\"",
+            "target { name = \"app\" }",
+        ).forEach { code ->
+            assertTrue(code, LuaCallArgumentShapes.hasStableArgumentList(call(code)))
+        }
+        listOf(
+            "target(\"app\",",
+            "target(\"app\", )",
+            "target(",
+        ).forEach { code ->
+            assertFalse(code, LuaCallArgumentShapes.hasStableArgumentList(call(code)))
+        }
+        assertTrue(
+            "target([[long name]])",
+            LuaCallArgumentShapes.hasStableArgumentList(call("target([[long name]])")),
+        )
+    }
+
+    fun testFunctionBodyArgumentDetectionUsesFirstFunctionBodyDescendantShape() {
+        val call = call(
+            """
+            target("demo", function()
+                local nested = function()
+                end
+            end)
+            """.trimIndent()
+        )
+        val functionBodies = PsiTreeUtil.findChildrenOfType(call, LuaFunctionBody::class.java).toList()
+        assertEquals(2, functionBodies.size)
+        val outerFunctionBody = functionBodies[0]
+        val nestedFunctionBody = functionBodies[1]
+
+        assertTrue(LuaCallArgumentShapes.hasFunctionBodyArgument(call))
+        assertTrue(LuaCallArgumentShapes.hasArgumentWhoseFirstFunctionBodyIs(call, outerFunctionBody))
+        assertFalse(LuaCallArgumentShapes.hasArgumentWhoseFirstFunctionBodyIs(call, nestedFunctionBody))
+    }
+
+    private fun call(code: String): LuaFunctionCall {
+        val file = configureXMakeLua(code)
+        return requireNotNull(PsiTreeUtil.findChildOfType(file, LuaFunctionCall::class.java))
+    }
+}

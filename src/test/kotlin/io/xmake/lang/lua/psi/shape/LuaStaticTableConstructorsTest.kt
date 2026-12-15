@@ -1,0 +1,39 @@
+package io.xmake.lang.lua.psi.shape
+
+import com.intellij.psi.PsiElement
+import com.intellij.psi.util.PsiTreeUtil
+import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.lua.psi.LuaFunctionCall
+
+class LuaStaticTableConstructorsTest : XMakeTestCase() {
+
+    fun testTableAcceptsDirectAndExpressionWrappedLuaTables() {
+        assertEquals(
+            "{\"core.base.json\"}",
+            LuaStaticTableConstructors.table(firstArgument("target({\"core.base.json\"})"))?.text
+        )
+        assertEquals(
+            "{alias = \"json\"}",
+            LuaStaticTableConstructors.table(secondArgument("target(\"demo\", {alias = \"json\"})"))?.text
+        )
+    }
+
+    fun testTableRejectsDynamicAndNestedTableShapes() {
+        assertNull(LuaStaticTableConstructors.table(firstArgument("target(make_specs({\"core.base.json\"}))")))
+        assertNull(LuaStaticTableConstructors.table(firstArgument("target(({\"core.base.json\"}).options)")))
+        assertNull(LuaStaticTableConstructors.table(firstArgument("target(name)")))
+        assertNull(LuaStaticTableConstructors.table(firstArgument("target(\"core.base.json\")")))
+    }
+
+    private fun firstArgument(code: String): PsiElement =
+        call(code).arguments.first()
+
+    private fun secondArgument(code: String): PsiElement =
+        call(code).arguments[1]
+
+    private fun call(code: String, calleeName: String = "target"): LuaFunctionCall {
+        val file = configureXMakeLua(code)
+        return PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java)
+            .first { it.calleeName == calleeName }
+    }
+}
