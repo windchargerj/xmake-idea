@@ -126,6 +126,7 @@ internal class XMakeCommandLine internal constructor(installation: CliInstallati
     fun lua(configure: LuaScope.() -> Unit): XMakeCommandLine = apply {
         val options = LuaScope().apply(configure)
         beginAction("lua", "l")
+        if (options.inline) args("-c")
         args(options.script)
         options.target
             ?.takeUnless { it.isBlank() || it == DEFAULT_TARGET }
@@ -183,6 +184,8 @@ internal class ProjectScope internal constructor() {
 @CliDsl
 internal class LuaScope internal constructor() {
     lateinit var script: String
+    /** Run the script from a `-c` literal instead of a file path. */
+    var inline: Boolean = false
     var target: String? = null
 
     /** Extra arguments passed through to the script verbatim, after the target. */
@@ -238,6 +241,7 @@ private val REMOTE_LOCATE_SCRIPT = buildString {
 /** Environment every informational xmake query runs with. */
 internal val QUERY_ENVIRONMENT = mapOf(
     "XMAKE_SKIP_HISTORY" to "1",
+    // xmake refuses to run as the root user unless told to (`core/main.lua`, `main._limit_root`).
     "XMAKE_ROOT" to "y",
     // xmake reads XMAKE_COLORTERM (core/base/tty.lua), not XMAKE_COLOR_TERM.
     "XMAKE_COLORTERM" to "nocolor",
