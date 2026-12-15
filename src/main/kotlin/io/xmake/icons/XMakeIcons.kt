@@ -37,6 +37,9 @@ object XMakeIcons {
     val RELOAD = load("/icons/XMakeReload.svg")
     val UNLINK = load("/icons/XMakeUnlink.svg")
 
+    // target icon
+    val TARGET = XMAKE
+
     // error icon
     val ERROR = AllIcons.General.Error
 
