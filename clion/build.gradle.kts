@@ -28,3 +28,7 @@ dependencies {
         bundledPlugin("com.intellij.clion-compdb")
     }
 }
+
+tasks.named("instrumentTestCode") {
+    mustRunAfter(tasks.named("instrumentCode"))
+}

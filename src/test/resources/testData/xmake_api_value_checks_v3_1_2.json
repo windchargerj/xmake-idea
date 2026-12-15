@@ -1,0 +1,213 @@
+{
+  "schema_version": 2,
+  "xmake_version": "3.1.2+HEAD.5d21e9daf",
+  "api_value_checks": [
+    {
+      "windows_cl_values": {},
+      "api": "kind",
+      "values": [
+        "addon",
+        "binary",
+        "library",
+        "plugin",
+        "template",
+        "toolchain"
+      ],
+      "scope": "package"
+    },
+    {
+      "windows_cl_values": {},
+      "api": "encodings",
+      "values": [
+        "none",
+        "source:gb2312",
+        "source:utf-8",
+        "target:gb2312",
+        "target:utf-8",
+        "utf-8"
+      ],
+      "scope": "target"
+    },
+    {
+      "windows_cl_values": {},
+      "api": "exceptions",
+      "values": [
+        "cxx",
+        "no-cxx",
+        "no-objc",
+        "none",
+        "objc"
+      ],
+      "scope": "target"
+    },
+    {
+      "windows_cl_values": {},
+      "api": "fpmodels",
+      "values": [
+        "except",
+        "fast",
+        "noexcept",
+        "none",
+        "precise",
+        "strict"
+      ],
+      "scope": "target"
+    },
+    {
+      "windows_cl_values": {},
+      "api": "kind",
+      "values": [
+        "binary",
+        "headeronly",
+        "moduleonly",
+        "object",
+        "phony",
+        "shared",
+        "static"
+      ],
+      "scope": "target"
+    },
+    {
+      "windows_cl_values": {},
+      "api": "languages",
+      "values": [
+        "ansi",
+        "c++03",
+        "c++11",
+        "c++14",
+        "c++17",
+        "c++1z",
+        "c++20",
+        "c++23",
+        "c++26",
+        "c++2a",
+        "c++2b",
+        "c++2c",
+        "c++98",
+        "c++latest",
+        "c11",
+        "c17",
+        "c23",
+        "c89",
+        "c90",
+        "c99",
+        "clatest",
+        "cxx03",
+        "cxx11",
+        "cxx14",
+        "cxx17",
+        "cxx1z",
+        "cxx20",
+        "cxx23",
+        "cxx26",
+        "cxx2a",
+        "cxx2b",
+        "cxx2c",
+        "cxx98",
+        "cxxlatest",
+        "gnu11",
+        "gnu17",
+        "gnu23",
+        "gnu89",
+        "gnu90",
+        "gnu99",
+        "gnulatest",
+        "gnuxx03",
+        "gnuxx11",
+        "gnuxx14",
+        "gnuxx17",
+        "gnuxx1z",
+        "gnuxx20",
+        "gnuxx23",
+        "gnuxx26",
+        "gnuxx2a",
+        "gnuxx2b",
+        "gnuxx2c",
+        "gnuxx98",
+        "gnuxxlatest"
+      ],
+      "scope": "target"
+    },
+    {
+      "windows_cl_values": {},
+      "api": "optimize",
+      "values": [
+        "aggressive",
+        "fast",
+        "faster",
+        "fastest",
+        "none",
+        "smallest"
+      ],
+      "scope": "target"
+    },
+    {
+      "windows_cl_values": {},
+      "api": "strip",
+      "values": [
+        "all",
+        "debug",
+        "none"
+      ],
+      "scope": "target"
+    },
+    {
+      "windows_cl_values": [
+        "edit",
+        "embed"
+      ],
+      "api": "symbols",
+      "values": [
+        "debug",
+        "hidden",
+        "hidden_cxx",
+        "none"
+      ],
+      "scope": "target"
+    },
+    {
+      "windows_cl_values": {},
+      "api": "vectorexts",
+      "values": [
+        "all",
+        "avx",
+        "avx2",
+        "avx512",
+        "fma",
+        "neon",
+        "none",
+        "sse",
+        "sse2",
+        "sse3",
+        "sse4.2",
+        "ssse3"
+      ],
+      "scope": "target"
+    },
+    {
+      "windows_cl_values": {},
+      "api": "warnings",
+      "values": [
+        "all",
+        "allextra",
+        "error",
+        "everything",
+        "extra",
+        "less",
+        "more",
+        "none",
+        "pedantic"
+      ],
+      "scope": "target"
+    }
+  ],
+  "apis": {
+    "description_builtin_apis": [],
+    "description_builtin_module_apis": [],
+    "script_instance_apis": [],
+    "script_extension_module_apis": [],
+    "description_scope_apis": [],
+    "script_builtin_apis": [],
+    "script_builtin_module_apis": []
+  }
+}
