@@ -22,6 +22,7 @@ package io.xmake.clion.native
 
 import com.intellij.execution.ExecutionTargetListener
 import com.intellij.execution.ExecutionTargetManager
+import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.components.PersistentStateComponent
@@ -32,30 +33,32 @@ import com.intellij.openapi.components.Storage
 import com.intellij.openapi.components.StoragePathMacros
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.vfs.VfsUtil
-import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.openapi.vfs.VfsUtil
+import com.intellij.openapi.vfs.VirtualFileManager
+import com.jetbrains.cidr.cpp.toolchains.CPPEnvironment
 import com.jetbrains.cidr.lang.workspace.OCWorkspace
 import com.jetbrains.cidr.project.workspace.CidrWorkspace
 import com.jetbrains.cidr.project.workspace.OCRootsSynchronizer
-import io.xmake.clion.compdb.detachCompilationDatabase
-import io.xmake.project.profile.XMakeBuildProfileManager
-import io.xmake.run.command.parseXMakeModel
-import io.xmake.run.command.generateProjectModel
-import io.xmake.run.command.refreshProjectModel
 import io.xmake.project.directory.XMakeBuildDirectoryExclusions
 import io.xmake.project.directory.XMakeProjectDirectoryManager
 import io.xmake.project.directory.xmakeProjectDirectories
+import io.xmake.project.profile.XMakeBuildProfileManager
+import io.xmake.project.runWhenTrusted
 import io.xmake.run.command.compileCommandsFile
+import io.xmake.run.command.generateProjectModel
+import io.xmake.run.command.parseXMakeModel
+import io.xmake.clion.compdb.detachCompilationDatabase
+import io.xmake.run.command.refreshProjectModel
 import io.xmake.utils.notify
-import org.jdom.Element
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import org.jdom.Element
 
 private val Log = logger<XMakeWorkspace>()
 
@@ -124,6 +127,9 @@ class XMakeWorkspace(project: Project) :
 
     init {
         scheduler.refreshExcludedSourcePrefixes()
+        // A reload skipped while the project is untrusted (see reloadModel) runs when the user
+        //  trusts the project.
+        project.runWhenTrusted(project) { scheduler.scheduleAutoReload("the project was trusted") }
         val connection = project.messageBus.connect(project)
         connection.subscribe(
             ExecutionTargetManager.TOPIC,
@@ -335,6 +341,11 @@ class XMakeWorkspace(project: Project) :
     /** One reload: generate the model, commit it into OCWorkspace, sync the roots.
      *  Runs on a pooled thread (the link action posts it as a backgroundable task). */
     internal fun reloadModel(kind: ReloadKind) {
+        if (!TrustedProjects.isProjectTrusted(project)) {
+            // The configure and the exporter load the project's script.
+            Log.info("Skipped the XMake model reload: the project is not trusted")
+            return
+        }
         alignLinkedProjectDirectory()
         Log.info("Generating the XMake project model" + if (kind == ReloadKind.WithConfigure) "" else " (no configure)")
         val generated = runCatching {
