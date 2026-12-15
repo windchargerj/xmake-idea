@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<list>
+    <!-- Light palette, the same three colours and two weights as the dark one. The platform's
+         Default scheme gives PREDEFINED_SYMBOL no foreground and CLASS_NAME the plain identifier
+         color, so the two categories an xmake.lua is made of would disappear into the text.
+         A scope is structure, bold, in a crimson nothing else in the theme uses: the teal of the
+         C struct sits within 0.081 of the theme's own function declarations here. A DSL call is
+         italic ochre, a warm colour apart from the blue of keywords and numbers. A name xmake
+         provides is italic in the text colour. A key of a table is the purple of a field. -->
+    <option name="XMAKE_LUA_FUNCTION_CALL" baseAttributes="DEFAULT_FUNCTION_CALL"/>
+    <option name="XMAKE_LUA_DESCRIPTION_BUILTIN_FUNCTION_CALL" baseAttributes="DEFAULT_PREDEFINED_SYMBOL">
+        <value>
+            <option name="FONT_TYPE" value="2"/> <!-- italic, the text colour -->
+        </value>
+    </option>
+    <option name="XMAKE_LUA_SCRIPT_BUILTIN_FUNCTION_CALL" baseAttributes="DEFAULT_PREDEFINED_SYMBOL">
+        <value>
+            <option name="FONT_TYPE" value="2"/>
+        </value>
+    </option>
+    <option name="XMAKE_LUA_DESCRIPTION_API_CALL" baseAttributes="DEFAULT_PREDEFINED_SYMBOL">
+        <value>
+            <option name="FOREGROUND" value="7a5c00"/> <!-- DSL ochre -->
+            <option name="FONT_TYPE" value="2"/>
+        </value>
+    </option>
+    <option name="XMAKE_LUA_SCRIPT_API_CALL" baseAttributes="DEFAULT_PREDEFINED_SYMBOL">
+        <value>
+            <option name="FONT_TYPE" value="2"/>
+        </value>
+    </option>
+    <option name="XMAKE_LUA_CONFIGURATION_DOMAIN_API" baseAttributes="DEFAULT_CLASS_NAME">
+        <value>
+            <option name="FOREGROUND" value="9b2d44"/> <!-- structure: a crimson of its own -->
+            <option name="FONT_TYPE" value="1"/> <!-- bold -->
+        </value>
+    </option>
+    <option name="XMAKE_LUA_INSTANCE_METHOD" baseAttributes="DEFAULT_FUNCTION_CALL"/>
+    <option name="XMAKE_LUA_FUNCTION_DECLARATION" baseAttributes="DEFAULT_FUNCTION_DECLARATION">
+        <value>
+            <option name="FOREGROUND" value="005cc2"/>
+            <option name="FONT_TYPE" value="1"/>
+        </value>
+    </option>
+    <option name="XMAKE_LUA_TABLE_KEY" baseAttributes="DEFAULT_METADATA">
+        <value>
+            <option name="FOREGROUND" value="7c4dab"/> <!-- the purple of a field -->
+        </value>
+    </option>
+    <option name="XMAKE_LUA_TABLE_FIELD" baseAttributes="DEFAULT_INSTANCE_FIELD"/>
+    <option name="XMAKE_LUA_LOCAL_VARIABLE" baseAttributes="DEFAULT_LOCAL_VARIABLE"/>
+    <option name="XMAKE_LUA_PARAMETER" baseAttributes="DEFAULT_PARAMETER"/>
+    <option name="XMAKE_LUA_LABEL" baseAttributes="DEFAULT_LABEL"/>
+</list>

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<list>
+    <!-- Three colours and two styles, each with one meaning. The theme already spends six
+         hues on its own tokens, evenly spread, so four more hues at one lightness cannot be told
+         apart: some pair ends within 0.06 in OKLab. The Xmake categories therefore take three
+         colours and differ by weight where they share none.
+         A scope (target, option) is structure: bold, in a cyan lighter than the theme's numbers
+         by 0.124, so the two never meet. A DSL call (set_kind) is what the script writes: italic,
+         in a yellow of hue 107. At hue 92 it read as amber, a lighter coat of the theme's orange
+         keyword. At 107 it is 0.197 from that keyword and 0.209 from the green strings, with the
+         chroma of the theme's keyword. A name xmake provides (includes, import, print) is a call
+         too, and takes no colour of its own: italic in the text colour, as Language Defaults
+         dress a predefined symbol. A key of a table is the one dusty colour. Strings, numbers and
+         keywords stay the theme's. -->
+    <option name="XMAKE_LUA_FUNCTION_CALL" baseAttributes="DEFAULT_FUNCTION_CALL"/>
+    <option name="XMAKE_LUA_DESCRIPTION_BUILTIN_FUNCTION_CALL" baseAttributes="DEFAULT_PREDEFINED_SYMBOL">
+        <value>
+            <option name="FONT_TYPE" value="2"/> <!-- italic, the text colour -->
+        </value>
+    </option>
+    <option name="XMAKE_LUA_SCRIPT_BUILTIN_FUNCTION_CALL" baseAttributes="DEFAULT_PREDEFINED_SYMBOL">
+        <value>
+            <option name="FONT_TYPE" value="2"/>
+        </value>
+    </option>
+    <option name="XMAKE_LUA_DESCRIPTION_API_CALL" baseAttributes="DEFAULT_PREDEFINED_SYMBOL">
+        <value>
+            <option name="FOREGROUND" value="dedc96"/> <!-- DSL yellow: the chroma of the theme's keyword, in a hue that stays clear of amber -->
+            <option name="FONT_TYPE" value="2"/>
+        </value>
+    </option>
+    <option name="XMAKE_LUA_SCRIPT_API_CALL" baseAttributes="DEFAULT_PREDEFINED_SYMBOL">
+        <value>
+            <option name="FONT_TYPE" value="2"/>
+        </value>
+    </option>
+    <option name="XMAKE_LUA_CONFIGURATION_DOMAIN_API" baseAttributes="DEFAULT_CLASS_NAME">
+        <value>
+            <option name="FOREGROUND" value="81cfe0"/> <!-- a cyan lighter than the theme's numbers -->
+            <option name="FONT_TYPE" value="1"/> <!-- bold: structure -->
+        </value>
+    </option>
+    <option name="XMAKE_LUA_INSTANCE_METHOD" baseAttributes="DEFAULT_FUNCTION_CALL"/>
+    <option name="XMAKE_LUA_FUNCTION_DECLARATION" baseAttributes="DEFAULT_FUNCTION_DECLARATION"/>
+    <option name="XMAKE_LUA_TABLE_KEY" baseAttributes="DEFAULT_METADATA">
+        <value>
+            <option name="FOREGROUND" value="c39bb9"/> <!-- the one dusty colour -->
+        </value>
+    </option>
+    <option name="XMAKE_LUA_TABLE_FIELD" baseAttributes="DEFAULT_INSTANCE_FIELD"/>
+    <option name="XMAKE_LUA_LOCAL_VARIABLE" baseAttributes="DEFAULT_LOCAL_VARIABLE"/>
+    <option name="XMAKE_LUA_PARAMETER" baseAttributes="DEFAULT_PARAMETER"/>
+    <option name="XMAKE_LUA_LABEL" baseAttributes="DEFAULT_LABEL"/>
+</list>
