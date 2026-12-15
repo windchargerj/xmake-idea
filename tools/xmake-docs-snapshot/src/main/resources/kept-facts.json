@@ -1,0 +1,113 @@
+{
+  "entries": [
+    {
+      "reason": "A scope keyword or its end. The API pages state the ends without a typed prototype, and the keywords not at all; xmake 3.1.2 registers each at the root.",
+      "names": [
+        "namespace_end",
+        "option",
+        "option_end",
+        "package",
+        "package_end",
+        "rule",
+        "rule_end",
+        "target_end",
+        "task",
+        "task_end",
+        "toolchain",
+        "toolchain_end"
+      ]
+    },
+    {
+      "reason": "The target page states the call in a section without a typed prototype. Transcribed from an earlier revision of the page; xmake 3.1.2 registers it as a target API.",
+      "names": [
+        "target.add_cxflags",
+        "target.add_imports",
+        "target.add_options",
+        "target.set_dependir",
+        "target.set_objectdir",
+        "target.set_targetdir"
+      ]
+    },
+    {
+      "reason": "The target page has no section for the call any more. xmake 3.1.2 still registers it: as a target API, or add_packagedirs at the root.",
+      "names": [
+        "add_packagedirs",
+        "target.after_buildcmd_file",
+        "target.after_buildcmd_files",
+        "target.before_buildcmd_file",
+        "target.before_buildcmd_files",
+        "target.on_buildcmd_file",
+        "target.on_buildcmd_files",
+        "target.on_test"
+      ]
+    }
+  ],
+  "values": [
+    {
+      "reason": "The checker of xmake 3.1.2 accepts the value; the page lists it outside the table the generator reads.",
+      "of": {
+        "set_encodings.encodings": [
+          "utf-8"
+        ],
+        "set_exceptions.exceptions": [
+          "cxx",
+          "objc",
+          "no-cxx",
+          "no-objc"
+        ],
+        "set_fpmodels.fpmodels": [
+          "fast",
+          "strict",
+          "except",
+          "precise"
+        ],
+        "set_kind.kind": [
+          "moduleonly"
+        ],
+        "set_languages.languages": [
+          "gnu11",
+          "gnu17",
+          "c23",
+          "gnu23",
+          "gnulatest",
+          "cxx2c",
+          "gnuxx2c",
+          "cxx26",
+          "gnuxx26"
+        ],
+        "set_symbols.symbols": [
+          "none"
+        ]
+      }
+    },
+    {
+      "reason": "The page lists the toolset kinds no more. xmake 3.1.2 binds each of them in its toolchains (set_toolset).",
+      "of": {
+        "set_toolset.toolname": [
+          "cc",
+          "cxx",
+          "mm",
+          "mxx",
+          "gc",
+          "as",
+          "sc",
+          "rc",
+          "dc",
+          "fc",
+          "strip",
+          "ld",
+          "sh",
+          "ar"
+        ]
+      }
+    }
+  ],
+  "unknown_to_runtime": [
+    {
+      "reason": "The pages still document it as a global call. xmake 3.1.2 answers for os.is_subarch only, so a plain call is unresolved; the entry reaches that call through its short name.",
+      "names": [
+        "is_subarch"
+      ]
+    }
+  ]
+}

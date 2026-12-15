@@ -1,0 +1,21 @@
+{
+  "set_kind": {
+    "params": [
+      "kind"
+    ],
+    "enums": {
+      "kind": [
+        "binary",
+        "moduleonly"
+      ]
+    }
+  },
+  "set_targetdir": {
+    "params": [
+      "dir"
+    ]
+  },
+  "target_end": {
+    "params": []
+  }
+}

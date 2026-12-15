@@ -1,0 +1,170 @@
+{
+  "xmake_version": "3.1.2+HEAD.5d21e9daf",
+  "signatures": {
+    "add_files": {
+      "origin": "docs",
+      "params": [
+        "files"
+      ],
+      "summary": "Add source files",
+      "parameters": [
+        {
+          "name": "files",
+          "type": "string|array",
+          "description": "File patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "defines",
+          "type": "string|array",
+          "description": "Preprocessor macros"
+        },
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting"
+        },
+        {
+          "name": "force",
+          "type": "table",
+          "description": "Forced compiler flags"
+        }
+      ]
+    },
+    "get_config": {
+      "origin": "docs",
+      "params": [
+        "name"
+      ],
+      "summary": "Get configuration value",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Configuration key such as `\"plat|arch\"`"
+        }
+      ],
+      "returns": "string|boolean|number"
+    },
+    "on_build_file": {
+      "origin": "docs",
+      "params": [
+        "target",
+        "sourcefile"
+      ],
+      "summary": "Run custom build file script",
+      "parameters": [
+        {
+          "name": "pattern",
+          "type": "string",
+          "description": "Source pattern"
+        },
+        {
+          "name": "script",
+          "type": "function (target, sourcefile)",
+          "description": "Build callback"
+        }
+      ]
+    },
+    "on_config": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom config script",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Config callback"
+        }
+      ]
+    },
+    "on_load": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom load script",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Load callback"
+        }
+      ]
+    },
+    "rule.on_config": {
+      "origin": "docs",
+      "params": [
+        "target",
+        "opt"
+      ],
+      "summary": "Configure rule",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target, opt)",
+          "description": "Rule configure callback"
+        }
+      ]
+    },
+    "set_kind": {
+      "origin": "kept",
+      "params": [
+        "kind"
+      ],
+      "summary": "Set target kind",
+      "parameters": [
+        {
+          "name": "kind",
+          "type": "string",
+          "description": "Target type string"
+        }
+      ],
+      "enums": {
+        "kind": [
+          "phony",
+          "binary",
+          "static",
+          "moduleonly"
+        ]
+      }
+    },
+    "target.set_targetdir": {
+      "origin": "manual",
+      "params": [
+        "dir"
+      ]
+    },
+    "target_end": {
+      "origin": "manual",
+      "params": []
+    },
+    "toolchain.on_load": {
+      "origin": "docs",
+      "params": [
+        "toolchain"
+      ],
+      "summary": "Load toolchain",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (toolchain) | string",
+          "description": "Toolchain load callback or file path"
+        }
+      ]
+    }
+  }
+}
