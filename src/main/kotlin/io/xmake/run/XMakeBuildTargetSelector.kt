@@ -20,16 +20,16 @@ import com.intellij.openapi.Disposable
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
+import io.xmake.project.XMakeInfoManager
 import io.xmake.project.profile.XMakeBuildProfile
-import io.xmake.utils.ui.coroutineScope
 import io.xmake.utils.cli.DEFAULT_TARGET
-import io.xmake.utils.info.XMakeInfoManager
 import io.xmake.utils.runCancellable
-import io.xmake.utils.ui.uiEdt
-import io.xmake.utils.ui.loader
+import io.xmake.utils.runLatestInsteadOfCurrent
 import io.xmake.utils.ui.LiveModelComboBox
-import kotlinx.coroutines.withContext
+import io.xmake.utils.ui.coroutineScope
+import io.xmake.utils.ui.uiEdt
 import javax.swing.DefaultComboBoxModel
+import kotlinx.coroutines.withContext
 
 class XMakeBuildTargetSelector(
     private val project: Project,
@@ -40,13 +40,13 @@ class XMakeBuildTargetSelector(
     val component: LiveModelComboBox<String> = LiveModelComboBox(buildTargetModel)
 
     private var loadedTargetsProfile: XMakeBuildProfile? = null
-    private val loadTargets = loader<XMakeBuildProfile>(scope) { requestedProfile ->
+    private val loadTargets = scope.runLatestInsteadOfCurrent<XMakeBuildProfile> { requestedProfile ->
         val buildTargets =
             runCancellable { XMakeInfoManager.getInstance(project).loadBuildTargets(requestedProfile) }
                 .getOrElse { error ->
                     // Keep the persisted target when profile discovery is unavailable.
                     Log.warn("Failed to load XMake targets for profile ${requestedProfile.id}", error)
-                    return@loader
+                    return@runLatestInsteadOfCurrent
                 }
         withContext(uiEdt) {
             if (!project.isDisposed && loadedTargetsProfile == requestedProfile) {

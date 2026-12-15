@@ -24,27 +24,22 @@ import com.intellij.openapi.components.serviceOrNull
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Key
-import com.intellij.openapi.vfs.VirtualFileManager
 import io.xmake.project.console.XMakeConsole
-import io.xmake.project.directory.isDescriptionVfsEvent
-import io.xmake.project.directory.XMakeProjectDirectoryManager
-import io.xmake.project.profile.XMakeBuildProfileManager
-import io.xmake.project.toolkit.ToolkitListener
 import io.xmake.project.toolkit.XMakeVersionRefusal
 import io.xmake.project.toolkit.XMakeVersionRefusalException
 import io.xmake.shared.XMakeProblem
 import io.xmake.utils.execute.ProcessTimeoutException
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 private val Log = logger<XMakeExecutor>()
 
@@ -57,37 +52,8 @@ internal class XMakeExecutor(
 ) {
     private val lane = Dispatchers.Default.limitedParallelism(1)
 
-    /** Configure signatures that succeeded recently: signature -> (recorded at, generation).
-     *  All execution is serialized on the single lane, so plain maps are safe here. */
-    private val recentConfigures = HashMap<String, Pair<Long, Long>>()
-
-    /** Bumped whenever something that a configure depends on changed (project script,
-     *  build profile, project directory, toolkit); entries from older generations
-     *  never answer a lookup. */
-    @Volatile
-    private var configureGeneration = 0L
-
-    init {
-        val connection = project.messageBus.connect(coroutineScope)
-        connection.subscribe(
-            XMakeBuildProfileManager.TOPIC,
-            XMakeBuildProfileManager.Listener { resetRecentConfigures() },
-        )
-        connection.subscribe(
-            XMakeProjectDirectoryManager.TOPIC,
-            XMakeProjectDirectoryManager.Listener { resetRecentConfigures() },
-        )
-        connection.subscribe(
-            ToolkitListener.TOPIC,
-            ToolkitListener { resetRecentConfigures() },
-        )
-        VirtualFileManager.getInstance().addAsyncFileListener({ events ->
-            if (events.any { isDescriptionVfsEvent(it) }) {
-                resetRecentConfigures()
-            }
-            null
-        }, project)
-    }
+    /** The configure runs this project answered lately, and what makes them stale. */
+    private val recentConfigures = RecentConfigures(project, coroutineScope)
 
     /** Keeps the commands in one submitted operation from interleaving with another operation. */
     fun <T> submit(task: suspend () -> T): Deferred<T> =
@@ -118,10 +84,12 @@ internal class XMakeExecutor(
             runAndAwait(
                 command,
                 timeout = BUILD_TIMEOUT,
-                options = options,
-                onTextAvailable = { text, outputType ->
-                    console.print(text, ConsoleViewContentType.getConsoleViewType(outputType))
-                },
+                reporting = RunReporting(
+                    options,
+                    onTextAvailable = { text, outputType ->
+                        console.print(text, ConsoleViewContentType.getConsoleViewType(outputType))
+                    },
+                ),
                 beforeStart = { if (options.showConsole) console.showOutput() },
             )
         } catch (error: CancellationException) {
@@ -145,9 +113,11 @@ internal class XMakeExecutor(
             runAndAwait(
                 command,
                 timeout = QUERY_TIMEOUT,
-                onTextAvailable = { text, outputType ->
-                    if (ProcessOutputType.isStdout(outputType)) output.append(text)
-                },
+                reporting = RunReporting(
+                    onTextAvailable = { text, outputType ->
+                        if (ProcessOutputType.isStdout(outputType)) output.append(text)
+                    },
+                ),
             )
         } catch (cancellation: CancellationException) {
             throw cancellation
@@ -168,27 +138,33 @@ internal class XMakeExecutor(
     ) = runAndAwait(
         command,
         timeout = BUILD_TIMEOUT,
-        options = options,
-        onTextAvailable = onTextAvailable,
-        onProblems = onProblems,
+        reporting = RunReporting(options, onTextAvailable = onTextAvailable, onProblems = onProblems),
+    )
+
+    /** How a run reports on its way: the console it configures, what each output line tells,
+     *  and what each problem the command reports tells. */
+    private class RunReporting(
+        val options: XMakeConsoleOptions = XMakeConsoleOptions(),
+        val onTextAvailable: (String, Key<*>) -> Unit = { _, _ -> },
+        val onProblems: (List<XMakeProblem>) -> Unit = {},
     )
 
     /** Runs [command] to successful completion. */
     private suspend fun runAndAwait(
         command: XMakeCommand,
         timeout: Duration,
-        options: XMakeConsoleOptions = XMakeConsoleOptions(),
-        onTextAvailable: (String, Key<*>) -> Unit = { _, _ -> },
-        onProblems: (List<XMakeProblem>) -> Unit = {},
+        reporting: RunReporting = RunReporting(),
         beforeStart: () -> Unit = {},
     ) {
         if (project.isDisposed) {
             throw ExecutionException("Project was disposed before XMake could start")
         }
-        // Every entry point (build, run, debug, model, compile database) runs its own
-        // configure first; a configure that just succeeded for the same inputs has
-        // nothing new to do.
-        if (command.isConfigure && isConfigureRecent(command)) {
+        // The build profile (mode, plat, arch, toolchain) is written into the project
+        // configuration by `xmake config` alone: build and run read the configuration but
+        // offer no options of their own. Every entry point (build, run, debug, model,
+        // compile database) therefore configures first, and a configure that just succeeded
+        // for the same inputs has nothing new to do.
+        if (command.isConfigure && recentConfigures.justSucceeded(command)) {
             Log.info("Skipped a repeated xmake configure (the same configure just succeeded)")
             return
         }
@@ -196,8 +172,9 @@ internal class XMakeExecutor(
         beforeStart()
         try {
             withTimeout(timeout) {
-                XMakeCommandProcessHandler(project, command, options, onTextAvailable, onProblems)
-                    .awaitSuccessfulCompletion()
+                XMakeCommandProcessHandler(
+                    project, command, reporting.options, reporting.onTextAvailable, reporting.onProblems,
+                ).awaitSuccessfulCompletion()
             }
         } catch (error: TimeoutCancellationException) {
             throw ProcessTimeoutException(
@@ -205,39 +182,13 @@ internal class XMakeExecutor(
                 error,
             )
         }
-        if (command.isConfigure) recordConfigure(command)
+        if (command.isConfigure) recentConfigures.record(command)
     }
-
-    private fun isConfigureRecent(command: XMakeCommand): Boolean = synchronized(recentConfigures) {
-        val entry = recentConfigures[configureSignature(command)] ?: return false
-        val (recordedAt, generation) = entry
-        generation == configureGeneration && System.currentTimeMillis() - recordedAt < CONFIGURE_REUSE_MS
-    }
-
-    private fun recordConfigure(command: XMakeCommand) = synchronized(recentConfigures) {
-        recentConfigures[configureSignature(command)] = System.currentTimeMillis() to configureGeneration
-    }
-
-    private fun resetRecentConfigures() {
-        synchronized(recentConfigures) {
-            configureGeneration++
-            recentConfigures.clear()
-        }
-    }
-
-    private fun configureSignature(command: XMakeCommand): String =
-        command.workingDirectory + "\u0000" + command.commandLine.environment[XMAKE_CONFIG_DIRECTORY_ENV] +
-            "\u0000" + command.commandLine.commandLineString
 
     private companion object {
         val BUILD_TIMEOUT = 2.hours
         val ACTION_TIMEOUT = 10.minutes
         val QUERY_TIMEOUT = 5.minutes
-
-        /** How long a successful configure answers a repeat of the same command. The
-         *  window only has to cover one user action (build, target switch, model
-         *  reload), not a long stretch: every mutation invalidates the gate. */
-        const val CONFIGURE_REUSE_MS: Long = 15_000
     }
 }
 

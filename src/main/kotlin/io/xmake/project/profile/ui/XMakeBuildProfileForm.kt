@@ -43,33 +43,34 @@ import com.intellij.ui.dsl.builder.RowLayout
 import com.intellij.ui.dsl.builder.panel
 import com.intellij.ui.dsl.gridLayout.toJBEmptyBorder
 import com.intellij.ui.layout.ComboBoxPredicate
+import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
+import io.xmake.project.XMakeInfoManager
 import io.xmake.project.directory.toolkitRunErrorMessage
 import io.xmake.project.directory.ui.DirectoryBrowser
-import io.xmake.project.profile.XMakeBuildProfile
-import io.xmake.project.profile.XMakeBuildOptions
-import io.xmake.project.toolkit.ToolkitInstallationKey
-import io.xmake.utils.info.XMakeInfoManager
-import io.xmake.project.toolkit.installationKey
-import io.xmake.utils.runCancellable
 import io.xmake.project.directory.xmakeProjectDirectories
+import io.xmake.project.profile.XMakeBuildOptions
+import io.xmake.project.profile.XMakeBuildProfile
 import io.xmake.project.toolkit.Toolkit
 import io.xmake.project.toolkit.ToolkitHostType
+import io.xmake.project.toolkit.ToolkitInstallationKey
+import io.xmake.project.toolkit.installationKey
 import io.xmake.project.toolkit.ui.ToolkitComboBox
 import io.xmake.project.toolkit.ui.ToolkitListItem
 import io.xmake.utils.execute.SyncDirection
 import io.xmake.utils.execute.transferProjectFiles
-import io.xmake.utils.ui.uiEdt
+import io.xmake.utils.runCancellable
+import io.xmake.utils.runLatestInsteadOfCurrent
 import io.xmake.utils.ui.coroutineScope
-import io.xmake.utils.ui.loader
+import io.xmake.utils.ui.uiEdt
+import java.awt.event.HierarchyEvent
+import java.awt.event.HierarchyListener
+import java.awt.event.ItemEvent
+import javax.swing.JComponent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.awt.event.HierarchyEvent
-import java.awt.event.HierarchyListener
-import java.awt.event.ItemEvent
-import javax.swing.JComponent
 
 internal class XMakeBuildProfileForm(
     private val project: Project,
@@ -81,13 +82,13 @@ internal class XMakeBuildProfileForm(
     private var profileOptions = XMakeBuildOptions()
     private var loadedOptionsKey: ToolkitInstallationKey? = null
     private val toolkitValidator = ComponentValidator(this)
-    private val loadOptions = loader<Toolkit>(scope) { toolkit ->
+    private val loadOptions = scope.runLatestInsteadOfCurrent<Toolkit> { toolkit ->
         withContext(uiEdt) { applyKnownRefusal(toolkit) }
         val options = runCancellable {
             infoManager.loadBuildOptions(profile, toolkit)
         }.getOrElse { error ->
             Log.debug("Unable to load XMake build options", error)
-            return@loader
+            return@runLatestInsteadOfCurrent
         }
         withContext(uiEdt) { applyProfileOptions(toolkit, options) }
     }
@@ -191,7 +192,7 @@ internal class XMakeBuildProfileForm(
     private fun refreshProjectScript() {
         val script = project.basePath
             ?.let { LocalFileSystem.getInstance().findFileByPath(it) }
-            ?.findChild("xmake.lua")
+            ?.findChild(XMAKE_LUA_FILE_NAME)
             ?: return
         LocalFileSystem.getInstance()
             .refreshFiles(mutableListOf(script), /* async = */ true, /* recursive = */ false) {}
@@ -205,8 +206,7 @@ internal class XMakeBuildProfileForm(
             XMakeInfoManager.Listener {
                 ApplicationManager.getApplication().invokeLater({
                     if (project.isDisposed) return@invokeLater
-                    loadedOptionsKey = null
-                    requestProfileOptions()
+                    reloadProfileOptions()
                 }, ModalityState.any())
             },
         )
@@ -311,6 +311,13 @@ internal class XMakeBuildProfileForm(
         if (toolkit.installationKey() == loadedOptionsKey) return
 
         loadOptions(toolkit)
+    }
+
+    /** The cached options stopped serving (the info manager dropped its caches): ask again,
+     *  keeping the last answer on screen until the new one arrives. */
+    private fun reloadProfileOptions() {
+        loadedOptionsKey = null
+        requestProfileOptions()
     }
 
     // The known refusal applies at once; the loaded options replace it when they answer.

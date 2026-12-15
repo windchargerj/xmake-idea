@@ -20,16 +20,16 @@
  */
 package io.xmake.run
 
-import com.intellij.execution.Executor
 import com.intellij.execution.ExecutionException
 import com.intellij.execution.ExecutionTarget
+import com.intellij.execution.Executor
 import com.intellij.execution.configuration.EnvironmentVariablesData
 import com.intellij.execution.configurations.ConfigurationFactory
 import com.intellij.execution.configurations.LocatableConfigurationBase
 import com.intellij.execution.configurations.RunConfiguration
 import com.intellij.execution.configurations.RunConfigurationWithSuppressedDefaultDebugAction
-import com.intellij.execution.configurations.RuntimeConfigurationError
 import com.intellij.execution.configurations.RunProfileState
+import com.intellij.execution.configurations.RuntimeConfigurationError
 import com.intellij.execution.executors.DefaultDebugExecutor
 import com.intellij.execution.executors.DefaultRunExecutor
 import com.intellij.execution.runners.ExecutionEnvironment
@@ -40,16 +40,16 @@ import com.intellij.util.xmlb.annotations.OptionTag
 import com.intellij.util.xmlb.annotations.Transient
 import io.xmake.debug.EMPTY_DAP_DRIVER_PATH_MESSAGE
 import io.xmake.native.nativeModelTargets
-import io.xmake.utils.info.XMakeInfoManager
 import io.xmake.migration.readLegacyBuildSettings
 import io.xmake.migration.removeLegacyBuildSettings
-import io.xmake.project.profile.xmakeBuildProfiles
+import io.xmake.project.XMakeInfoManager
 import io.xmake.project.directory.xmakeProjectDirectories
+import io.xmake.project.profile.xmakeBuildProfiles
 import io.xmake.run.state.XMakeDebugState
 import io.xmake.run.state.XMakeRunState
-import io.xmake.utils.cli.DEFAULT_TARGET
 import io.xmake.run.target.findXMakeBuildProfileFor
 import io.xmake.utils.cli.ALL_TARGET
+import io.xmake.utils.cli.DEFAULT_TARGET
 import java.io.File
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json

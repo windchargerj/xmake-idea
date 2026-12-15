@@ -26,15 +26,32 @@ class XMakeSettings : PersistentStateComponent<XMakeSettings.State> {
     data class State(
         var compileCommandsPath: String = "",
         var autoUpdateCompileCommands: Boolean = true,
-        var autoLinkCompilationDatabase: Boolean = true
+        var autoLinkCompilationDatabase: Boolean = true,
+        var catalogRefreshTrigger: XMakeCatalogRefreshTrigger = XMakeCatalogRefreshTrigger.EVERY_CHANGE,
     )
 
     private var myState = State()
 
-    override fun getState(): State = myState
+    override fun getState(): State = myState.copy()
 
     override fun loadState(state: State) {
-        myState = state
+        myState = state.copy()
+    }
+
+    fun compileCommandsPath(path: String) =
+        update { it.copy(compileCommandsPath = path) }
+
+    fun autoUpdateCompileCommands(enabled: Boolean) =
+        update { it.copy(autoUpdateCompileCommands = enabled) }
+
+    fun autoLinkCompilationDatabase(enabled: Boolean) =
+        update { it.copy(autoLinkCompilationDatabase = enabled) }
+
+    fun catalogRefreshTrigger(trigger: XMakeCatalogRefreshTrigger) =
+        update { it.copy(catalogRefreshTrigger = trigger) }
+
+    private fun update(transform: (State) -> State) {
+        myState = transform(myState)
     }
 
     companion object {
@@ -45,3 +62,19 @@ class XMakeSettings : PersistentStateComponent<XMakeSettings.State> {
 
 val Project.xmakeSettings: XMakeSettings.State
     get() = XMakeSettings.getInstance(this).state
+
+/** When the IDE asks xmake again for the apis and policies it offers in an xmake.lua. */
+enum class XMakeCatalogRefreshTrigger {
+    /** Whenever the toolkit, the project directory, the build profile or the description
+     *  changed: the root xmake.lua or a file an `includes` loads was saved, or a `.lua` file
+     *  appeared, moved or went where the description's files are. */
+    EVERY_CHANGE,
+
+    /** Whenever one of those changed but the description: each refresh runs xmake, and a
+     *  description is saved far more often than it changes what xmake loads. The settings
+     *  page's "Refresh now" asks at any time. */
+    EXCEPT_SCRIPT_CHANGES;
+
+    fun refreshesOn(change: XMakeInfoChange): Boolean =
+        this == EVERY_CHANGE || change != XMakeInfoChange.PROJECT_SCRIPT
+}

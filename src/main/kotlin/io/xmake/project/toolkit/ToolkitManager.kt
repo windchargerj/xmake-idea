@@ -37,13 +37,13 @@ import io.xmake.project.toolkit.ToolkitHostType.SSH
 import io.xmake.project.toolkit.ToolkitHostType.WSL
 import io.xmake.utils.extension.ToolkitHostExtension
 import io.xmake.utils.runCancellable
+import io.xmake.utils.runLatestAfterCurrent
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jetbrains.annotations.TestOnly
 
 /** Application-level toolkit registrations, resolved against a project's hosts. */
 @Service(Service.Level.APP)
@@ -70,25 +70,19 @@ class ToolkitManager(scope: CoroutineScope) :
     private val detector = ToolkitDetector()
     private val pendingDetectionProjects = LinkedHashSet<Project?>()
     private val pendingDetectionLock = Any()
-    private val detectionSignal = Channel<Unit>(Channel.CONFLATED)
-    private val detectionLoop: Job
+    private val detectionsRun = AtomicInteger()
 
-    init {
-        detectionLoop = scope.launch {
-            while (true) {
-                val signal = detectionSignal.receiveCatching()
-                if (signal.isClosed) break
-                val projects = synchronized(pendingDetectionLock) {
-                    pendingDetectionProjects.toList().also { pendingDetectionProjects.clear() }
-                }
-                projects.forEach { project -> runDetection(project) }
-            }
+    /** The detection lane: a burst of signals drains the pending projects once. */
+    private val detections = scope.runLatestAfterCurrent<Unit> { _ ->
+        detectionsRun.incrementAndGet()
+        val projects = synchronized(pendingDetectionLock) {
+            pendingDetectionProjects.toList().also { pendingDetectionProjects.clear() }
         }
+        projects.forEach { project -> runDetection(project) }
     }
 
     override fun dispose() {
-        detectionSignal.close()
-        detectionLoop.cancel()
+        detections.cancel()
     }
 
     internal var defaultToolkitId: String?
@@ -206,8 +200,13 @@ class ToolkitManager(scope: CoroutineScope) :
     fun detect(project: Project? = null) {
         if (project?.isDisposed == true) return
         synchronized(pendingDetectionLock) { pendingDetectionProjects.add(project) }
-        detectionSignal.trySend(Unit)
+        detections(Unit)
     }
+
+    /** For tests: how often the detection lane drained the pending projects. */
+    @get:TestOnly
+    internal val detectionsRunCount: Int
+        get() = detectionsRun.get()
 
     override fun getState(): State = synchronized(stateLock) { registry.toState() }
 

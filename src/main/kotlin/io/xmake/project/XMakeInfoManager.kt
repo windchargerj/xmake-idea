@@ -18,9 +18,9 @@
  * @file        XMakeInfoManager.kt
  *
  */
-package io.xmake.utils.info
+package io.xmake.project
 
-import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
+import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.logger
@@ -30,12 +30,12 @@ import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.vfs.newvfs.BulkFileListenerBackgroundable
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent
 import com.intellij.util.messages.Topic
-import io.xmake.file.highlight.XMakeApiRegistry
 import io.xmake.project.directory.XMakeProjectDirectoryManager
 import io.xmake.project.directory.XMakeProjectDirectoryResolutionService
 import io.xmake.project.directory.hasRootXMakeLua
 import io.xmake.project.directory.hasXMakeProjectDirectorySource
-import io.xmake.project.directory.isXMakeLuaVfsEvent
+import io.xmake.project.directory.isDescriptionVfsEvent
+import io.xmake.project.directory.loadedDescriptionFiles
 import io.xmake.project.profile.XMakeBuildOptions
 import io.xmake.project.profile.XMakeBuildProfile
 import io.xmake.project.profile.XMakeBuildProfileManager
@@ -47,42 +47,43 @@ import io.xmake.project.toolkit.ToolkitListener
 import io.xmake.project.toolkit.XMakeVersionRefusal
 import io.xmake.project.toolkit.XMakeVersionRefusalException
 import io.xmake.project.toolkit.installationKey
+import io.xmake.run.command.XMakeCommandException
 import io.xmake.run.command.linkedProjectModel
-import io.xmake.run.command.projectModelProfile
 import io.xmake.run.command.withProfileCommands
 import io.xmake.run.target.activeOrSingleXMakeBuildProfile
 import io.xmake.utils.notify
 import io.xmake.utils.publish
+import io.xmake.utils.runLatestAfterCurrent
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.async
-import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.flow.consumeAsFlow
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.time.Duration.Companion.milliseconds
+import org.jetbrains.annotations.TestOnly
 
-@OptIn(FlowPreview::class)
+/** What changed in the project, for the readers that decide what to ask xmake again. */
+enum class XMakeInfoChange {
+    TOOLKIT,
+    PROJECT_DIRECTORY,
+    PROJECT_SCRIPT,
+}
+
+/** The answers of xmake a project caches, its build options and build targets, and the
+ *  refusals its scripts make of an xmake version: a `set_xmakever` that asks for a newer one.
+ *  A change of the toolkit, the project directory or a project script drops the cached answers,
+ *  tells [Listener]s, and asks for the refusal again. */
 @Service(Service.Level.PROJECT)
 class XMakeInfoManager(
     val project: Project,
     scope: CoroutineScope,
 ) : Disposable {
-
-    /** Latest probe result; replaced atomically so readers never see a torn snapshot. */
-    @Volatile
-    var xmakeInfo: XMakeInfo = XMakeInfo()
-        private set
-
-    private var probedToolkitId: String? = null
 
     /** The refusal per installation, so run configuration checks can refuse without querying. */
     private val versionRefusals = ConcurrentHashMap<ToolkitInstallationKey, XMakeVersionRefusal>()
@@ -91,49 +92,50 @@ class XMakeInfoManager(
     @Volatile
     private var notifiedRefusalKey: ToolkitInstallationKey? = null
 
-    /** The installation the cached apis listing came from; remembered across toolkit switches,
-     *  because the apis listing answers for the installation, not the project. */
-    private var cachedApisKey: ToolkitInstallationKey? = null
-
     private val buildOptions = CacheLayer<ToolkitInstallationKey, XMakeBuildOptions>(scope)
     private val buildTargets = CacheLayer<XMakeBuildProfile, List<String>>(scope)
 
+    private val refusalsAskedFor = AtomicInteger()
+    private val refusalsRun = AtomicInteger()
+
     private val messageBusConnection = project.messageBus.connect(this)
-    private val probeRequests = Channel<XMakeBuildProfile>(Channel.CONFLATED)
+
+    /** The refusal lane: a burst of asks answers once, after the quiet of [REFUSAL_DEBOUNCE]. */
+    private val refusalAsks = scope.runLatestAfterCurrent<XMakeBuildProfile>(REFUSAL_DEBOUNCE) { profile ->
+        learnVersionRefusal(profile)
+    }
 
     init {
+        // The ask waits for trust: the project script loads to answer the toolchains listing.
+        project.runWhenTrusted(this) { learnActiveProfileRefusal() }
         messageBusConnection.subscribe(
             ToolkitListener.TOPIC,
-            ToolkitListener { invalidateCaches() },
+            ToolkitListener { invalidateCaches(XMakeInfoChange.TOOLKIT) },
         )
         messageBusConnection.subscribe(
             XMakeBuildProfileManager.TOPIC,
-            XMakeBuildProfileManager.Listener { enqueueActiveProfileProbe() },
+            XMakeBuildProfileManager.Listener { enqueueActiveProfile() },
         )
         messageBusConnection.subscribe(
             XMakeProjectDirectoryManager.TOPIC,
-            XMakeProjectDirectoryManager.Listener { invalidateProjectCaches() },
+            XMakeProjectDirectoryManager.Listener { invalidateCaches(XMakeInfoChange.PROJECT_DIRECTORY) },
         )
-        // A probe dropped while the cached directory awareness lagged behind is retried here.
+        // A request dropped while the cached directory awareness lagged behind is retried here.
         messageBusConnection.subscribe(
             XMakeProjectDirectoryResolutionService.TOPIC,
-            XMakeProjectDirectoryResolutionService.Listener { invalidateProjectCaches() },
+            XMakeProjectDirectoryResolutionService.Listener { invalidateCaches(XMakeInfoChange.PROJECT_DIRECTORY) },
         )
         messageBusConnection.subscribe(
             VirtualFileManager.VFS_CHANGES_BG,
             object : BulkFileListenerBackgroundable {
                 override fun after(events: MutableList<out VFileEvent>) {
-                    if (events.any { isXMakeLuaVfsEvent(it, includeContentChanges = true) }) {
-                        invalidateProjectCaches()
+                    val loaded = project.loadedDescriptionFiles
+                    if (events.any { isDescriptionVfsEvent(it, loaded) }) {
+                        invalidateCaches(XMakeInfoChange.PROJECT_SCRIPT)
                     }
                 }
             },
         )
-        scope.launch {
-            probeRequests.consumeAsFlow()
-                .debounce(PROBE_DEBOUNCE)
-                .collect { profile -> probeBuildProfile(profile) }
-        }
     }
 
     /** Loads the build options for [toolkit]; the listings are profile-independent (see
@@ -168,7 +170,7 @@ class XMakeInfoManager(
      *  which a cache hit skips. A linked native workspace already carries the target list,
      *  so the run-configuration editor does not need another xmake query. */
     internal suspend fun loadBuildTargets(profile: XMakeBuildProfile): List<String> {
-        if (project.projectModelProfile() == profile) {
+        if (project.activeOrSingleXMakeBuildProfile == profile) {
             val modelTargets = withContext(Dispatchers.IO) {
                 project.linkedProjectModel()?.targets?.map { target -> target.name }
             }
@@ -177,80 +179,71 @@ class XMakeInfoManager(
         return buildTargets.obtain(profile) { project.discoverXMakeBuildTargets(it) }
     }
 
-    /** Drops every cached query result; the cached apis listing survives, because it answers
-     *  for the installation, not the project. */
-    private fun invalidateCaches() {
+    /** Drops the cached answers, tells [Listener]s what moved, and asks for the refusal again:
+     *  the answers are the xmake's that gave them, and a script changes its `set_xmakever` at
+     *  any save. */
+    private fun invalidateCaches(change: XMakeInfoChange) {
         buildOptions.invalidate()
         buildTargets.invalidate()
         if (!project.isDisposed) {
-            project.publish(TOPIC) { cachesChanged() }
+            project.publish(TOPIC) { cachesChanged(change) }
         }
-        enqueueActiveProfileProbe()
+        enqueueActiveProfile()
     }
 
-    /** The project script or directory changed; the cached apis listing drops too, because
-     *  the version refusal answers for the project, not the installation. */
-    private fun invalidateProjectCaches() {
-        cachedApisKey = null
-        invalidateCaches()
-    }
-
-    fun probeActiveBuildProfile() {
+    /** Asks for the refusal of the active profile, once the project has a directory to ask in. */
+    fun learnActiveProfileRefusal() {
         if (project.isDisposed || !project.hasXMakeProjectDirectorySource) return
-        enqueueActiveProfileProbe()
+        enqueueActiveProfile()
     }
 
-    private fun enqueueActiveProfileProbe() {
-        if (project.isDisposed) return
+    private fun enqueueActiveProfile() {
+        if (project.isDisposed || !TrustedProjects.isProjectTrusted(project)) return
         val profile = project.activeOrSingleXMakeBuildProfile ?: return
-        probeRequests.trySend(profile)
+        refusalAsks(profile)
+        refusalsAskedFor.incrementAndGet()
     }
 
-    private suspend fun probeBuildProfile(profile: XMakeBuildProfile) {
+    /** For tests: how often a refusal ask was enqueued. */
+    @get:TestOnly
+    internal val refusalsAskedForCount: Int
+        get() = refusalsAskedFor.get()
+
+    /** For tests: how often a refusal ask started running, whatever it answered. */
+    @get:TestOnly
+    internal val refusalsRunCount: Int
+        get() = refusalsRun.get()
+
+    /** Learns from the `toolchains` listing whether the project script refuses the version of the
+     *  profile's xmake, and records or clears the refusal of that installation: xmake loads the
+     *  project script to answer that listing, and not to answer the apis listing, so a refusal
+     *  never shows in the latter. A script that does not load, for a syntax error or an unknown
+     *  api, says nothing about the version; the refusal then stays as it was, as the editor shows
+     *  that failure in the file itself. */
+    private suspend fun learnVersionRefusal(profile: XMakeBuildProfile) {
+        refusalsRun.incrementAndGet()
         try {
             withContext(Dispatchers.IO) {
-                // Probes without a usable project directory only produce noise; the cached flag
-                // may lag a just-configured directory, so the IDE root is checked on disk too.
+                // A request without a usable project directory only produces noise; the cached
+                // flag may lag a just-configured directory, so the IDE root is checked on disk too.
                 if (!project.hasXMakeProjectDirectorySource && !project.hasRootXMakeLua) {
                     return@withContext
                 }
-                project.withProfileCommands(profile) {
-                    val previous = if (profile.toolkitId == probedToolkitId) xmakeInfo else XMakeInfo()
-                    probedToolkitId = profile.toolkitId
-                    val apisKey = apisCacheKey(profile)
-                    val apisCached = apisKey != null && apisKey == cachedApisKey && xmakeInfo.apis.isNotEmpty()
-                    val probedApis = if (apisCached) {
-                        xmakeInfo.apis
-                    } else {
-                        listing("apis", XMakeInfo::parseApis) ?: run {
-                            // The apis listing is rejected before the project script loads; the
-                            // toolchains listing loads the script and so can reveal the refusal.
-                            listing("toolchains", XMakeInfo::parseToolchains)
-                            previous.apis
-                        }
-                    }
-                    val info = XMakeInfo(apis = probedApis)
-                    if (info.apis.isNotEmpty()) {
-                        cachedApisKey = apisKey
-                    }
-                    xmakeInfo = info
-
-                    // The Lua lexer reads the registry, so editors opened before the probe keep
-                    // the old vocabulary unless the analyzer restarts.
-                    if (info.apis.isNotEmpty() && info.apis != XMakeApiRegistry.current) {
-                        XMakeApiRegistry.update(info.apis)
-                        DaemonCodeAnalyzer.getInstance(project).restart("Xmake api set changed")
-                    }
+                try {
+                    project.withProfileCommands(profile) { listing("toolchains") }
+                } catch (notLoaded: XMakeCommandException) {
+                    Log.info("The project script did not load, so its version refusal stays as it was: ${notLoaded.output}")
+                    return@withContext
                 }
                 profile.resolveToolkit(project)?.let { updateVersionRefusal(it, null) }
             }
-        } catch (error: CancellationException) {
-            throw error
+        } catch (cancellation: CancellationException) {
+            throw cancellation
         } catch (error: XMakeVersionRefusalException) {
             Log.warn(error.message)
             updateVersionRefusal(error.refusal.toolkit, error.refusal)
         } catch (error: Exception) {
-            Log.warn("Failed to probe XMake information for profile ${profile.id}", error)
+            Log.warn("Failed to learn the version refusal for profile ${profile.id}", error)
         }
     }
 
@@ -258,15 +251,12 @@ class XMakeInfoManager(
         messageBusConnection.disconnect()
     }
 
-    private fun apisCacheKey(profile: XMakeBuildProfile): ToolkitInstallationKey? =
-        profile.toolkitId?.let { id -> ToolkitInstallationKey(id, profile.resolveToolkit(project)?.version) }
-
     fun interface Listener {
-        fun cachesChanged()
+        fun cachesChanged(change: XMakeInfoChange)
     }
 
     companion object {
-        private val PROBE_DEBOUNCE = 300.milliseconds
+        private val REFUSAL_DEBOUNCE = 300.milliseconds
 
         private val Log = logger<XMakeInfoManager>()
 
@@ -281,9 +271,6 @@ class XMakeInfoManager(
     }
 }
 
-/** One xmake installation at one version; the toolkit id already encodes the host and the
- *  installation path, so the version is the only extra dimension. A null version marks a
- *  toolkit that could not be resolved far enough to know it. */
 /** One map of cached query results, where in-flight loads join and invalidation cancels
  *  pending loads and drops values by generation. */
 private class CacheLayer<K : Any, R : Any>(

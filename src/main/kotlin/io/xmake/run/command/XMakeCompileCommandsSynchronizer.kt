@@ -21,33 +21,33 @@ package io.xmake.run.command
 
 import com.intellij.execution.ExecutionTargetListener
 import com.intellij.execution.ExecutionTargetManager
+import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.startup.ProjectActivity
-import com.intellij.openapi.vfs.VirtualFileManager
+import com.intellij.openapi.util.text.StringUtil
 import io.xmake.build.XMakeBuildTask
 import io.xmake.build.XMakeBuildTaskExecution
 import io.xmake.native.hasNativeModel
+import io.xmake.project.XMakeInfoManager
 import io.xmake.project.XMakeSettings
-import io.xmake.project.directory.isXMakeLuaVfsEvent
 import io.xmake.project.directory.xmakeProjectDirectories
 import io.xmake.project.profile.XMakeBuildProfileManager
+import io.xmake.project.runWhenTrusted
 import io.xmake.run.target.activeOrSingleXMakeBuildProfile
-import io.xmake.utils.info.XMakeInfoManager
 import io.xmake.utils.notify
+import io.xmake.utils.runLatestAfterCurrent
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.flow.consumeAsFlow
-import kotlinx.coroutines.launch
+import org.jetbrains.annotations.TestOnly
 
 @Service(Service.Level.PROJECT)
 class XMakeCompileCommandsSynchronizer(
@@ -55,23 +55,26 @@ class XMakeCompileCommandsSynchronizer(
     scope: CoroutineScope,
 ) : Disposable {
 
-    private val refreshRequests = Channel<Unit>(Channel.CONFLATED)
+    private val refreshesAskedFor = AtomicInteger()
+    private val refreshesRun = AtomicInteger()
     private var notifiedNotUpdatedReason: String? = null
 
-    init {
-        scope.launch {
-            refreshRequests.consumeAsFlow().collect {
-                try {
-                    refreshCompileCommands()
-                } catch (error: CancellationException) {
-                    // A task abort must not end the collector; only a scope cancellation may.
-                    if (!currentCoroutineContext().isActive || !scope.isActive) throw error
-                    Log.info("A compile-commands refresh was aborted and skipped: ${error.message}")
-                } catch (error: Exception) {
-                    Log.warn("Failed to update the compile commands", error)
-                }
-            }
+    /** The refresh lane: a burst of refresh requests answers once, with the newest of them. */
+    private val refreshes = scope.runLatestAfterCurrent<Unit> {
+        try {
+            refreshCompileCommands()
+        } catch (error: CancellationException) {
+            // A task abort must not end the collector; only a scope cancellation may.
+            if (!currentCoroutineContext().isActive || !scope.isActive) throw error
+            Log.info("A compile-commands refresh was aborted and skipped: ${error.message}")
+        } catch (error: Exception) {
+            Log.warn("Failed to update the compile commands", error)
         }
+    }
+
+    init {
+        // The refresh waits for trust: the configure loads the project's description.
+        project.runWhenTrusted(this) { scheduleInitialRefresh() }
         val connection = project.messageBus.connect(this)
         connection.subscribe(
             ExecutionTargetManager.TOPIC,
@@ -85,21 +88,26 @@ class XMakeCompileCommandsSynchronizer(
             XMakeBuildProfileManager.TOPIC,
             XMakeBuildProfileManager.Listener { scheduleRefresh() },
         )
-        VirtualFileManager.getInstance().addAsyncFileListener({ events ->
-            if (events.any { isXMakeLuaVfsEvent(it, includeContentChanges = true) }) {
-                scheduleRefresh()
-            }
-            null
-        }, this)
     }
 
     override fun dispose() {
     }
 
     fun scheduleRefresh() {
-        if (project.isDisposed) return
-        refreshRequests.trySend(Unit)
+        if (project.isDisposed || !TrustedProjects.isProjectTrusted(project)) return
+        refreshes(Unit)
+        refreshesAskedFor.incrementAndGet()
     }
+
+    /** For tests: how often a refresh was asked for. */
+    @get:TestOnly
+    internal val refreshesAskedForCount: Int
+        get() = refreshesAskedFor.get()
+
+    /** For tests: how often a refresh started running, whatever it answered. */
+    @get:TestOnly
+    internal val refreshesRunCount: Int
+        get() = refreshesRun.get()
 
     /** The open-time refresh only fills a missing file; every change has its own trigger. */
     fun scheduleInitialRefresh() {
@@ -114,6 +122,7 @@ class XMakeCompileCommandsSynchronizer(
     }
 
     private suspend fun refreshCompileCommands() {
+        refreshesRun.incrementAndGet()
         // The native workspace owns the resolve model; regenerating a second model
         // would run another configure and can compete for the same files.
         if (project.hasNativeModel) {

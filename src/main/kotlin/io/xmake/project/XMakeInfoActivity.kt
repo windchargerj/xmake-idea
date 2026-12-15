@@ -15,12 +15,13 @@
  * Copyright (C) 2015-present, Xmake Open Source Community.
  *
  */
-package io.xmake.utils.info
+package io.xmake.project
 
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.startup.ProjectActivity
+
 class XMakeInfoActivity : ProjectActivity {
     override suspend fun execute(project: Project) {
-        XMakeInfoManager.getInstance(project).probeActiveBuildProfile()
+        XMakeInfoManager.getInstance(project).learnActiveProfileRefusal()
     }
 }

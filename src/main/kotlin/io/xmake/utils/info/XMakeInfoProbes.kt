@@ -19,19 +19,19 @@
  */
 package io.xmake.utils.info
 
-import com.intellij.openapi.diagnostic.fileLogger
 import com.intellij.execution.ExecutionException
+import com.intellij.openapi.diagnostic.fileLogger
 import com.intellij.openapi.project.Project
 import io.xmake.project.toolkit.Toolkit
 import io.xmake.project.toolkit.ToolkitHostType.LOCAL
-import io.xmake.project.toolkit.ToolkitInstallationKey
 import io.xmake.project.toolkit.installationKey
+import io.xmake.run.command.EXPORTER_LISTING_INSTALLATIONS
 import io.xmake.utils.SystemUtils
 import io.xmake.utils.cli.QUERY_ENVIRONMENT
 import io.xmake.utils.cli.XMakeCommandLine
 import io.xmake.utils.cli.xmake
-import kotlinx.coroutines.CancellationException
 import kotlin.time.Duration
+import kotlinx.coroutines.CancellationException
 
 /** Lists the project templates of [toolkit]'s installation; xmake 3.x answers with an
  *  indented group/language/template tree. */
@@ -62,10 +62,10 @@ internal suspend fun probeXMakeProjectTemplates(
     timeout: Duration,
 ): XMakeProjectTemplates? {
     val key = toolkit.installationKey()
-    if (key !in EXPORTER_LISTING_TOOLKITS) {
+    if (key !in EXPORTER_LISTING_INSTALLATIONS) {
         when (val listing = executeTemplateProbe(toolkit, project, timeout, ::xmakeTemplateListingCommand)) {
             is TemplateListing.Templates -> return listing.templates
-            TemplateListing.Rejected -> EXPORTER_LISTING_TOOLKITS.add(key)
+            TemplateListing.Rejected -> EXPORTER_LISTING_INSTALLATIONS.add(key)
             TemplateListing.Transient -> return null
         }
     }
@@ -77,10 +77,6 @@ internal suspend fun probeXMakeProjectTemplates(
         else -> null
     }
 }
-
-/** Installations (xmake 2.x) that answer through the lua exporter, because `create --list` was rejected by a completed command;
- *  transient failures never land here. */
-private val EXPORTER_LISTING_TOOLKITS = java.util.concurrent.ConcurrentHashMap.newKeySet<ToolkitInstallationKey>()
 
 /** The outcome of one template listing command: [Templates] read, a completed run that was
  *  [Rejected], or a [Transient] failure that produced no answer. */
