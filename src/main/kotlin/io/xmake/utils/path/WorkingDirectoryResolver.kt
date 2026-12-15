@@ -23,15 +23,21 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.io.OSAgnosticPathUtil
 import io.xmake.project.toolkit.Toolkit
 import io.xmake.project.toolkit.ToolkitHostType
+import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 
 object WorkingDirectoryResolver {
+    /** [workingDirectory] with the macros the platform knows expanded; the others stay as
+     *  they are written. */
     fun resolve(project: Project, workingDirectory: String): String =
-        resolve(project, workingDirectory, validation = false)
+        ProgramParametersConfigurator().expandPathAndMacros(workingDirectory, null, project)
+            ?: workingDirectory
 
-    fun resolve(project: Project, workingDirectory: String, validation: Boolean): String =
-        ProgramParametersConfigurator().apply { setValidation(validation) }
+    /** [workingDirectory] for a check, not a run: the platform refuses a macro that would ask
+     *  the user for its value with [IncorrectOperationException]. */
+    fun resolveValidated(project: Project, workingDirectory: String): String =
+        ProgramParametersConfigurator().apply { setValidation(true) }
             .expandPathAndMacros(workingDirectory, null, project)
             ?: workingDirectory
 
@@ -70,10 +76,27 @@ object WorkingDirectoryResolver {
         return converter(path) ?: workingDirectory
     }
 
-    private fun resolveForSsh(workingDirectory: String): String {
-        if (!workingDirectory.startsWith('/')) {
-            throw RuntimeConfigurationError("SSH working directory must be an absolute remote path")
-        }
-        return workingDirectory
+    private fun resolveForSsh(workingDirectory: String): String =
+        requireAbsoluteHostDirectory("SSH working directory", ToolkitHostType.SSH, workingDirectory)
+}
+
+/** What a configured directory must satisfy, told the same way for every subject: a remote
+ *  host reads only absolute paths of its own spelling, a local one only an existing directory. */
+internal fun requireAbsoluteHostDirectory(subject: String, hostType: ToolkitHostType, directory: String): String {
+    if (!directory.startsWith('/')) {
+        throw RuntimeConfigurationError("$subject must be an absolute $hostType host path")
     }
+    return directory
+}
+
+internal fun requireExistingLocalDirectory(subject: String, directory: String): String {
+    val directoryPath = try {
+        Path.of(directory)
+    } catch (_: InvalidPathException) {
+        throw RuntimeConfigurationError("$subject is invalid: $directory")
+    }
+    if (!Files.isDirectory(directoryPath)) {
+        throw RuntimeConfigurationError("$subject does not exist: $directory")
+    }
+    return directory
 }
