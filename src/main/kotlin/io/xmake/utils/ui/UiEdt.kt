@@ -14,7 +14,7 @@
  *
  * Copyright (C) 2015-present, Xmake Open Source Community.
  *
- * @file        Loader.kt
+ * @file        UiEdt.kt
  *
  */
 package io.xmake.utils.ui
@@ -22,27 +22,9 @@ package io.xmake.utils.ui
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.application.asContextElement
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.consumeAsFlow
-import kotlinx.coroutines.launch
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.Dispatchers
 
 /** The EDT dispatcher that also runs under an open modal dialog. */
 val uiEdt: CoroutineContext
     get() = Dispatchers.EDT + ModalityState.any().asContextElement()
-
-/** Decorates one suspend block into a UI-triggerable load: each call runs the block for the
- *  newest key only, cancelling the run still in flight. */
-internal fun <K : Any> loader(
-    scope: CoroutineScope,
-    block: suspend (K) -> Unit,
-): (K) -> Unit {
-    val questions = Channel<K>(Channel.CONFLATED)
-    scope.launch {
-        questions.consumeAsFlow().collectLatest { key -> block(key) }
-    }
-    return { key -> questions.trySend(key) }
-}

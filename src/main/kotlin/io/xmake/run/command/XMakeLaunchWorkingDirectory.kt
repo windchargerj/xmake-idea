@@ -6,9 +6,8 @@ import com.intellij.util.IncorrectOperationException
 import io.xmake.project.toolkit.Toolkit
 import io.xmake.project.toolkit.ToolkitHostType
 import io.xmake.utils.path.WorkingDirectoryResolver
-import java.nio.file.Files
-import java.nio.file.InvalidPathException
-import java.nio.file.Path
+import io.xmake.utils.path.requireAbsoluteHostDirectory
+import io.xmake.utils.path.requireExistingLocalDirectory
 
 internal fun resolveLaunchWorkingDirectory(
     project: Project,
@@ -23,22 +22,11 @@ internal fun resolveLaunchWorkingDirectory(
         throw RuntimeConfigurationError(error.localizedMessage ?: "Launch working directory contains invalid macros")
     }
 
-    if (toolkit.host.type != ToolkitHostType.LOCAL) {
-        if (!resolvedLaunchWorkingDirectory.startsWith('/')) {
-            throw RuntimeConfigurationError(
-                "Launch working directory must be an absolute ${toolkit.host.type} host path",
-            )
-        }
-        return resolvedLaunchWorkingDirectory
+    return when (toolkit.host.type) {
+        ToolkitHostType.LOCAL -> requireExistingLocalDirectory("Launch working directory", resolvedLaunchWorkingDirectory)
+        // The resolver demanded the absolute remote path for SSH before this read.
+        ToolkitHostType.SSH -> resolvedLaunchWorkingDirectory
+        ToolkitHostType.WSL ->
+            requireAbsoluteHostDirectory("Launch working directory", ToolkitHostType.WSL, resolvedLaunchWorkingDirectory)
     }
-
-    val launchWorkingDirectoryPath = try {
-        Path.of(resolvedLaunchWorkingDirectory)
-    } catch (_: InvalidPathException) {
-        throw RuntimeConfigurationError("Launch working directory is invalid: $resolvedLaunchWorkingDirectory")
-    }
-    if (!Files.isDirectory(launchWorkingDirectoryPath)) {
-        throw RuntimeConfigurationError("Launch working directory does not exist: $resolvedLaunchWorkingDirectory")
-    }
-    return resolvedLaunchWorkingDirectory
 }

@@ -24,10 +24,11 @@ import com.intellij.execution.RunManager
 import com.intellij.execution.RunManagerListener
 import com.intellij.execution.RunnerAndConfigurationSettings
 import com.intellij.execution.configurations.RunConfiguration
+import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.EDT
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.serviceOrNull
-import com.intellij.openapi.application.EDT
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.startup.ProjectActivity
@@ -35,15 +36,16 @@ import com.intellij.openapi.util.text.StringUtil
 import com.intellij.task.ProjectTaskContext
 import com.intellij.task.ProjectTaskManager
 import com.intellij.util.messages.SimpleMessageBusConnection
-import io.xmake.utils.notify
 import io.xmake.build.BUILD_STOP_HANDLE
 import io.xmake.build.XMakeBuildTask
-import io.xmake.project.profile.XMakeBuildProfileManager
-import io.xmake.project.profile.xmakeBuildProfiles
 import io.xmake.project.directory.XMakeProjectDirectoryManager
 import io.xmake.project.directory.XMakeProjectDirectoryResolutionService
+import io.xmake.project.profile.XMakeBuildProfileManager
+import io.xmake.project.profile.xmakeBuildProfiles
+import io.xmake.project.runWhenTrusted
 import io.xmake.run.XMakeProfileRunConfiguration
 import io.xmake.run.command.xmakeCommands
+import io.xmake.utils.notify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -114,6 +116,9 @@ class XMakeExecutionTargetSyncService(
                     XMakeProjectDirectoryResolutionService.Listener { refreshTargets() },
                 )
                 synchronizer.syncTargetFromConfiguration(runManager.selectedConfiguration)
+                // A configure skipped while the project was untrusted waits for trust, then
+                // runs for the target the project is on.
+                project.runWhenTrusted(this@XMakeExecutionTargetSyncService) { synchronizer.configureActiveTarget() }
             }
         }
     }
@@ -198,7 +203,16 @@ private class TargetSynchronizer(
         autoConfigure(profileId)
     }
 
+    /** The configure for the target the project is on; a trust arrival runs the one the
+     *  untrusted project skipped, whatever the listener's own bookkeeping would say. */
+    fun configureActiveTarget() {
+        val profileId = (ExecutionTargetManager.getActiveTarget(project) as? XMakeBuildProfileExecutionTarget)
+            ?.profileId ?: return
+        autoConfigure(profileId)
+    }
+
     private fun autoConfigure(profileId: String) {
+        if (!TrustedProjects.isProjectTrusted(project)) return
         val profile = project.xmakeBuildProfiles.findProfile(profileId) ?: return
         val previousJob = configureJob
         // LAZY: the body must not run before `configureJob` is assigned, otherwise the fast-failure

@@ -17,6 +17,8 @@
 
 package io.xmake.run.command
 
+import com.intellij.execution.configurations.RuntimeConfigurationError
+import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import com.intellij.ssh.config.unified.SshConfig
 import com.intellij.util.system.OS
@@ -25,7 +27,9 @@ import io.xmake.project.directory.xmakeProjectDirectories
 import io.xmake.project.toolkit.ToolkitHost
 import io.xmake.project.toolkit.ToolkitHostType
 import io.xmake.run.target.activeOrSingleXMakeBuildProfile
+import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -67,19 +71,31 @@ private val MSVC_COMPILER_PATH = Regex(
 
 private fun firstCommandEntry(project: Project): JsonObject? {
     val file = compileCommandsFile(project)?.takeIf { Files.isRegularFile(it) } ?: return null
-    return runCatching {
+    return try {
         Json.parseToJsonElement(Files.readString(file)).jsonArray.firstOrNull()?.jsonObject
-    }.getOrNull()
+    } catch (read: IOException) {
+        Log.warn("The compile commands database at $file could not be read", read)
+        null
+    } catch (broken: IllegalArgumentException) {
+        Log.warn("The compile commands database at $file is not a readable database", broken)
+        null
+    }
 }
 
 fun compileCommandsContext(project: Project): XMakeCompileCommandsContext? {
     val entry = firstCommandEntry(project) ?: return null
-    val compilerPath = runCatching {
+    val compilerPath = try {
         entry["arguments"]?.jsonArray?.firstOrNull()?.jsonPrimitive?.content
-    }.getOrNull() ?: return null
-    val workingDirectory = runCatching {
+    } catch (broken: IllegalArgumentException) {
+        Log.warn("The first entry of the compile commands database carries arguments of an unreadable shape", broken)
+        return null
+    } ?: return null
+    val workingDirectory = try {
         entry["directory"]?.jsonPrimitive?.content
-    }.getOrNull()
+    } catch (broken: IllegalArgumentException) {
+        Log.warn("The first entry of the compile commands database carries a directory of an unreadable shape", broken)
+        null
+    }
     return XMakeCompileCommandsContext(
         compilerPath = compilerPath,
         workingDirectory = workingDirectory,
@@ -113,9 +129,17 @@ private fun XMakeCompileCommandsContext.windowsLocalRequirement(): XMakeCompileC
     }
 }
 
-fun compileCommandsFile(project: Project): Path? = runCatching {
-    Path.of(
-        project.xmakeProjectDirectories.resolveLocalSyncDirectory(),
-        compileCommandsGeneratedPath(XMakeSettings.getInstance(project).state.compileCommandsPath),
-    )
-}.getOrNull()
+fun compileCommandsFile(project: Project): Path? {
+    val generatedPath = compileCommandsGeneratedPath(XMakeSettings.getInstance(project).state.compileCommandsPath)
+    return try {
+        Path.of(project.xmakeProjectDirectories.resolveLocalSyncDirectory(), generatedPath)
+    } catch (notConfigured: RuntimeConfigurationError) {
+        // No project directory is configured, so no compile commands file is named.
+        null
+    } catch (unspellable: InvalidPathException) {
+        Log.warn("The compile commands setting does not spell a path of this machine: $generatedPath")
+        null
+    }
+}
+
+private val Log = logger<XMakeCompileCommandsContext>()

@@ -31,17 +31,17 @@ import com.intellij.task.ProjectTask
 import com.intellij.task.ProjectTaskContext
 import com.intellij.task.ProjectTaskRunner
 import io.xmake.project.console.FileReferenceFilter
-import io.xmake.utils.notify
 import io.xmake.project.directory.xmakeProjectDirectories
 import io.xmake.run.command.XMakeConsoleOptions
 import io.xmake.run.command.xmakeExecutor
 import io.xmake.shared.XMakeProblem
 import io.xmake.utils.execute.fetchGeneratedFile
+import io.xmake.utils.notify
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import org.jetbrains.concurrency.Promise
 import org.jetbrains.concurrency.toPromiseWithoutLogError
-import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
 
 @Suppress("UnstableApiUsage")
 class XMakeProjectTaskRunner : ProjectTaskRunner() {
@@ -126,14 +126,14 @@ class XMakeProjectTaskRunner : ProjectTaskRunner() {
             }
 
             session.succeed()
-            result()
+            finishedResult()
         } catch (error: CancellationException) {
             // ProcessCanceledException is a CancellationException on this platform.
             session.cancel()
             throw error
         } catch (error: Exception) {
             session.fail(error)
-            result(hasErrors = true)
+            failedResult()
         }
     }
 
@@ -231,9 +231,16 @@ class XMakeProjectTaskRunner : ProjectTaskRunner() {
         else -> MessageEvent.Kind.ERROR
     }
 
-    private fun result(hasErrors: Boolean = false): Result = object : Result {
+    /** The outcome of a run that went through every command, clean or not. */
+    private fun finishedResult(): Result = object : Result {
         override fun isAborted(): Boolean = false
-        override fun hasErrors(): Boolean = hasErrors
+        override fun hasErrors(): Boolean = false
+    }
+
+    /** The outcome of a run that stopped at a failing command. */
+    private fun failedResult(): Result = object : Result {
+        override fun isAborted(): Boolean = false
+        override fun hasErrors(): Boolean = true
     }
 
 }
