@@ -11,7 +11,9 @@ plugins {
     id("java")
     id("org.jetbrains.intellij.platform") version "2.20.1"
     id("org.jetbrains.kotlin.jvm") version "2.3.20"
+    id("org.jetbrains.kotlin.plugin.serialization") version "2.3.20"
     id("org.jetbrains.changelog") version "2.5.0"
+    antlr
 }
 
 group = "io.xmake"
@@ -49,6 +51,8 @@ intellijPlatform {
 }
 
 dependencies {
+    antlr("org.antlr:antlr4:4.13.2")
+    implementation("org.antlr:antlr4-runtime:4.13.2")
     intellijPlatform {
         clion(runIdeVersion)
         bundledModule("intellij.platform.buildView")
@@ -61,7 +65,35 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
+sourceSets {
+    main {
+        antlr.setSrcDirs(listOf("src/main/antlr/io/xmake/lang/lua/grammar"))
+    }
+}
+
 tasks {
+    generateGrammarSource {
+        outputDirectory = outputDirectory.resolve("io/xmake/lang/lua/grammar")
+        arguments = listOf(
+            "-package", "io.xmake.lang.lua.grammar",
+            "-long-messages",
+        )
+    }
+
+    compileKotlin {
+        dependsOn(generateGrammarSource)
+    }
+
+    compileTestKotlin {
+        dependsOn(generateTestGrammarSource)
+    }
+
+    prepareTestSandbox {
+        disabledPlugins.add("org.jetbrains.plugins.vue")
+        disabledPlugins.add("org.jetbrains.plugins.clion.radler")
+        disabledPlugins.add("com.intellij.clion.stm32")
+    }
+
     test {
         useJUnit()
         include("io/xmake/**/**")
