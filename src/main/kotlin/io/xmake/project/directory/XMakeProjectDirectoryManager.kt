@@ -6,10 +6,10 @@ import com.intellij.openapi.components.State
 import com.intellij.openapi.components.Storage
 import com.intellij.openapi.project.Project
 import com.intellij.util.messages.Topic
-import io.xmake.utils.publish
 import io.xmake.project.toolkit.Toolkit
 import io.xmake.project.toolkit.ToolkitHostType
 import io.xmake.utils.extension.ToolkitHostExtension
+import io.xmake.utils.publish
 
 /** Owns the persisted XMake project directory and publishes changes. Resolution policy lives in
  *  [XMakeProjectDirectoryResolver]. */

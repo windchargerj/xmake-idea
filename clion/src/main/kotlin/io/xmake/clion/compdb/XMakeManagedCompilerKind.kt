@@ -31,8 +31,8 @@ import com.jetbrains.cidr.lang.workspace.compiler.CompilerSpecificSwitchBuilder
 import com.jetbrains.cidr.lang.workspace.compiler.FeatureParseUtil
 import com.jetbrains.cidr.lang.workspace.compiler.OCCompiler
 import com.jetbrains.cidr.lang.workspace.compiler.OCCompilerFeatures
-import com.jetbrains.cidr.lang.workspace.compiler.OCCompilerKind
 import com.jetbrains.cidr.lang.workspace.compiler.OCCompilerId
+import com.jetbrains.cidr.lang.workspace.compiler.OCCompilerKind
 import com.jetbrains.cidr.lang.workspace.compiler.OCCompilerKindProvider
 import com.jetbrains.cidr.lang.workspace.compiler.OCOptionsFilter
 import com.jetbrains.cidr.lang.workspace.compiler.OCOptionsFilteringCapable
@@ -41,9 +41,9 @@ import com.jetbrains.cidr.lang.workspace.headerRoots.HeadersSearchPath
 import io.xmake.project.directory.xmakeProjectDirectories
 import io.xmake.project.toolkit.ToolkitHost
 import io.xmake.project.toolkit.ToolkitHostType
-import io.xmake.utils.path.drvfsToWindows
 import io.xmake.run.command.compileCommandsContext
 import io.xmake.run.command.projectModelToolkit
+import io.xmake.utils.path.drvfsToWindows
 import java.io.File
 
 private val Log = Logger.getInstance("io.xmake.clion.compdb.XMakeManagedCompiler")

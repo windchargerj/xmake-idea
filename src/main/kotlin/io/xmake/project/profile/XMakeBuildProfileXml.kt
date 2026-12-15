@@ -1,12 +1,11 @@
 package io.xmake.project.profile
 
-import com.intellij.openapi.diagnostic.logger
 import com.intellij.util.xmlb.XmlSerializer
 import com.intellij.util.xmlb.annotations.Tag
 import io.xmake.project.directory.LegacyProjectDirectory
 import io.xmake.project.toolkit.Toolkit
-import org.jdom.Element
 import java.util.UUID
+import org.jdom.Element
 
 /** Maps the persisted build-profile XML schema to and from the runtime model. */
 internal object XMakeBuildProfileXml {

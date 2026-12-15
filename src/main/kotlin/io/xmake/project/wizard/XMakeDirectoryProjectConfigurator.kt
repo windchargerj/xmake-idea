@@ -30,8 +30,8 @@ import com.intellij.openapi.util.Ref
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.DirectoryProjectConfigurator
 import com.intellij.project.stateStore
-import io.xmake.project.directory.configureInitialXMakeProjectLayout
 import io.xmake.project.directory.configureInitialProjectDirectory
+import io.xmake.project.directory.configureInitialXMakeProjectLayout
 import io.xmake.project.directory.hasRootXMakeLua
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

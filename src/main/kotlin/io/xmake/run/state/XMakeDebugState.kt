@@ -19,8 +19,8 @@ package io.xmake.run.state
 import com.intellij.execution.ExecutionException
 import com.intellij.execution.Executor
 import com.intellij.execution.configurations.RunProfileState
-import com.intellij.execution.runners.ProgramRunner
 import com.intellij.execution.runners.ExecutionEnvironment
+import com.intellij.execution.runners.ProgramRunner
 import com.intellij.util.execution.ParametersListUtil
 import io.xmake.run.XMakeRunConfiguration
 import io.xmake.run.command.XMakeCommand

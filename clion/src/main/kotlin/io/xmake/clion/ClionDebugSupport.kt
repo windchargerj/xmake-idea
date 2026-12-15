@@ -21,13 +21,13 @@ import com.intellij.openapi.diagnostic.logger
 import com.intellij.platform.dap.DapProcessStarter
 import com.intellij.platform.dap.DapStartRequest
 import com.intellij.xdebugger.XDebugProcessStarter
-import io.xmake.debug.XMakeDebugDriver
-import io.xmake.debug.XMakeDebugLaunch
-import io.xmake.debug.XMakeDebugSupport
 import io.xmake.clion.dap.XMakeDapLaunchArguments
 import io.xmake.clion.dap.XMakeDapLaunchState
 import io.xmake.clion.dap.XMakeDebugAdapterId
 import io.xmake.clion.native.XMakeDebugProcessStarter
+import io.xmake.debug.XMakeDebugDriver
+import io.xmake.debug.XMakeDebugLaunch
+import io.xmake.debug.XMakeDebugSupport
 
 class ClionDebugSupport : XMakeDebugSupport {
 

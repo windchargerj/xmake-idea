@@ -18,11 +18,11 @@ package io.xmake.utils.ui
 
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.util.Disposer
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlin.coroutines.CoroutineContext
 
 internal fun Disposable.coroutineScope(dispatcher: CoroutineContext = Dispatchers.Default): CoroutineScope {
     val scope = CoroutineScope(SupervisorJob() + dispatcher)

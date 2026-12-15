@@ -23,9 +23,9 @@ import com.intellij.openapi.components.Storage
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import com.intellij.util.messages.Topic
-import io.xmake.utils.publish
 import io.xmake.project.directory.xmakeProjectDirectories
 import io.xmake.project.toolkit.ToolkitManager
+import io.xmake.utils.publish
 import org.jdom.Element
 
 @Service(Service.Level.PROJECT)

@@ -19,13 +19,13 @@ package io.xmake.migration
 import com.intellij.openapi.util.JDOMUtil
 import com.intellij.util.xmlb.XmlSerializer
 import com.intellij.util.xmlb.annotations.OptionTag
-import io.xmake.project.profile.XMakeBuildProfile
 import io.xmake.project.directory.LegacyProjectDirectory
+import io.xmake.project.profile.XMakeBuildProfile
 import io.xmake.project.toolkit.Toolkit
 import io.xmake.project.toolkit.ToolkitHost
 import io.xmake.project.toolkit.ToolkitHostType
-import org.jdom.Element
 import java.util.UUID
+import org.jdom.Element
 
 /** Maps build settings stored in an old run configuration to their migrated, project-owned form. */
 internal data class LegacySettings(

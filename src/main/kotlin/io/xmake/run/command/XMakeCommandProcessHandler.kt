@@ -19,10 +19,10 @@ package io.xmake.run.command
 import com.intellij.execution.ExecutionException
 import com.intellij.execution.process.AnsiEscapeDecoder
 import com.intellij.execution.process.KillableColoredProcessHandler
+import com.intellij.execution.process.KillableProcessHandler
 import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessHandler
 import com.intellij.execution.process.ProcessListener
-import com.intellij.execution.process.KillableProcessHandler
 import com.intellij.execution.process.ProcessOutputType
 import com.intellij.execution.process.ProcessOutputTypes
 import com.intellij.execution.process.ProcessTerminatedListener
@@ -30,12 +30,12 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Key
 import io.xmake.shared.XMakeProblem
 import io.xmake.utils.SystemUtils.parseProblem
-import kotlinx.coroutines.suspendCancellableCoroutine
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
  * Owns the OS process of one XMake command. Construction starts the process immediately

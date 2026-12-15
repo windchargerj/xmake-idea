@@ -31,18 +31,18 @@ import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.dsl.builder.AlignX
 import com.intellij.ui.dsl.builder.panel
 import io.xmake.debug.DapDriverDetector
-import io.xmake.utils.ui.coroutineScope
 import io.xmake.debug.DapDriverType
 import io.xmake.project.directory.ui.DirectoryBrowser
+import io.xmake.utils.ui.coroutineScope
+import java.awt.Dimension
+import java.awt.event.ItemEvent
+import javax.swing.JComponent
+import javax.swing.ScrollPaneConstants
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.awt.Dimension
-import java.awt.event.ItemEvent
-import javax.swing.JComponent
-import javax.swing.ScrollPaneConstants
 
 class XMakeRunConfigurationEditor(
     private val project: Project,

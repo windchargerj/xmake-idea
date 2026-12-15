@@ -20,6 +20,8 @@
 
 package io.xmake.run.command
 
+import java.nio.file.Files
+import java.nio.file.Path
 import com.intellij.openapi.diagnostic.logger
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -29,9 +31,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.IOException
-import java.nio.file.Files
 import java.nio.file.NoSuchFileException
-import java.nio.file.Path
 
 /** The parsed contents of project-model.json (schema v1); only the fields the workspace
  *  consumes are kept. */

@@ -21,7 +21,6 @@ import com.intellij.notification.NotificationType
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.text.StringUtil
-import io.xmake.utils.notify
 import io.xmake.build.XMakeBuildTask
 import io.xmake.build.XMakeBuildTaskExecution
 import io.xmake.project.directory.xmakeProjectDirectories
@@ -33,6 +32,7 @@ import io.xmake.run.command.XMakeModelRunenvs
 import io.xmake.run.command.linkedProjectModel
 import io.xmake.run.state.XMakeDebugState
 import io.xmake.utils.cli.DEFAULT_TARGET
+import io.xmake.utils.notify
 import java.io.File
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap

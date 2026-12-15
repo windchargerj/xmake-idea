@@ -22,8 +22,8 @@ package io.xmake.utils.extension
 
 import com.intellij.openapi.extensions.ExtensionPointName
 import io.xmake.project.directory.ui.ToolkitHostBrowser
-import io.xmake.project.toolkit.ToolkitHostType
 import io.xmake.project.toolkit.ToolkitHostProvider
+import io.xmake.project.toolkit.ToolkitHostType
 
 interface ToolkitHostExtension : ToolkitHostProvider, ToolkitHostCapabilities, ToolkitHostBrowser {
 

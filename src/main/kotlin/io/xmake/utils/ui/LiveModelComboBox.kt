@@ -19,8 +19,8 @@ package io.xmake.utils.ui
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.ui.ComboBox
-import javax.swing.ComboBoxModel
 import com.intellij.util.ui.update.DebouncedUpdates
+import javax.swing.ComboBoxModel
 
 private const val LIVE_MODEL_PROPERTY = "ComboBox.jbPopup.supportUpdateModel"
 private const val POPUP_REFRESH_DELAY_MS = 50

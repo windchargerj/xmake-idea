@@ -22,28 +22,30 @@ package io.xmake.utils.extension
 
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.openapi.application.EDT
-import com.intellij.openapi.application.asContextElement
 import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.application.asContextElement
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.intellij.ssh.ConnectionBuilder
 import com.intellij.ssh.SftpChannelException
-import com.intellij.ssh.SftpProgressTracker
 import com.intellij.ssh.SftpChannelNoSuchFileException
-import com.intellij.ssh.config.unified.SshConfig
-import com.intellij.ssh.config.unified.SshConfigManager
+import com.intellij.ssh.SftpProgressTracker
 import com.intellij.ssh.channels.SftpChannel
 import com.intellij.ssh.channels.isDir
+import com.intellij.ssh.config.unified.SshConfig
+import com.intellij.ssh.config.unified.SshConfigManager
 import com.intellij.ssh.interaction.PlatformSshPasswordProvider
 import com.intellij.ssh.processBuilder
 import com.intellij.ssh.ui.sftpBrowser.RemoteBrowserDialog
 import com.intellij.ssh.ui.sftpBrowser.SftpRemoteBrowserProvider
 import io.xmake.project.directory.ui.DirectoryBrowser
-import io.xmake.project.toolkit.ToolkitHostType
 import io.xmake.project.toolkit.ToolkitHost
-import io.xmake.utils.execute.defaultSyncExcludedEntryNames
+import io.xmake.project.toolkit.ToolkitHostType
 import io.xmake.utils.execute.SyncDirection
+import io.xmake.utils.execute.defaultSyncExcludedEntryNames
+import java.awt.event.ActionListener
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -54,8 +56,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
-import java.awt.event.ActionListener
-import java.io.File
 
 class SshToolkitHostExtensionImpl : ToolkitHostExtension {
     /** This extension is an application-lifetime singleton, so its scope lives as long as the

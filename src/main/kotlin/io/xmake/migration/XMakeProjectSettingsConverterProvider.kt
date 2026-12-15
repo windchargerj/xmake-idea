@@ -29,9 +29,9 @@ import io.xmake.project.directory.migrateLegacyDirectories
 import io.xmake.project.profile.XMakeBuildProfile
 import io.xmake.project.profile.XMakeBuildProfileXml
 import io.xmake.project.toolkit.ToolkitManager
-import org.jdom.Element
 import java.nio.file.Files
 import java.nio.file.Path
+import org.jdom.Element
 
 /**
  * Migrates the build settings stored in old XMake run configurations into project-owned

@@ -17,10 +17,10 @@
 package io.xmake.build
 
 import com.intellij.build.process.BuildProcessHandler
-import kotlinx.coroutines.Job
 import java.io.OutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Job
 
 /** Exposes coroutine-backed XMake execution to the Build tool window. */
 internal class XMakeBuildProcessHandler(

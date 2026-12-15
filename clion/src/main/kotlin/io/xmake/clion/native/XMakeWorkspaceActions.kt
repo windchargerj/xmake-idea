@@ -28,8 +28,8 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.Task
-import io.xmake.utils.notify
 import io.xmake.project.directory.hasXMakeProjectDirectorySource
+import io.xmake.utils.notify
 
 /** The lifecycle actions of the native XMake workspace share this cheap availability
  *  check: a workspace the project never created stays unavailable, so action updates

@@ -21,8 +21,8 @@ import com.intellij.openapi.options.MasterDetails
 import com.intellij.openapi.options.SearchableConfigurable
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DetailsComponent
-import javax.swing.JComponent
 import io.xmake.run.target.activeOrSingleXMakeBuildProfile
+import javax.swing.JComponent
 
 /**
  * The Settings entry for project-owned XMake profiles.

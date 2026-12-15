@@ -22,8 +22,8 @@ import com.intellij.execution.RunManager
 import com.intellij.execution.RunnerAndConfigurationSettings
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.project.Project
-import io.xmake.utils.notify
 import io.xmake.run.XMakeRunConfiguration
+import io.xmake.utils.notify
 
 internal fun launchSelectedXMakeRunConfiguration(project: Project, executor: Executor) {
     val settings = project.selectedXMakeRunConfigurationSettings

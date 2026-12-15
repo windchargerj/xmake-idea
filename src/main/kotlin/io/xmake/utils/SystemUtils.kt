@@ -23,9 +23,9 @@ package io.xmake.utils
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.util.SystemInfo
 import io.xmake.shared.XMakeProblem
-import java.util.concurrent.ConcurrentHashMap
 import java.io.File
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import java.util.regex.Matcher
 import java.util.regex.Pattern
 

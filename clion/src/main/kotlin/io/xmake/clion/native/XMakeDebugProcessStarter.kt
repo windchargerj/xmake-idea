@@ -20,6 +20,7 @@
 
 package io.xmake.clion.native
 
+import com.intellij.cidr.debugger.profiles.CidrDebugProfileManager
 import com.intellij.execution.ExecutionException
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.filters.ConsoleFilterProvider
@@ -37,7 +38,6 @@ import com.intellij.xdebugger.XDebugProcessStarter
 import com.intellij.xdebugger.XDebugSession
 import com.intellij.xdebugger.XDebugSessionListener
 import com.jetbrains.cidr.execution.debugger.CidrLocalDebugProcess
-import com.intellij.cidr.debugger.profiles.CidrDebugProfileManager
 import com.jetbrains.cidr.execution.debugger.backend.DebuggerDriverConfiguration
 import com.jetbrains.cidr.execution.debugger.backend.gdb.GDBDriverConfiguration
 import com.jetbrains.cidr.execution.debugger.backend.lldb.LLDBDriverConfiguration
@@ -45,9 +45,9 @@ import com.jetbrains.cidr.execution.debugger.remote.CidrRemoteDebugParameters
 import com.jetbrains.cidr.execution.debugger.remote.CidrRemoteGDBDebugProcess
 import com.jetbrains.cidr.execution.debugger.remote.CidrRemotePathMapping
 import com.jetbrains.cidr.system.HostMachine
+import io.xmake.clion.compdb.CompilerKnowledge
 import io.xmake.debug.XMakeDebugLaunch
 import io.xmake.project.console.FileReferenceFilter
-import io.xmake.clion.compdb.CompilerKnowledge
 import io.xmake.project.directory.xmakeProjectDirectories
 import io.xmake.project.toolkit.Toolkit
 import io.xmake.project.toolkit.ToolkitHostType

@@ -22,8 +22,8 @@ package io.xmake.project.toolkit.ui
 
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
-import com.intellij.openapi.project.Project
 import com.intellij.openapi.options.ConfigurationException
+import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.validation.DialogValidation
 import com.intellij.openapi.ui.validation.transformParameter
 import com.intellij.openapi.ui.validation.validationErrorIf

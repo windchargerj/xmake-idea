@@ -26,6 +26,7 @@ import io.xmake.utils.cli.CliInstallation
 import io.xmake.utils.cli.locateXMakeCommand
 import io.xmake.utils.cli.xmake
 import io.xmake.utils.runCancellable
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -34,7 +35,6 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flatMapMerge
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlin.time.Duration.Companion.seconds
 
 /** Detects XMake installations on hosts and remembers the latest result for each host. */
 internal class ToolkitDetector {

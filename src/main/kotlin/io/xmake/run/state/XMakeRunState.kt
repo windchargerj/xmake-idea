@@ -25,8 +25,8 @@ import com.intellij.execution.runners.ExecutionEnvironment
 import io.xmake.project.console.FileReferenceFilter
 import io.xmake.run.XMakeRunConfiguration
 import io.xmake.run.command.XMakeCommand
-import io.xmake.run.command.XMakeConsoleOptions
 import io.xmake.run.command.XMakeCommandProcessHandler
+import io.xmake.run.command.XMakeConsoleOptions
 import io.xmake.run.command.xmakeCommands
 import io.xmake.run.target.requireXMakeBuildProfileFor
 
