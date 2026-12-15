@@ -1,0 +1,70 @@
+package io.xmake.lang.xmake.analysis.modules
+
+import io.xmake.lang.XMakeTestCase
+
+class LocalModulePsiExportScannerTest : XMakeTestCase() {
+
+    fun testScansTheKnownDeclarations() {
+        val file = requireNotNull(
+            LocalModuleTextPsiParser.parse(
+                """
+                function exported()
+                end
+                dynamic = make_api()
+                """.trimIndent(),
+                project,
+            ),
+        )
+
+        val extraction = requireNotNull(LocalModulePsiExportScanner.scan(file, emptySet()))
+
+        assertEquals(listOf("exported"), extraction.publicFunctionDeclarations.map { it.name })
+    }
+
+    fun testFiltersPrivateAndScriptApiNamesAndDuplicateNames() {
+        val file = requireNotNull(
+            LocalModuleTextPsiParser.parse(
+                """
+                function _private()
+                end
+                function import()
+                end
+                function exported()
+                end
+                function exported()
+                end
+                """.trimIndent(),
+                project,
+            ),
+        )
+
+        val extraction = requireNotNull(LocalModulePsiExportScanner.scan(file, setOf("import")))
+
+        assertEquals(listOf("exported"), extraction.publicFunctionDeclarations.map { it.name })
+    }
+
+    /** A script carries two export lists, and which one `import` returns depends on how xmake
+     *  loads it: in a sandbox the public functions new to the script, without one the local table
+     *  the script returns. */
+    fun testKeepsThePublicFunctionsApartFromTheLocalTableMembers() {
+        val file = requireNotNull(
+            LocalModuleTextPsiParser.parse(
+                """
+                local M = {}
+                function M.member()
+                end
+                M.other = function() end
+                function plain()
+                end
+                return M
+                """.trimIndent(),
+                project,
+            ),
+        )
+
+        val extraction = requireNotNull(LocalModulePsiExportScanner.scan(file, emptySet()))
+
+        assertEquals(listOf("plain"), extraction.publicFunctionDeclarations.map { it.name })
+        assertEquals(listOf("member", "other"), extraction.tableMemberDeclarations.map { it.name })
+    }
+}

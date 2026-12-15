@@ -1,0 +1,435 @@
+package io.xmake.lang.xmake.analysis.modules
+
+import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.vfs.VfsUtil
+import com.intellij.psi.PsiDocumentManager
+import com.intellij.psi.PsiFile
+import com.intellij.psi.PsiFileFactory
+import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.lua.dialect.LuaDialect
+import io.xmake.lang.xmake.language.XMakeFileType
+import io.xmake.lang.xmake.language.luaDialect
+import io.xmake.project.language.XMakeApis
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
+
+class LocalModuleExportExtractorTest : XMakeTestCase() {
+
+    /** A module the IDE holds no PSI for is read from its text once per state of the file:
+     *  every identifier of a file that imports it asks for its exports. */
+    fun testAModuleWithoutPsiIsReadOncePerStateOfTheFile() {
+        val moduleFile = myFixture.addFileToProject("modules/m.lua", "function exported()\nend").virtualFile
+
+        val first = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, moduleFile)
+        assertEquals(listOf("exported"), first.map { it.name })
+        assertSame(first, LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, moduleFile))
+
+        WriteCommandAction.runWriteCommandAction(project) {
+            VfsUtil.saveText(moduleFile, "function exported()\nend\nfunction added()\nend")
+        }
+
+        assertEquals(
+            listOf("exported", "added"),
+            LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, moduleFile).map { it.name },
+        )
+    }
+
+    /** The text parses by the Lua dialect in use, so the module is read again once another
+     *  one is in use. */
+    fun testAModuleWithoutPsiIsReadAgainOnceAnotherDialectIsInUse() {
+        val moduleFile = myFixture.addFileToProject("modules/m.lua", "function exported()\nend").virtualFile
+        val first = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, moduleFile)
+
+        project.luaDialect.fix(LuaDialect.LUAJIT)
+
+        val readAgain = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, moduleFile)
+        assertNotSame(first, readAgain)
+        assertEquals(listOf("exported"), readAgain.map { it.name })
+    }
+
+    /** An edit of another file leaves a module's exports as they were read. */
+    fun testTheExportsOfAModuleSurviveAnEditOfAnotherFile() {
+        val file = configureEditableModule(
+            """
+            function exported()
+            end
+            """.trimIndent(),
+        )
+        val first = requireNotNull(LocalModulePsiExportCache.get(file))
+
+        myFixture.addFileToProject("xmake.lua", "target(\"demo\")\n")
+
+        assertSame(first, LocalModulePsiExportCache.get(file))
+    }
+
+    fun testKeepsLoopAndRepeatBlocksBalancedUsingPsi() {
+        val file = configureModule(
+            """
+            for _, value in ipairs(values) do
+                function hidden_for()
+                end
+            end
+            function after_for()
+            end
+
+            while cond do
+                function hidden_while()
+                end
+            end
+            function after_while()
+            end
+
+            repeat
+                function hidden_repeat()
+                end
+            until done
+            function after_repeat()
+            end
+
+            do
+                function hidden_do()
+                end
+            end
+            function after_do()
+            end
+            """.trimIndent()
+        )
+        val exported = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(file).map { it.name }
+
+        assertEquals(listOf("after_for", "after_while", "after_repeat", "after_do"), exported)
+    }
+
+    fun testIgnoresFunctionLikeTextInsideCommentsAndStrings() {
+        val exported = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(
+            project,
+            """
+            -- function fake_comment()
+            local text = "function fake_string() end"
+            function real_api()
+            end
+            """.trimIndent()
+        ).map { it.name }
+
+        assertEquals(listOf("real_api"), exported)
+    }
+
+    fun testIgnoresScriptBuiltinFunctionOverrides() {
+        val file = configureModule(
+            """
+            function print()
+            end
+
+            function import()
+            end
+
+            function greet()
+            end
+            """.trimIndent()
+        )
+
+        val exported = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(file).map { it.name }
+
+        // `xmake show -l apis` lists `print` and `import` under script_builtin_apis; sandbox:module()
+        // also ignores names that existed in the public scope before the module script ran.
+        assertEquals(listOf("greet"), exported)
+    }
+
+    fun testIgnoresTopLevelUnderscorePrivateExports() {
+        val file = configureModule(
+            """
+            _private = function()
+            end
+
+            function _hidden()
+            end
+
+            _dynamic = make_api()
+
+            function public_api()
+            end
+            """.trimIndent()
+        )
+
+        assertEquals(
+            listOf("public_api"),
+            LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(file).map { it.name }
+        )
+    }
+
+    fun testExtractsDeclarationBackedTopLevelExportsFromPsi() {
+        val file = configureModule(
+            """
+            function public_api()
+            end
+            """.trimIndent()
+        )
+
+        val exports = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(file)
+
+        assertEquals(listOf("public_api"), exports.map { it.name })
+        assertNotNull(exports.single().declarationOffset)
+        assertEquals("public_api", exports.single().declarationText)
+    }
+
+    /** xmake loads the modules of its core directory without a sandbox, so each is the table its
+     *  script returns (`core/sandbox/modules/import/core/base/json.lua`). */
+    fun testExtractsTheReturnedTableMembersOfAModuleLoadedWithoutASandbox() {
+        val file = configureModule(
+            """
+            local core_base_json = core_base_json or {}
+            function core_base_json.decode(jsonstr)
+            end
+            function core_base_json.encode(value)
+            end
+            core_base_json.null = make_null()
+
+            function unrelated_public()
+            end
+            """.trimIndent()
+        )
+
+        val exports = LocalModuleExportExtractor.extractReturnedTableFacts(file)
+
+        assertEquals(
+            setOf("decode", "encode", "null", "unrelated_public"),
+            exports.map { it.name }.toSet(),
+        )
+    }
+
+    /** The same script in a sandbox exports its public functions alone: xmake drops its `return`
+     *  value, so the local table and its members stay inside the script
+     *  (`core/sandbox/sandbox.lua`, `sandbox:module`). */
+    fun testASandboxedModuleKeepsItsLocalTableToItself() {
+        val file = configureModule(
+            """
+            local core_base_json = core_base_json or {}
+            function core_base_json.decode(jsonstr)
+            end
+            core_base_json.null = make_null()
+
+            function unrelated_public()
+            end
+            """.trimIndent()
+        )
+
+        assertEquals(
+            listOf("unrelated_public"),
+            LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(file).map { it.name },
+        )
+    }
+
+    fun testReturnedTableMembersFromTextParse() {
+        val script =
+            """
+            local core_base_json = {}
+            function core_base_json.loadfile(filepath)
+            end
+            """.trimIndent()
+
+        assertEquals(
+            listOf("loadfile"),
+            LocalModuleExportExtractor.extractReturnedTableFacts(project, script).map { it.name },
+        )
+        assertTrue(
+            LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, script).isEmpty()
+        )
+    }
+
+    fun testReturnedTableIgnoresNestedAndPrivateMembers() {
+        val file = configureModule(
+            """
+            local m = {}
+            function m._private()
+            end
+            function m.sub.nested()
+            end
+            function m.public_api()
+            end
+            """.trimIndent()
+        )
+
+        assertEquals(
+            listOf("public_api"),
+            LocalModuleExportExtractor.extractReturnedTableFacts(file).map { it.name },
+        )
+    }
+
+    fun testTextOverloadsReturnDetachedDeclarations() {
+        val declarations = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(
+            project,
+            """
+            function text_api()
+            end
+            """.trimIndent()
+        )
+
+        assertEquals(listOf("text_api"), declarations.map { it.name })
+        assertNotNull(declarations.single().declarationOffset)
+        assertEquals("text_api", declarations.single().declarationText)
+    }
+
+    fun testDeclarationElementResolvesViaPsiManagerAfterAttachedSourceEdit() {
+        val file = configureEditableModule(
+            """
+            function public_api()
+            end
+            """.trimIndent()
+        )
+        val virtualFile = requireNotNull(file.virtualFile)
+        val export = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(file)
+            .single()
+            .attachSourceFile(project, virtualFile)
+
+        replaceEditableModuleText(
+            """
+            function renamed_api()
+            end
+            """.trimIndent()
+        )
+
+        assertNull(export.resolveDeclarationElement())
+    }
+
+    fun testDeclarationElementResolvesViaPsiManagerWhenSmartPointersAreDetached() {
+        val file = configureEditableModule(
+            """
+            function public_api()
+            end
+            """.trimIndent()
+        )
+        val virtualFile = requireNotNull(file.virtualFile)
+        val export = PsiModuleExport.detached(
+            name = "public_api",
+            declarationOffset = file.text.indexOf("public_api"),
+            declarationText = "public_api"
+        ).attachSourceFile(project, virtualFile)
+
+        assertEquals("public_api", export.resolveDeclarationElement()?.text)
+    }
+
+    fun testDoesNotExtractDottedInterfaceDeclarationsAsModuleExports() {
+        val file = configureModule(
+            """
+            json = {}
+
+            if cond then
+                function json.hidden()
+                end
+            end
+
+            function json.encode()
+            end
+
+            function public_api()
+            end
+            """.trimIndent()
+        )
+
+        val exports = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(file)
+
+        // Official source: xmake/core/sandbox/sandbox.lua sandbox:module() exports only new
+        // top-level public functions from the module public scope, not `iface.member` functions.
+        assertEquals(listOf("public_api"), exports.map { it.name })
+        assertNotNull(exports.single().declarationOffset)
+        assertEquals("public_api", exports.single().declarationText)
+    }
+
+    fun testExtractsTopLevelFunctionValuedAssignmentsAsExports() {
+        val file = configureModule(
+            """
+            assigned = function()
+            end
+
+            function declared()
+            end
+            """.trimIndent()
+        )
+
+        val exports = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(file)
+
+        assertEquals(listOf("assigned", "declared"), exports.map { it.name })
+    }
+
+    fun testTextParseKeepsDeclarationsAndLeavesDynamicAssignmentsOut() {
+        val exports = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(
+            project,
+            """
+            assigned = make_api()
+
+            function declared()
+            end
+            """.trimIndent()
+        )
+
+        assertEquals(listOf("declared"), exports.map { it.name })
+    }
+
+    fun testPsiFileExtractionSlicesInvalidateTogether() {
+        val file = configureEditableModule(
+            """
+            function first()
+            end
+            """.trimIndent()
+        )
+
+        assertEquals(
+            listOf("first"),
+            LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(file).map { it.name },
+        )
+
+        replaceEditableModuleText(
+            """
+            function first()
+            end
+
+            second = make_api()
+            """.trimIndent()
+        )
+        val changedFile = myFixture.file
+
+        assertEquals(
+            listOf("first"),
+            LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(changedFile).map { it.name },
+        )
+    }
+
+    fun testPsiFileExtractionInvalidatesAfterApiReload() {
+        val file = configureEditableModule(
+            """
+            function dynamic_builtin()
+            end
+
+            function public_api()
+            end
+            """.trimIndent()
+        )
+
+        assertEquals(
+            listOf("dynamic_builtin", "public_api"),
+            LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(file).map { it.name }
+        )
+
+        publishXMakeApis(XMakeApis(
+            scriptBuiltinApis = listOf("dynamic_builtin")
+        ))
+
+        assertEquals(
+            listOf("public_api"),
+            LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(myFixture.file).map { it.name }
+        )
+    }
+
+    private fun configureModule(text: String): PsiFile =
+        PsiFileFactory.getInstance(project).createFileFromText("module.lua", XMakeFileType, text)
+
+    private fun configureEditableModule(text: String): PsiFile =
+        myFixture.configureByText(XMakeFileType, text)
+
+    private fun replaceEditableModuleText(text: String) {
+        val document = myFixture.editor.document
+        WriteCommandAction.runWriteCommandAction(project) {
+            document.setText(text)
+        }
+        PsiDocumentManager.getInstance(project).commitDocument(document)
+    }
+}

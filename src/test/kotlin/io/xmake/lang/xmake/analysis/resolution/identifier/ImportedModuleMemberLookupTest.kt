@@ -1,0 +1,108 @@
+package io.xmake.lang.xmake.analysis.resolution.identifier
+
+import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.xmake.analysis.catalog.testProjectApiIndex
+import io.xmake.lang.xmake.analysis.context.ApiLookupView
+import io.xmake.lang.xmake.analysis.imports.lookup.ResolvedImportModuleView
+import io.xmake.lang.xmake.analysis.modules.PsiModuleExport
+import io.xmake.lang.xmake.analysis.resolution.ApiResolutionResult
+import io.xmake.lang.xmake.catalog.api.ApiAvailability
+import io.xmake.lang.xmake.catalog.api.ApiModel
+import io.xmake.lang.xmake.catalog.api.ApiType
+import io.xmake.lang.xmake.script.modules.ImportedObjectKind
+import io.xmake.lang.xmake.script.modules.ModulePath
+
+class ImportedModuleMemberLookupTest : XMakeTestCase() {
+
+    fun testLocalDeclarationUsesExistingImportedApiModel() {
+        val api = localApi("modules.hello", "greet")
+        val module = moduleView(
+            apis = listOf(api),
+            declarations = listOf(PsiModuleExport.detached("greet")),
+        )
+
+        val result = lookup().resolve(
+            module = module,
+            receiverPath = "hello",
+            memberName = "greet",
+            context = ApiLookupView.SCRIPT_GLOBAL_ROOT,
+        )
+
+        assertSame(api, (result as ApiResolutionResult.Resolved).api)
+    }
+
+    fun testLocalDeclarationSynthesizesApiWhenImportedViewHasNoApiModel() {
+        val module = moduleView(
+            declarations = listOf(PsiModuleExport.detached("greet")),
+        )
+
+        val result = lookup().resolve(
+            module = module,
+            receiverPath = "hello",
+            memberName = "greet",
+            context = ApiLookupView.SCRIPT_GLOBAL_ROOT,
+        )
+        val api = (result as ApiResolutionResult.Resolved).api
+
+        assertEquals("modules.hello.greet", api.fullName)
+        assertEquals("greet", api.name)
+        assertEquals(ApiType.ScriptApi.ExtensionModuleApi(ModulePath("modules.hello")), api.type)
+        assertEquals(ApiAvailability.SCRIPT_ONLY, api.availability)
+    }
+
+    fun testCallableImportDoesNotResolveMembers() {
+        val module = moduleView(kind = ImportedObjectKind.CALLABLE)
+
+        val result = lookup().resolve(
+            module = module,
+            receiverPath = "hello",
+            memberName = "greet",
+            context = ApiLookupView.SCRIPT_GLOBAL_ROOT,
+        )
+
+        assertSame(ApiResolutionResult.NotFound, result)
+    }
+
+    fun testCatalogFallbackUsesQualifiedVisibleModulePath() {
+        val module = ResolvedImportModuleView(
+            modulePath = ModulePath("core.base.json"),
+            apis = emptyList(),
+            receiverBindingNames = setOf("json"),
+        )
+
+        val result = lookup().resolve(
+            module = module,
+            receiverPath = "json",
+            memberName = "encode",
+            context = ApiLookupView.SCRIPT_GLOBAL_ROOT,
+        )
+        val api = (result as ApiResolutionResult.Resolved).api
+
+        assertEquals("core.base.json.encode", api.fullName)
+        assertEquals("encode", api.name)
+    }
+
+    private fun lookup(): ImportedModuleMemberLookup =
+        ImportedModuleMemberLookup(project.testProjectApiIndex())
+
+    private fun moduleView(
+        apis: List<ApiModel> = emptyList(),
+        declarations: List<PsiModuleExport> = emptyList(),
+        kind: ImportedObjectKind = ImportedObjectKind.MODULE,
+    ): ResolvedImportModuleView =
+        ResolvedImportModuleView(
+            modulePath = ModulePath("modules.hello"),
+            apis = apis,
+            declarations = declarations,
+            kind = kind,
+            receiverBindingNames = setOf("hello"),
+        )
+
+    private fun localApi(modulePath: String, name: String): ApiModel =
+        ApiModel(
+            fullName = "$modulePath.$name",
+            name = name,
+            type = ApiType.ScriptApi.ExtensionModuleApi(ModulePath(modulePath)),
+            availability = ApiAvailability.SCRIPT_ONLY
+        )
+}
