@@ -18,14 +18,16 @@
  *
  */
 
-package io.xmake.icons
+package io.xmake.project.view
 
 import com.intellij.ide.IconProvider
 import com.intellij.psi.PsiElement
+import io.xmake.icons.XMakeIcons
+import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
 import javax.swing.Icon
 
 class XMakeIconProvider : IconProvider() {
 
     override fun getIcon(element: PsiElement, flags: Int): Icon? =
-        if (element.containingFile?.name == "xmake.lua") XMakeIcons.XMAKE else null
+        if (element.containingFile?.name?.equals(XMAKE_LUA_FILE_NAME, ignoreCase = true) == true) XMakeIcons.XMAKE else null
 }

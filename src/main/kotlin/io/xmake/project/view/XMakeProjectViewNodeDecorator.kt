@@ -18,13 +18,15 @@
  *
  */
 
-package io.xmake.icons
+package io.xmake.project.view
 
 import com.intellij.icons.AllIcons
 import com.intellij.ide.projectView.PresentationData
 import com.intellij.ide.projectView.ProjectViewNode
 import com.intellij.ide.projectView.ProjectViewNodeDecorator
 import com.intellij.ui.LayeredIcon
+import io.xmake.icons.XMakeIcons
+import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
 import io.xmake.native.hasNativeModel
 
 /** Marks a linked project's xmake.lua in the project tree only: the editor tab and every
@@ -37,7 +39,7 @@ class XMakeProjectViewNodeDecorator : ProjectViewNodeDecorator {
 
     override fun decorate(node: ProjectViewNode<*>, data: PresentationData) {
         val file = node.virtualFile ?: return
-        if (!file.name.equals("xmake.lua", ignoreCase = true)) return
+        if (!file.name.equals(XMAKE_LUA_FILE_NAME, ignoreCase = true)) return
         val project = node.project
         if (!project.hasNativeModel) return
         if (data.getIcon(false) == null) return
