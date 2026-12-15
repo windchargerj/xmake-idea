@@ -27,19 +27,21 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtil
-import io.xmake.utils.notify
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
 import io.xmake.project.directory.hasRootXMakeLuaCached
 import io.xmake.project.directory.hasXMakeProjectDirectorySource
 import io.xmake.project.toolkit.ToolkitManager
 import io.xmake.run.command.xmakeExecutor
+import io.xmake.utils.cli.XMAKE_CREATE_TIMEOUT
+import io.xmake.utils.cli.XMakeCreateException
+import io.xmake.utils.cli.runCreate
 import io.xmake.utils.cli.xmake
-import io.xmake.utils.execute.ProcessTimeoutException
+import io.xmake.utils.cli.xmakeCreateFailure
 import io.xmake.utils.execute.failureDetail
+import io.xmake.utils.notify
 import io.xmake.utils.path.WorkingDirectoryResolver
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class QuickStartAction : XMakeProjectAction() {
 
@@ -66,7 +68,7 @@ class QuickStartAction : XMakeProjectAction() {
 
         project.xmakeExecutor.submit {
             try {
-                val result = commandLine.execute(project, CREATE_TIMEOUT)
+                val result = commandLine.runCreate(project, XMAKE_CREATE_TIMEOUT)
                 if (result.exitCode == 0) {
                     onQuickStartCreated(project)
                 } else {
@@ -74,24 +76,30 @@ class QuickStartAction : XMakeProjectAction() {
                         .takeLast(BALLOON_OUTPUT_LENGTH)
                     project.notify(
                         CREATE_FAILED_TITLE,
-                        "xmake create exited with code ${result.exitCode}.<br/>" +
-                                StringUtil.escapeXmlEntities(output).replace("\n", "<br/>") +
+                        StringUtil.escapeXmlEntities(xmakeCreateFailure(result.exitCode, output))
+                            .replace("\n", "<br/>") +
                                 "<br/>Fix the reported problem and run Quick Start again.",
                     )
                 }
-            } catch (_: ProcessTimeoutException) {
+            } catch (e: XMakeCreateException.NotStarted) {
                 project.notify(
                     CREATE_FAILED_TITLE,
-                    "xmake create timed out after ${CREATE_TIMEOUT.inWholeSeconds} seconds and was terminated. " +
-                            "Check the XMake toolkit and retry.",
+                    StringUtil.escapeXmlEntities(e.message ?: "xmake create failed") +
+                            " Check the XMake toolkit settings.",
+                )
+            } catch (e: XMakeCreateException.TimedOut) {
+                project.notify(
+                    CREATE_FAILED_TITLE,
+                    StringUtil.escapeXmlEntities(e.message ?: "xmake create failed") +
+                            ". Check the XMake toolkit and retry.",
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 project.notify(
                     CREATE_FAILED_TITLE,
-                    "Failed to start xmake create: ${e.message ?: "an unknown error"}. " +
-                            "Check the XMake toolkit settings.",
+                    StringUtil.escapeXmlEntities(xmakeCreateFailure(e.message ?: "an unknown error", toolkit.path)) +
+                            " Check the XMake toolkit settings.",
                 )
             }
         }
@@ -109,7 +117,6 @@ class QuickStartAction : XMakeProjectAction() {
     }
 
     private companion object {
-        private val CREATE_TIMEOUT = 120.seconds
         private const val BALLOON_OUTPUT_LENGTH = 600
         private const val CREATE_FAILED_TITLE = "XMake create failed"
     }

@@ -1,7 +1,7 @@
 package io.xmake.actions
 
-import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.DefaultActionGroup
@@ -23,7 +23,7 @@ class XMakeMenuGroup : DefaultActionGroup() {
         // Keep both recovery entries until an XMake project directory is configured:
         // select an existing root or create a new project.
         val actionManager = ActionManager.getInstance()
-        val configureAction = actionManager.getAction("XMake.EditBuildProfiles")
+        val configureAction = actionManager.getAction(EditXMakeBuildProfilesAction.ID)
         val quickStartAction = actionManager.getAction("XMake.QuickStart")
         return listOfNotNull(configureAction, quickStartAction).toTypedArray()
     }

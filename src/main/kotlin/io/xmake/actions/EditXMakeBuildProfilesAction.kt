@@ -16,16 +16,17 @@
  */
 package io.xmake.actions
 
+import com.intellij.execution.RunManager
 import com.intellij.execution.actions.EXECUTION_TARGETS_COMBO_ACTION_PLACE
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.options.ShowSettingsUtil
-import com.intellij.execution.RunManager
-import io.xmake.project.profile.ui.XMakeBuildProfilesConfigurable
-import io.xmake.project.directory.hasXMakeProjectDirectorySource
+import com.intellij.openapi.project.Project
 import io.xmake.project.XMakeSettingsConfigurable
+import io.xmake.project.directory.hasXMakeProjectDirectorySource
+import io.xmake.project.profile.ui.XMakeBuildProfilesConfigurable
 import io.xmake.run.XMakeRunConfiguration
 
 class EditXMakeBuildProfilesAction : AnAction() {
@@ -52,11 +53,7 @@ class EditXMakeBuildProfilesAction : AnAction() {
         e.presentation.isVisible = !inTargetsCombo ||
                 RunManager.getInstanceIfCreated(project)?.selectedConfiguration?.configuration is XMakeRunConfiguration
         e.presentation.isEnabled = true
-        e.presentation.text = if (hasDirectorySource) {
-            EDIT_TEXT
-        } else {
-            CONFIGURE_TEXT
-        }
+        e.presentation.text = editBuildProfilesActionText(project)
         e.presentation.description = if (hasDirectorySource) {
             "Edit XMake profiles in Settings."
         } else {
@@ -69,8 +66,13 @@ class EditXMakeBuildProfilesAction : AnAction() {
         }
     }
 
-    private companion object {
-        const val EDIT_TEXT = "Edit XMake Profiles..."
-        const val CONFIGURE_TEXT = "Configure XMake Project..."
+    companion object {
+        /** The id the descriptor registers the action under. */
+        internal const val ID = "XMake.EditBuildProfiles"
     }
 }
+
+/** What the action is called in a project: the profiles are edited once the project has a
+ *  directory, and that directory is chosen before anything else. */
+internal fun editBuildProfilesActionText(project: Project): String =
+    if (project.hasXMakeProjectDirectorySource) "Edit XMake Profiles..." else "Configure XMake Project..."

@@ -22,7 +22,6 @@ package io.xmake.project.wizard
 
 import com.intellij.execution.ExecutionTargetManager
 import com.intellij.execution.RunManager
-import com.intellij.execution.process.ProcessNotCreatedException
 import com.intellij.ide.util.projectWizard.ModuleBuilder
 import com.intellij.ide.util.projectWizard.WizardContext
 import com.intellij.ide.wizard.AbstractNewProjectWizardStep
@@ -36,13 +35,13 @@ import com.intellij.openapi.observable.properties.GraphProperty
 import com.intellij.openapi.observable.properties.ObservableProperty
 import com.intellij.openapi.observable.util.*
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.ui.TextFieldWithBrowseButton
 import com.intellij.openapi.ui.getCanonicalPath
 import com.intellij.openapi.ui.shortenTextWithEllipsis
 import com.intellij.openapi.ui.validation.*
-import com.intellij.project.stateStore
+import com.intellij.openapi.util.Disposer
 import com.intellij.platform.ide.progress.runWithModalProgressBlocking
+import com.intellij.project.stateStore
 import com.intellij.ui.UIBundle
 import com.intellij.ui.dsl.builder.*
 import com.intellij.ui.util.getTextWidth
@@ -61,22 +60,24 @@ import io.xmake.project.toolkit.ui.ToolkitComboBox.Companion.REQUIRE_TOOLKIT_SEL
 import io.xmake.project.toolkit.ui.ToolkitComboBox.Companion.forToolkitComboBox
 import io.xmake.run.XMakeRunConfigurationType
 import io.xmake.run.target.XMakeBuildProfileExecutionTarget
+import io.xmake.utils.cli.XMAKE_CREATE_TIMEOUT
+import io.xmake.utils.cli.XMakeCreateException
+import io.xmake.utils.cli.runCreate
 import io.xmake.utils.cli.xmake
-import io.xmake.utils.execute.ProcessTimeoutException
+import io.xmake.utils.cli.xmakeCreateFailure
 import io.xmake.utils.execute.SyncDirection
-import io.xmake.utils.execute.failureDetail
 import io.xmake.utils.execute.transferProjectFiles
 import io.xmake.utils.info.XMakeProjectTemplates
 import io.xmake.utils.info.probeXMakeProjectTemplates
-import io.xmake.utils.ui.uiEdt
+import io.xmake.utils.runLatestInsteadOfCurrent
 import io.xmake.utils.ui.coroutineScope
-import io.xmake.utils.ui.loader
-import kotlinx.coroutines.withContext
+import io.xmake.utils.ui.uiEdt
 import java.io.File
 import java.io.IOException
 import java.nio.file.Path
 import javax.swing.DefaultComboBoxModel
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.withContext
 
 class XMakeProjectWizardStep(parent: NewProjectWizardBaseStep) :
     AbstractNewProjectWizardStep(parent),
@@ -120,9 +121,9 @@ class XMakeProjectWizardStep(parent: NewProjectWizardBaseStep) :
     private val toolkitComboBox = ToolkitComboBox(context.project)
 
     private val scope = context.disposable.coroutineScope()
-    private val loadTemplates = loader<Toolkit>(scope) { toolkit ->
+    private val loadTemplates = scope.runLatestInsteadOfCurrent<Toolkit> { toolkit ->
         val templates = probeXMakeProjectTemplates(toolkit, context.project, TEMPLATE_LISTING_TIMEOUT)
-            ?: return@loader
+            ?: return@runLatestInsteadOfCurrent
         withContext(uiEdt) { applyProjectTemplates(templates) }
     }
 
@@ -283,20 +284,14 @@ class XMakeProjectWizardStep(parent: NewProjectWizardBaseStep) :
         runWithModalProgressBlocking(project, "Creating XMake project") {
             try {
                 val result = try {
-                    commandLine.execute(project, XMAKE_CREATE_TIMEOUT)
-                } catch (e: ProcessNotCreatedException) {
-                    throw IOException("Failed to start xmake (${toolkit.path}): ${e.message}", e)
-                } catch (e: IOException) {
-                    // Local and WSL starts throw a raw IOException from ProcessBuilder.
-                    throw IOException("Failed to start xmake (${toolkit.path}): ${e.message}", e)
-                } catch (e: ProcessTimeoutException) {
-                    throw IOException("xmake create timed out and was terminated", e)
+                    commandLine.runCreate(project, XMAKE_CREATE_TIMEOUT)
+                } catch (e: XMakeCreateException) {
+                    throw IOException(e.message ?: "xmake create failed", e)
                 }
                 val output = result.stdOut.trim()
                 Log.debug("Create output: $output")
                 if (result.exitCode != 0) {
-                    val diagnostics = failureDetail((output + result.stdErr).trim())
-                    throw IOException("xmake create failed (exit=${result.exitCode}): $diagnostics")
+                    throw IOException(xmakeCreateFailure(result.exitCode, (output + result.stdErr).trim()))
                 }
             } catch (error: IOException) {
                 directories.tempDirectory?.let { temp ->
@@ -410,8 +405,6 @@ class XMakeProjectWizardStep(parent: NewProjectWizardBaseStep) :
         private val FALLBACK_TEMPLATES: XMakeProjectTemplates = listOf(
             "c", "c++", "rust", "dlang", "go", "swift", "objc", "objc++",
         ).associateWith { listOf("console", "static", "shared") }
-
-        private val XMAKE_CREATE_TIMEOUT = 120.seconds
 
         private val TEMPLATE_LISTING_TIMEOUT = 30.seconds
 
