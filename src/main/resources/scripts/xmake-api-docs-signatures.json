@@ -1,0 +1,4429 @@
+{
+  "xmake_version": "3.1.2+HEAD.5d21e9daf",
+  "docs_commit": "1be02635c9a4ee3a2f4e29a7c17f34c39aae0b89",
+  "signatures": {
+    "add_arflags": {
+      "origin": "docs",
+      "params": [
+        "arflags"
+      ],
+      "summary": "Add archive library flags",
+      "parameters": [
+        {
+          "name": "arflags",
+          "type": "string|array",
+          "description": "Static library archive option string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_asflags": {
+      "origin": "docs",
+      "params": [
+        "asflags"
+      ],
+      "summary": "Add asm compilation flags",
+      "parameters": [
+        {
+          "name": "asflags",
+          "type": "string|array",
+          "description": "Assembly compilation option string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_cflags": {
+      "origin": "docs",
+      "params": [
+        "cflags"
+      ],
+      "summary": "Add c compilation flags",
+      "parameters": [
+        {
+          "name": "cflags",
+          "type": "string|array",
+          "description": "C compilation option string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_configfiles": {
+      "origin": "docs",
+      "params": [
+        "configfiles"
+      ],
+      "summary": "Add template configuration files",
+      "parameters": [
+        {
+          "name": "configfiles",
+          "type": "string|array",
+          "description": "Configuration file path string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "prefixdir",
+          "type": "string",
+          "description": "Installation prefix directory, optional"
+        },
+        {
+          "name": "rootdir",
+          "type": "string",
+          "description": "Root directory, optional"
+        },
+        {
+          "name": "filename",
+          "type": "string",
+          "description": "Filename, optional"
+        }
+      ]
+    },
+    "add_cuflags": {
+      "origin": "docs",
+      "params": [
+        "cuflags"
+      ],
+      "summary": "Add cuda compilation flags",
+      "parameters": [
+        {
+          "name": "cuflags",
+          "type": "string|array",
+          "description": "CUDA compilation option string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_cugencodes": {
+      "origin": "docs",
+      "params": [
+        "cugencodes"
+      ],
+      "summary": "Add gencode settings for cuda devices",
+      "parameters": [
+        {
+          "name": "cugencodes",
+          "type": "string|array",
+          "description": "CUDA device gencode setting string or array, such as \"sm_30\", \"sm_50\""
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_culdflags": {
+      "origin": "docs",
+      "params": [
+        "culdflags"
+      ],
+      "summary": "Add cuda device link flags",
+      "parameters": [
+        {
+          "name": "culdflags",
+          "type": "string|array",
+          "description": "CUDA device link option string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_cxxflags": {
+      "origin": "docs",
+      "params": [
+        "cxxflags"
+      ],
+      "summary": "Add c++ compilation flags",
+      "parameters": [
+        {
+          "name": "cxxflags",
+          "type": "string|array",
+          "description": "C++ compilation option string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_dcflags": {
+      "origin": "docs",
+      "params": [
+        "dcflags"
+      ],
+      "summary": "Add dlang compilation flags",
+      "parameters": [
+        {
+          "name": "dcflags",
+          "type": "string|array",
+          "description": "D language compilation option string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_defines": {
+      "origin": "docs",
+      "params": [
+        "defines"
+      ],
+      "summary": "Add macro definition",
+      "parameters": [
+        {
+          "name": "defines",
+          "type": "string|array",
+          "description": "Macro definition string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_deps": {
+      "origin": "docs",
+      "params": [
+        "deps"
+      ],
+      "summary": "Add target dependencies",
+      "parameters": [
+        {
+          "name": "deps",
+          "type": "string|array",
+          "description": "Dependency target name string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "inherit",
+          "type": "boolean",
+          "description": "Whether to inherit dependency target configuration, optional values: true (inherit), false (not inherit)"
+        }
+      ]
+    },
+    "add_embeddirs": {
+      "origin": "docs",
+      "params": [
+        "embeddirs"
+      ],
+      "summary": "Add #embed search directory",
+      "parameters": [
+        {
+          "name": "embeddirs",
+          "type": "string|array",
+          "description": "#embed search directory string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_extrafiles": {
+      "origin": "docs",
+      "params": [
+        "extrafiles"
+      ],
+      "summary": "Adding Extra Files",
+      "parameters": [
+        {
+          "name": "extrafiles",
+          "type": "string|array",
+          "description": "Extra file path string or array, such as \"assets/other.txt\""
+        }
+      ]
+    },
+    "add_fcflags": {
+      "origin": "docs",
+      "params": [
+        "fcflags"
+      ],
+      "summary": "Add fortran compilation flags",
+      "parameters": [
+        {
+          "name": "fcflags",
+          "type": "string|array",
+          "description": "Fortran compilation option string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_filegroups": {
+      "origin": "docs",
+      "params": [
+        "name",
+        "files"
+      ],
+      "summary": "Add Source file groups",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Group name string, such as \"source\", \"header\", \"test\""
+        },
+        {
+          "name": "files",
+          "type": "string|array",
+          "description": "Source file path string or array, supports wildcard matching patterns"
+        }
+      ]
+    },
+    "add_files": {
+      "origin": "docs",
+      "params": [
+        "files"
+      ],
+      "summary": "Add source files",
+      "parameters": [
+        {
+          "name": "files",
+          "type": "string|array",
+          "description": "File path string or file path array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "defines",
+          "type": "string|array",
+          "description": "Macro definition string or array, set compilation macro definitions for specified files"
+        },
+        {
+          "name": "languages",
+          "type": "string|array",
+          "description": "Language standard string, such as \"c99\", \"c++11\", etc."
+        },
+        {
+          "name": "includedirs",
+          "type": "string|array",
+          "description": "Header file search directory string or array"
+        },
+        {
+          "name": "rules",
+          "type": "string|array",
+          "description": "Custom build rule name string"
+        },
+        {
+          "name": "force",
+          "type": "table",
+          "description": "Force compilation option object, disable automatic detection, can contain various compilation options"
+        },
+        {
+          "name": "sourcekind",
+          "type": "string",
+          "description": "Force specified source file type string, such as \"cc\", \"cxx\", etc."
+        }
+      ]
+    },
+    "add_forceincludes": {
+      "origin": "docs",
+      "params": [
+        "includes"
+      ],
+      "summary": "forceincludes",
+      "parameters": [
+        {
+          "name": "includes",
+          "type": "string|array",
+          "description": "Header file path string or array, such as \"config.h\""
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_frameworkdirs": {
+      "origin": "docs",
+      "params": [
+        "frameworkdirs"
+      ],
+      "summary": "Add framework search directories",
+      "parameters": [
+        {
+          "name": "frameworkdirs",
+          "type": "string|array",
+          "description": "Framework search directory string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_frameworks": {
+      "origin": "docs",
+      "params": [
+        "frameworks"
+      ],
+      "summary": "Add frameworks",
+      "parameters": [
+        {
+          "name": "frameworks",
+          "type": "string|array",
+          "description": "Framework name string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_gcflags": {
+      "origin": "docs",
+      "params": [
+        "gcflags"
+      ],
+      "summary": "Add go compilation flags",
+      "parameters": [
+        {
+          "name": "gcflags",
+          "type": "string|array",
+          "description": "Go compilation option string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_headerfiles": {
+      "origin": "docs",
+      "params": [
+        "headerfiles"
+      ],
+      "summary": "Add header files",
+      "parameters": [
+        {
+          "name": "headerfiles",
+          "type": "string|array",
+          "description": "Header file path string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "prefixdir",
+          "type": "string",
+          "description": "Installation prefix directory, optional"
+        },
+        {
+          "name": "rootdir",
+          "type": "string",
+          "description": "Root directory, optional"
+        },
+        {
+          "name": "filename",
+          "type": "string",
+          "description": "Filename, optional"
+        }
+      ]
+    },
+    "add_includedirs": {
+      "origin": "docs",
+      "params": [
+        "includedirs"
+      ],
+      "summary": "Add include search directories",
+      "parameters": [
+        {
+          "name": "includedirs",
+          "type": "string|array",
+          "description": "Header file search directory string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_installfiles": {
+      "origin": "docs",
+      "params": [
+        "installfiles"
+      ],
+      "summary": "Add installation files",
+      "parameters": [
+        {
+          "name": "installfiles",
+          "type": "string|array",
+          "description": "Installation file path string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "prefixdir",
+          "type": "string",
+          "description": "Installation prefix directory, optional"
+        },
+        {
+          "name": "rootdir",
+          "type": "string",
+          "description": "Root directory, optional"
+        },
+        {
+          "name": "filename",
+          "type": "string",
+          "description": "Filename, optional"
+        }
+      ]
+    },
+    "add_languages": {
+      "origin": "docs",
+      "params": [
+        "languages"
+      ],
+      "summary": "Add language standards",
+      "parameters": [
+        {
+          "name": "languages",
+          "type": "string|array",
+          "description": "Language standard string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean"
+        },
+        {
+          "name": "interface",
+          "type": "boolean"
+        },
+        {
+          "name": "private",
+          "type": "boolean"
+        }
+      ]
+    },
+    "add_ldflags": {
+      "origin": "docs",
+      "params": [
+        "ldflags"
+      ],
+      "summary": "Add static library link flags",
+      "parameters": [
+        {
+          "name": "ldflags",
+          "type": "string|array",
+          "description": "Link option string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_linkdirs": {
+      "origin": "docs",
+      "params": [
+        "linkdirs"
+      ],
+      "summary": "Add link search directories",
+      "parameters": [
+        {
+          "name": "linkdirs",
+          "type": "string|array",
+          "description": "Link library search directory string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_linkgroups": {
+      "origin": "docs",
+      "params": [
+        "linkgroups"
+      ],
+      "summary": "Add link group",
+      "parameters": [
+        {
+          "name": "linkgroups",
+          "type": "string|array",
+          "description": "Link group name string or array, such as \"group1\", \"group2\""
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_linkorders": {
+      "origin": "docs",
+      "params": [
+        "linkorders"
+      ],
+      "summary": "Adjust link order",
+      "parameters": [
+        {
+          "name": "linkorders",
+          "type": "string|array",
+          "description": "Link order string or array, such as \"dep1\", \"dep2\""
+        }
+      ]
+    },
+    "add_links": {
+      "origin": "docs",
+      "params": [
+        "links"
+      ],
+      "summary": "Add link libraries",
+      "parameters": [
+        {
+          "name": "links",
+          "type": "string|array",
+          "description": "Link library name string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_mflags": {
+      "origin": "docs",
+      "params": [
+        "mflags"
+      ],
+      "summary": "Add objc compilation flags",
+      "parameters": [
+        {
+          "name": "mflags",
+          "type": "string|array",
+          "description": "ObjC compilation option string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_moduledirs": {
+      "origin": "docs",
+      "params": [
+        "dirs"
+      ],
+      "summary": "Add module directories",
+      "parameters": [
+        {
+          "name": "dirs",
+          "type": "string|array",
+          "description": "Module directory path string or array"
+        }
+      ]
+    },
+    "add_mxflags": {
+      "origin": "docs",
+      "params": [
+        "mxflags"
+      ],
+      "summary": "Add objc/objc++ compilation flags",
+      "parameters": [
+        {
+          "name": "mxflags",
+          "type": "string|array",
+          "description": "ObjC/ObjC++ compilation option string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_mxxflags": {
+      "origin": "docs",
+      "params": [
+        "mxxflags"
+      ],
+      "summary": "Add objc++ compilation flags",
+      "parameters": [
+        {
+          "name": "mxxflags",
+          "type": "string|array",
+          "description": "ObjC++ compilation option string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_packagedirs": {
+      "origin": "manual",
+      "params": [
+        "packagedirs"
+      ]
+    },
+    "add_packages": {
+      "origin": "docs",
+      "params": [
+        "packages"
+      ],
+      "summary": "Add package dependencies",
+      "parameters": [
+        {
+          "name": "packages",
+          "type": "string|array",
+          "description": "Package name string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_plugindirs": {
+      "origin": "docs",
+      "params": [
+        "dirs"
+      ],
+      "summary": "Add plugin directories",
+      "parameters": [
+        {
+          "name": "dirs",
+          "type": "string|array",
+          "description": "Plugin directory path string or array"
+        }
+      ]
+    },
+    "add_rcflags": {
+      "origin": "docs",
+      "params": [
+        "rcflags"
+      ],
+      "summary": "Add rust compilation flags",
+      "parameters": [
+        {
+          "name": "rcflags",
+          "type": "string|array",
+          "description": "Rust compilation option string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_repositories": {
+      "origin": "docs",
+      "params": [
+        "repos"
+      ],
+      "summary": "Add 3rd package repositories",
+      "parameters": [
+        {
+          "name": "repos",
+          "type": "string|array",
+          "description": "Repository name and URL string or array, format: \"name url\""
+        }
+      ],
+      "options": [
+        {
+          "name": "rootdir",
+          "type": "string",
+          "description": "Root directory for relative path resolution, optional"
+        }
+      ]
+    },
+    "add_requireconfs": {
+      "origin": "docs",
+      "params": [
+        "packages"
+      ],
+      "summary": "Set the configuration of the specified dependent package",
+      "parameters": [
+        {
+          "name": "packages",
+          "type": "string|array",
+          "description": "Package name string or array, supports pattern matching like \"*\" or \"libpng.zlib\""
+        }
+      ],
+      "options": [
+        {
+          "name": "configs",
+          "type": "table",
+          "description": "Package configuration table"
+        },
+        {
+          "name": "override",
+          "type": "boolean",
+          "description": "Override existing configuration, boolean value"
+        },
+        {
+          "name": "version",
+          "type": "string",
+          "description": "Package version string"
+        },
+        {
+          "name": "debug",
+          "type": "boolean",
+          "description": "Use debug version, boolean value"
+        }
+      ]
+    },
+    "add_requires": {
+      "origin": "docs",
+      "params": [
+        "packages"
+      ],
+      "summary": "Add the required dependency packages",
+      "parameters": [
+        {
+          "name": "packages",
+          "type": "string|array",
+          "description": "Package name string or array, supports semantic version like \"tbox 1.6.*\""
+        }
+      ],
+      "options": [
+        {
+          "name": "optional",
+          "type": "boolean",
+          "description": "Set as optional package, boolean value"
+        },
+        {
+          "name": "system",
+          "type": "boolean",
+          "description": "Disable system package detection, boolean value"
+        },
+        {
+          "name": "verify",
+          "type": "boolean",
+          "description": "Disable package verification, boolean value"
+        },
+        {
+          "name": "debug",
+          "type": "boolean",
+          "description": "Use debug version of package, boolean value"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Use as private package, boolean value"
+        },
+        {
+          "name": "configs",
+          "type": "table",
+          "description": "Package-specific configuration table"
+        },
+        {
+          "name": "alias",
+          "type": "string",
+          "description": "Package alias name"
+        }
+      ]
+    },
+    "add_rpathdirs": {
+      "origin": "docs",
+      "params": [
+        "rpathdirs"
+      ],
+      "summary": "Add load search directories for dynamic libraries",
+      "parameters": [
+        {
+          "name": "rpathdirs",
+          "type": "string|array",
+          "description": "Runtime library search directory string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_rules": {
+      "origin": "docs",
+      "params": [
+        "rules"
+      ],
+      "summary": "Add custom compilation rule to target",
+      "parameters": [
+        {
+          "name": "rules",
+          "type": "string|array",
+          "description": "Rule name string or array, such as \"markdown\""
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_runenvs": {
+      "origin": "docs",
+      "params": [
+        "name",
+        "values"
+      ],
+      "summary": "Add runtime environment variables",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Environment variable name string, such as \"PATH\", \"LD_LIBRARY_PATH\""
+        },
+        {
+          "name": "values",
+          "type": "string|array",
+          "description": "Environment variable value string or array, supports multiple values"
+        }
+      ]
+    },
+    "add_scflags": {
+      "origin": "docs",
+      "params": [
+        "scflags"
+      ],
+      "summary": "Add swift compilation flags",
+      "parameters": [
+        {
+          "name": "scflags",
+          "type": "string|array",
+          "description": "Swift compilation option string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_shflags": {
+      "origin": "docs",
+      "params": [
+        "shflags"
+      ],
+      "summary": "Add dynamic library link flags",
+      "parameters": [
+        {
+          "name": "shflags",
+          "type": "string|array",
+          "description": "Dynamic library link option string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_sysincludedirs": {
+      "origin": "docs",
+      "params": [
+        "includedirs"
+      ],
+      "summary": "Add system header file search directory",
+      "parameters": [
+        {
+          "name": "includedirs",
+          "type": "string|array",
+          "description": "System header file search directory string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_syslinks": {
+      "origin": "docs",
+      "params": [
+        "syslinks"
+      ],
+      "summary": "Add system link libraries",
+      "parameters": [
+        {
+          "name": "syslinks",
+          "type": "string|array",
+          "description": "System link library name string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_tests": {
+      "origin": "docs",
+      "params": [
+        "tests"
+      ],
+      "summary": "Add test case",
+      "parameters": [
+        {
+          "name": "tests",
+          "type": "string|array",
+          "description": "Test case name string or array, such as \"test1\", \"test2\""
+        }
+      ],
+      "options": [
+        {
+          "name": "runargs",
+          "type": "string|array",
+          "description": "Test run argument string or array, optional"
+        },
+        {
+          "name": "runenvs",
+          "type": "table",
+          "description": "Test run environment variable table, optional"
+        },
+        {
+          "name": "timeout",
+          "type": "number",
+          "description": "Test timeout time in seconds, optional"
+        }
+      ]
+    },
+    "add_undefines": {
+      "origin": "docs",
+      "params": [
+        "undefines"
+      ],
+      "summary": "Add macro undefinition",
+      "parameters": [
+        {
+          "name": "undefines",
+          "type": "string|array",
+          "description": "Macro definition name string or array, such as \"DEBUG\""
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_values": {
+      "origin": "docs",
+      "params": [
+        "name",
+        "values"
+      ],
+      "summary": "Add custom configuration values",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Configuration name string, such as \"markdown_flags\""
+        },
+        {
+          "name": "values",
+          "type": "any",
+          "description": "Configuration value, can be any type"
+        }
+      ]
+    },
+    "add_vectorexts": {
+      "origin": "docs",
+      "params": [
+        "vectorexts"
+      ],
+      "summary": "Add vector extensions",
+      "parameters": [
+        {
+          "name": "vectorexts",
+          "type": "string|array",
+          "description": "Vector extension instruction string or array, such as \"mmx\", \"neon\", \"avx\""
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "add_zcflags": {
+      "origin": "docs",
+      "params": [
+        "zcflags"
+      ],
+      "summary": "Add zig compilation flags",
+      "parameters": [
+        {
+          "name": "zcflags",
+          "type": "string|array",
+          "description": "Zig compilation option string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ]
+    },
+    "after_build": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom script after building target",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "After build script function, receives target parameter"
+        }
+      ]
+    },
+    "after_build_file": {
+      "origin": "docs",
+      "params": [
+        "target",
+        "sourcefile",
+        "opt"
+      ],
+      "summary": "Run custom script after building single file",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target, sourcefile, opt)",
+          "description": "After build single file script function, receives target, sourcefile, opt parameters"
+        }
+      ]
+    },
+    "after_build_files": {
+      "origin": "docs",
+      "params": [
+        "target",
+        "sourcebatch",
+        "opt"
+      ],
+      "summary": "Run custom script after building files",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target, sourcebatch, opt)",
+          "description": "After build files script function, receives target, sourcebatch, opt parameters"
+        }
+      ]
+    },
+    "after_clean": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom script after cleaning target",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "After clean script function, receives target parameter"
+        }
+      ]
+    },
+    "after_install": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom script after installing target",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "After install script function, receives target parameter"
+        }
+      ]
+    },
+    "after_link": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom script after linking target",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "After link script function, receives target parameter"
+        }
+      ]
+    },
+    "after_package": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom script after packaging target",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "After package script function, receives target parameter"
+        }
+      ]
+    },
+    "after_prepare": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom script after prepare phase",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "After prepare script function, receives target parameter"
+        }
+      ]
+    },
+    "after_prepare_file": {
+      "origin": "docs",
+      "params": [
+        "target",
+        "sourcefile",
+        "opt"
+      ],
+      "summary": "Run custom script after prepare phase single file",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target, sourcefile, opt)",
+          "description": "After prepare single file script function, receives target, sourcefile, opt parameters"
+        }
+      ]
+    },
+    "after_prepare_files": {
+      "origin": "docs",
+      "params": [
+        "target",
+        "sourcebatch",
+        "opt"
+      ],
+      "summary": "Run custom script after prepare phase batch files",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target, sourcebatch, opt)",
+          "description": "After prepare batch files script function, receives target, sourcebatch, opt parameters"
+        }
+      ]
+    },
+    "after_run": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom script after running target",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "After run script function, receives target parameter"
+        }
+      ]
+    },
+    "after_uninstall": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom script after uninstalling target",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "After uninstall script function, receives target parameter"
+        }
+      ]
+    },
+    "before_build": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom script before building target",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Before build script function, receives target parameter"
+        }
+      ]
+    },
+    "before_build_file": {
+      "origin": "docs",
+      "params": [
+        "target",
+        "sourcefile",
+        "opt"
+      ],
+      "summary": "Run custom script before building single file",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target, sourcefile, opt)",
+          "description": "Before build single file script function, receives target, sourcefile, opt parameters"
+        }
+      ]
+    },
+    "before_build_files": {
+      "origin": "docs",
+      "params": [
+        "target",
+        "sourcebatch",
+        "opt"
+      ],
+      "summary": "Run custom script before building files",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target, sourcebatch, opt)",
+          "description": "Before build files script function, receives target, sourcebatch, opt parameters"
+        }
+      ]
+    },
+    "before_clean": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom script before cleaning target",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Before clean script function, receives target parameter"
+        }
+      ]
+    },
+    "before_install": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom script before installing target",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Before install script function, receives target parameter"
+        }
+      ]
+    },
+    "before_link": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom script before linking target",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Before link script function, receives target parameter"
+        }
+      ]
+    },
+    "before_package": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom script before packaging target",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Before package script function, receives target parameter"
+        }
+      ]
+    },
+    "before_prepare": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom script before prepare phase",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Before prepare script function, receives target parameter"
+        }
+      ]
+    },
+    "before_prepare_file": {
+      "origin": "docs",
+      "params": [
+        "target",
+        "sourcefile",
+        "opt"
+      ],
+      "summary": "Run custom script before prepare phase single file",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target, sourcefile, opt)",
+          "description": "Before prepare single file script function, receives target, sourcefile, opt parameters"
+        }
+      ]
+    },
+    "before_prepare_files": {
+      "origin": "docs",
+      "params": [
+        "target",
+        "sourcebatch",
+        "opt"
+      ],
+      "summary": "Run custom script before prepare phase batch files",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target, sourcebatch, opt)",
+          "description": "Before prepare batch files script function, receives target, sourcebatch, opt parameters"
+        }
+      ]
+    },
+    "before_run": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom script before running target",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Before run script function, receives target parameter"
+        }
+      ]
+    },
+    "before_uninstall": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom script before uninstalling target",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Before uninstall script function, receives target parameter"
+        }
+      ]
+    },
+    "get_config": {
+      "origin": "docs",
+      "params": [
+        "name"
+      ],
+      "summary": "Get the configuration value",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Configuration option name string"
+        }
+      ],
+      "returns": "string|boolean|number"
+    },
+    "has_config": {
+      "origin": "docs",
+      "params": [
+        "configs"
+      ],
+      "summary": "Is the given configs enabled?",
+      "parameters": [
+        {
+          "name": "configs",
+          "type": "string",
+          "description": "Configuration name string"
+        }
+      ]
+    },
+    "has_package": {
+      "origin": "docs",
+      "params": [
+        "packages"
+      ],
+      "summary": "Is the given dependent package enabled?",
+      "parameters": [
+        {
+          "name": "packages",
+          "type": "string",
+          "description": "Package name string"
+        }
+      ]
+    },
+    "includes": {
+      "origin": "docs",
+      "params": [
+        "paths"
+      ],
+      "summary": "Add sub-project files and directories",
+      "parameters": [
+        {
+          "name": "paths",
+          "type": "string|array",
+          "description": "Sub-project file or directory path, supports pattern matching like \"**/xmake.lua\""
+        }
+      ],
+      "options": [
+        {
+          "name": "rootdir",
+          "type": "string",
+          "description": "Root directory for relative path resolution, optional"
+        }
+      ]
+    },
+    "is_arch": {
+      "origin": "docs",
+      "params": [
+        "arch"
+      ],
+      "summary": "Is the current compilation architecture",
+      "parameters": [
+        {
+          "name": "arch",
+          "type": "string",
+          "description": "Architecture name string"
+        }
+      ]
+    },
+    "is_config": {
+      "origin": "docs",
+      "params": [
+        "name",
+        "values"
+      ],
+      "summary": "Is the given config values?",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Configuration option name string"
+        },
+        {
+          "name": "values",
+          "type": "string",
+          "description": "Configuration value string"
+        }
+      ]
+    },
+    "is_host": {
+      "origin": "docs",
+      "params": [
+        "host"
+      ],
+      "summary": "Is the current compilation host system",
+      "parameters": [
+        {
+          "name": "host",
+          "type": "string",
+          "description": "Host system name string"
+        }
+      ]
+    },
+    "is_kind": {
+      "origin": "docs",
+      "params": [
+        "kind"
+      ],
+      "summary": "Is the current target kind",
+      "parameters": [
+        {
+          "name": "kind",
+          "type": "string",
+          "description": "Target kind name string"
+        }
+      ]
+    },
+    "is_mode": {
+      "origin": "docs",
+      "params": [
+        "mode"
+      ],
+      "summary": "Is the current compilation mode",
+      "parameters": [
+        {
+          "name": "mode",
+          "type": "string",
+          "description": "Compilation mode name string"
+        }
+      ]
+    },
+    "is_os": {
+      "origin": "docs",
+      "params": [
+        "os"
+      ],
+      "summary": "Is the current compilation target system",
+      "parameters": [
+        {
+          "name": "os",
+          "type": "string",
+          "description": "Operating system name string"
+        }
+      ]
+    },
+    "is_plat": {
+      "origin": "docs",
+      "params": [
+        "plat"
+      ],
+      "summary": "Is the current compilation platform",
+      "parameters": [
+        {
+          "name": "plat",
+          "type": "string",
+          "description": "Platform name string"
+        }
+      ]
+    },
+    "is_subarch": {
+      "origin": "docs",
+      "params": [
+        "subarch"
+      ],
+      "summary": "Determine the architecture of the current host subsystem environment",
+      "parameters": [
+        {
+          "name": "subarch",
+          "type": "string",
+          "description": "Subsystem architecture name string"
+        }
+      ]
+    },
+    "is_subhost": {
+      "origin": "docs",
+      "params": [
+        "subhost"
+      ],
+      "summary": "Determine the subsystem environment of the current host",
+      "parameters": [
+        {
+          "name": "subhost",
+          "type": "string",
+          "description": "Subsystem name string"
+        }
+      ]
+    },
+    "namespace": {
+      "origin": "docs",
+      "params": [
+        "name",
+        "script"
+      ],
+      "summary": "Enter namespace",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Namespace name string"
+        },
+        {
+          "name": "script",
+          "type": "function",
+          "description": "Namespace script function"
+        }
+      ]
+    },
+    "namespace_end": {
+      "origin": "manual",
+      "params": []
+    },
+    "on_build": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom build target script",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Build script function, receives target parameter"
+        }
+      ]
+    },
+    "on_build_file": {
+      "origin": "docs",
+      "params": [
+        "target",
+        "sourcefile",
+        "opt"
+      ],
+      "summary": "Run custom build single file script",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target, sourcefile, opt)",
+          "description": "Single file build script function, receives target, sourcefile, opt parameters"
+        }
+      ]
+    },
+    "on_build_files": {
+      "origin": "docs",
+      "params": [
+        "target",
+        "sourcebatch",
+        "opt"
+      ],
+      "summary": "Run custom build files script",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target, sourcebatch, opt)",
+          "description": "Multi-file build script function, receives target, sourcebatch, opt parameters"
+        }
+      ]
+    },
+    "on_clean": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom clean files script",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Clean script function, receives target parameter"
+        }
+      ]
+    },
+    "on_config": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "custom configuration script",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Configuration script function, receives target parameter"
+        }
+      ]
+    },
+    "on_install": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom install target file script",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Install script function, receives target parameter"
+        }
+      ]
+    },
+    "on_link": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom link target script",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Link script function, receives target parameter"
+        }
+      ]
+    },
+    "on_load": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom load target configuration script",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Load script function, receives target parameter"
+        }
+      ]
+    },
+    "on_package": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom package target script",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Package script function, receives target parameter"
+        }
+      ]
+    },
+    "on_prepare": {
+      "origin": "docs",
+      "params": [
+        "target",
+        "opt"
+      ],
+      "summary": "Run custom prepare phase script",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target, opt)",
+          "description": "Prepare phase script function, receives target, opt parameters"
+        }
+      ]
+    },
+    "on_prepare_file": {
+      "origin": "docs",
+      "params": [
+        "target",
+        "sourcefile",
+        "opt"
+      ],
+      "summary": "Run custom prepare phase single file script",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target, sourcefile, opt)",
+          "description": "Single file processing script function, receives target, sourcefile, opt parameters"
+        }
+      ]
+    },
+    "on_prepare_files": {
+      "origin": "docs",
+      "params": [
+        "target",
+        "jobgraph",
+        "sourcebatch",
+        "opt"
+      ],
+      "summary": "Run custom prepare phase batch files script",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target, jobgraph, sourcebatch, opt)",
+          "description": "Batch file processing script function, receives target, jobgraph, sourcebatch, opt parameters"
+        }
+      ],
+      "options": [
+        {
+          "name": "jobgraph",
+          "type": "boolean",
+          "description": "Whether to enable parallel task processing, optional values: true, false"
+        }
+      ]
+    },
+    "on_run": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom run target script",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Run script function, receives target parameter"
+        }
+      ]
+    },
+    "on_uninstall": {
+      "origin": "docs",
+      "params": [
+        "target"
+      ],
+      "summary": "Run custom uninstall target file script",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (target)",
+          "description": "Uninstall script function, receives target parameter"
+        }
+      ]
+    },
+    "option": {
+      "origin": "manual",
+      "params": [
+        "name"
+      ]
+    },
+    "option.add_cfuncs": {
+      "origin": "docs",
+      "params": [
+        "funcs"
+      ],
+      "summary": "Add c library function detection",
+      "parameters": [
+        {
+          "name": "funcs",
+          "type": "string|array",
+          "description": "C function name string or array"
+        }
+      ]
+    },
+    "option.add_cincludes": {
+      "origin": "docs",
+      "params": [
+        "includes"
+      ],
+      "summary": "Add c header file detection",
+      "parameters": [
+        {
+          "name": "includes",
+          "type": "string|array",
+          "description": "Header file name string or array"
+        }
+      ]
+    },
+    "option.add_csnippets": {
+      "origin": "docs",
+      "params": [
+        "name",
+        "code"
+      ],
+      "summary": "Add c code fragment detection",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Code snippet name string"
+        },
+        {
+          "name": "code",
+          "type": "string",
+          "description": "C code fragment string"
+        }
+      ],
+      "options": [
+        {
+          "name": "tryrun",
+          "type": "boolean",
+          "description": "Whether to try running the code"
+        },
+        {
+          "name": "output",
+          "type": "boolean",
+          "description": "Whether to capture output"
+        },
+        {
+          "name": "number",
+          "type": "boolean",
+          "description": "Whether to parse output as number"
+        }
+      ]
+    },
+    "option.add_ctypes": {
+      "origin": "docs",
+      "params": [
+        "types"
+      ],
+      "summary": "Add c type detection",
+      "parameters": [
+        {
+          "name": "types",
+          "type": "string|array",
+          "description": "C type name string or array"
+        }
+      ]
+    },
+    "option.add_cxxfuncs": {
+      "origin": "docs",
+      "params": [
+        "funcs"
+      ],
+      "summary": "Add c++ library function detection",
+      "parameters": [
+        {
+          "name": "funcs",
+          "type": "string|array",
+          "description": "C++ function name string or array"
+        }
+      ]
+    },
+    "option.add_cxxincludes": {
+      "origin": "docs",
+      "params": [
+        "includes"
+      ],
+      "summary": "Add c++ header file detection",
+      "parameters": [
+        {
+          "name": "includes",
+          "type": "string|array",
+          "description": "C++ header file name string or array"
+        }
+      ]
+    },
+    "option.add_cxxsnippets": {
+      "origin": "docs",
+      "params": [
+        "name",
+        "code"
+      ],
+      "summary": "Adding c++ code snippet detection",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Code snippet name string"
+        },
+        {
+          "name": "code",
+          "type": "string",
+          "description": "C++ code fragment string"
+        }
+      ],
+      "options": [
+        {
+          "name": "tryrun",
+          "type": "boolean",
+          "description": "Whether to try running the code"
+        },
+        {
+          "name": "output",
+          "type": "boolean",
+          "description": "Whether to capture output"
+        },
+        {
+          "name": "number",
+          "type": "boolean",
+          "description": "Whether to parse output as number"
+        }
+      ]
+    },
+    "option.add_cxxtypes": {
+      "origin": "docs",
+      "params": [
+        "types"
+      ],
+      "summary": "Adding c++ type detection",
+      "parameters": [
+        {
+          "name": "types",
+          "type": "string|array",
+          "description": "C++ type name string or array"
+        }
+      ]
+    },
+    "option.add_deps": {
+      "origin": "docs",
+      "params": [
+        "deps"
+      ],
+      "summary": "Adding options depends",
+      "parameters": [
+        {
+          "name": "deps",
+          "type": "string|array",
+          "description": "Dependency option name string or array"
+        }
+      ]
+    },
+    "option.add_linkdirs": {
+      "origin": "docs",
+      "params": [
+        "linkdirs"
+      ],
+      "summary": "Adding the search directory needed for link library detection",
+      "parameters": [
+        {
+          "name": "linkdirs",
+          "type": "string|array",
+          "description": "Link directory path string or array"
+        }
+      ]
+    },
+    "option.add_links": {
+      "origin": "docs",
+      "params": [
+        "links"
+      ],
+      "summary": "Add Link Library Detection",
+      "parameters": [
+        {
+          "name": "links",
+          "type": "string|array",
+          "description": "Library name string or array"
+        }
+      ]
+    },
+    "option.add_rpathdirs": {
+      "origin": "docs",
+      "params": [
+        "rpathdirs"
+      ],
+      "summary": "Adding a load search directory for a dynamic library at runtime",
+      "parameters": [
+        {
+          "name": "rpathdirs",
+          "type": "string|array",
+          "description": "RPATH directory path string or array"
+        }
+      ]
+    },
+    "option.after_check": {
+      "origin": "docs",
+      "params": [
+        "option"
+      ],
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (option)",
+          "description": "After check script function with option parameter"
+        }
+      ]
+    },
+    "option.before_check": {
+      "origin": "docs",
+      "params": [
+        "option"
+      ],
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (option)",
+          "description": "Before check script function with option parameter"
+        }
+      ]
+    },
+    "option.on_check": {
+      "origin": "docs",
+      "params": [
+        "option"
+      ],
+      "summary": "Custom Option Detection Script",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (option)",
+          "description": "Check script function with option parameter"
+        }
+      ]
+    },
+    "option.set_category": {
+      "origin": "docs",
+      "params": [
+        "category"
+      ],
+      "summary": "Setting option categories, only for menu display",
+      "parameters": [
+        {
+          "name": "category",
+          "type": "string",
+          "description": "Category name string"
+        }
+      ]
+    },
+    "option.set_default": {
+      "origin": "docs",
+      "params": [
+        "value"
+      ],
+      "summary": "Setting options defaults",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "string|boolean|number",
+          "description": "Default value (string, boolean, or number)"
+        }
+      ]
+    },
+    "option.set_description": {
+      "origin": "docs",
+      "params": [
+        "description"
+      ],
+      "summary": "Setting menu display description",
+      "parameters": [
+        {
+          "name": "description",
+          "type": "string|array",
+          "description": "Description string or array"
+        }
+      ]
+    },
+    "option.set_showmenu": {
+      "origin": "docs",
+      "params": [
+        "showmenu"
+      ],
+      "summary": "Set whether to enable menu display",
+      "parameters": [
+        {
+          "name": "showmenu",
+          "type": "boolean",
+          "description": "Whether to show in menu (boolean)"
+        }
+      ]
+    },
+    "option.set_values": {
+      "origin": "docs",
+      "params": [
+        "values"
+      ],
+      "summary": "Setting the list of option values",
+      "parameters": [
+        {
+          "name": "values",
+          "type": "string|array",
+          "description": "Option value string or array"
+        }
+      ]
+    },
+    "option_end": {
+      "origin": "manual",
+      "params": []
+    },
+    "package": {
+      "origin": "manual",
+      "params": [
+        "name"
+      ]
+    },
+    "package.add_bindirs": {
+      "origin": "docs",
+      "params": [
+        "dirs"
+      ],
+      "parameters": [
+        {
+          "name": "dirs",
+          "type": "string|array",
+          "description": "Executable directory path string or array"
+        }
+      ]
+    },
+    "package.add_components": {
+      "origin": "docs",
+      "params": [
+        "components"
+      ],
+      "parameters": [
+        {
+          "name": "components",
+          "type": "string|array",
+          "description": "Component name string or array"
+        }
+      ],
+      "options": [
+        {
+          "name": "deps",
+          "type": "array",
+          "description": "Component dependencies array"
+        }
+      ]
+    },
+    "package.add_configs": {
+      "origin": "docs",
+      "params": [
+        "name"
+      ],
+      "parameters": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Configuration parameter name"
+        }
+      ],
+      "options": [
+        {
+          "name": "description",
+          "type": "string",
+          "description": "Configuration description string"
+        },
+        {
+          "name": "default",
+          "type": "string|boolean|number",
+          "description": "Default value for the configuration"
+        },
+        {
+          "name": "values",
+          "type": "array",
+          "description": "Allowed values array"
+        },
+        {
+          "name": "type",
+          "type": "string",
+          "description": "Configuration type: \"string\", \"boolean\", \"number\""
+        },
+        {
+          "name": "readonly",
+          "type": "boolean",
+          "description": "Prevent the modification of the configuration value"
+        }
+      ]
+    },
+    "package.add_defines": {
+      "origin": "docs",
+      "params": [
+        "defines"
+      ],
+      "parameters": [
+        {
+          "name": "defines",
+          "type": "string|array",
+          "description": "Macro definition string or array"
+        }
+      ]
+    },
+    "package.add_deps": {
+      "origin": "docs",
+      "params": [
+        "deps"
+      ],
+      "parameters": [
+        {
+          "name": "deps",
+          "type": "string|array",
+          "description": "Dependency package name string or array"
+        }
+      ]
+    },
+    "package.add_extsources": {
+      "origin": "docs",
+      "params": [
+        "sources"
+      ],
+      "parameters": [
+        {
+          "name": "sources",
+          "type": "string|array",
+          "description": "External source string or array, format: \"pkgconfig::name\" or \"brew::name\""
+        }
+      ]
+    },
+    "package.add_frameworks": {
+      "origin": "docs",
+      "params": [
+        "frameworks"
+      ],
+      "parameters": [
+        {
+          "name": "frameworks",
+          "type": "string|array",
+          "description": "Framework name string or array"
+        }
+      ]
+    },
+    "package.add_includedirs": {
+      "origin": "docs",
+      "params": [
+        "dirs"
+      ],
+      "parameters": [
+        {
+          "name": "dirs",
+          "type": "string|array",
+          "description": "Include directory path string or array"
+        }
+      ]
+    },
+    "package.add_linkdirs": {
+      "origin": "docs",
+      "params": [
+        "dirs"
+      ],
+      "parameters": [
+        {
+          "name": "dirs",
+          "type": "string|array",
+          "description": "Link directory path string or array"
+        }
+      ]
+    },
+    "package.add_linkgroups": {
+      "origin": "docs",
+      "params": [
+        "groups"
+      ],
+      "parameters": [
+        {
+          "name": "groups",
+          "type": "string|array",
+          "description": "Link group name string or array"
+        }
+      ],
+      "options": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Group name for linking"
+        },
+        {
+          "name": "group",
+          "type": "boolean",
+          "description": "Whether to treat as a group"
+        }
+      ]
+    },
+    "package.add_linkorders": {
+      "origin": "docs",
+      "params": [
+        "orders"
+      ],
+      "parameters": [
+        {
+          "name": "orders",
+          "type": "string|array",
+          "description": "Link order string or array"
+        }
+      ]
+    },
+    "package.add_links": {
+      "origin": "docs",
+      "params": [
+        "links"
+      ],
+      "parameters": [
+        {
+          "name": "links",
+          "type": "string|array",
+          "description": "Library link name string or array"
+        }
+      ]
+    },
+    "package.add_patches": {
+      "origin": "docs",
+      "params": [
+        "version",
+        "url",
+        "hash"
+      ],
+      "parameters": [
+        {
+          "name": "version",
+          "type": "string",
+          "description": "Package version for which patch applies"
+        },
+        {
+          "name": "url",
+          "type": "string",
+          "description": "Patch file URL"
+        },
+        {
+          "name": "hash",
+          "type": "string",
+          "description": "SHA256 hash value for patch verification"
+        }
+      ]
+    },
+    "package.add_schemes": {
+      "origin": "docs",
+      "params": [
+        "schemes"
+      ],
+      "parameters": [
+        {
+          "name": "schemes",
+          "type": "string|array",
+          "description": "Scheme name string or array"
+        }
+      ]
+    },
+    "package.add_syslinks": {
+      "origin": "docs",
+      "params": [
+        "syslinks"
+      ],
+      "parameters": [
+        {
+          "name": "syslinks",
+          "type": "string|array",
+          "description": "System library name string or array"
+        }
+      ]
+    },
+    "package.add_urls": {
+      "origin": "docs",
+      "params": [
+        "urls"
+      ],
+      "parameters": [
+        {
+          "name": "urls",
+          "type": "string|array",
+          "description": "Package source URL string or array"
+        }
+      ],
+      "options": [
+        {
+          "name": "alias",
+          "type": "string",
+          "description": "URL alias for different sources"
+        },
+        {
+          "name": "excludes",
+          "type": "array",
+          "description": "Files to exclude from extraction"
+        },
+        {
+          "name": "version",
+          "type": "function",
+          "description": "Version transformation function"
+        },
+        {
+          "name": "http_headers",
+          "type": "array",
+          "description": "HTTP headers for download"
+        }
+      ]
+    },
+    "package.add_versionfiles": {
+      "origin": "docs",
+      "params": [
+        "file"
+      ],
+      "parameters": [
+        {
+          "name": "file",
+          "type": "string",
+          "description": "Version file path containing version and hash pairs"
+        }
+      ]
+    },
+    "package.add_versions": {
+      "origin": "docs",
+      "params": [
+        "version",
+        "hash"
+      ],
+      "parameters": [
+        {
+          "name": "version",
+          "type": "string",
+          "description": "Package version string"
+        },
+        {
+          "name": "hash",
+          "type": "string",
+          "description": "SHA256 hash value for verification"
+        }
+      ]
+    },
+    "package.on_check": {
+      "origin": "docs",
+      "params": [
+        "package"
+      ],
+      "parameters": [
+        {
+          "name": "platforms",
+          "type": "string|array",
+          "description": "Platform filter string or array, optional"
+        },
+        {
+          "name": "script",
+          "type": "function (package)",
+          "description": "Check script function with package parameter"
+        }
+      ]
+    },
+    "package.on_component": {
+      "origin": "docs",
+      "params": [
+        "package",
+        "component"
+      ],
+      "summary": "Configuring component link information",
+      "parameters": [
+        {
+          "name": "component",
+          "type": "string",
+          "description": "Component name string, optional (if not provided, applies to all components)"
+        },
+        {
+          "name": "script",
+          "type": "function (package, component)",
+          "description": "Component configuration script function with package and component parameters"
+        }
+      ]
+    },
+    "package.on_download": {
+      "origin": "docs",
+      "params": [
+        "package",
+        "opt"
+      ],
+      "summary": "Platform Filtering",
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (package, opt)",
+          "description": "Download script function with package and opt parameters"
+        }
+      ]
+    },
+    "package.on_fetch": {
+      "origin": "docs",
+      "params": [
+        "package",
+        "opt"
+      ],
+      "parameters": [
+        {
+          "name": "platforms",
+          "type": "string|array",
+          "description": "Platform filter string or array, optional"
+        },
+        {
+          "name": "script",
+          "type": "function (package, opt)",
+          "description": "Fetch script function with package and opt parameters"
+        }
+      ]
+    },
+    "package.on_install": {
+      "origin": "docs",
+      "params": [
+        "package"
+      ],
+      "summary": "Platform filtering",
+      "parameters": [
+        {
+          "name": "platforms",
+          "type": "string|array",
+          "description": "Platform filter string or array, optional"
+        },
+        {
+          "name": "script",
+          "type": "function (package)",
+          "description": "Install script function with package parameter"
+        }
+      ]
+    },
+    "package.on_load": {
+      "origin": "docs",
+      "params": [
+        "package"
+      ],
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (package)",
+          "description": "Package load script function with package parameter"
+        }
+      ]
+    },
+    "package.on_test": {
+      "origin": "docs",
+      "params": [
+        "package"
+      ],
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (package)",
+          "description": "Test script function with package parameter"
+        }
+      ]
+    },
+    "package.set_base": {
+      "origin": "docs",
+      "params": [
+        "package"
+      ],
+      "parameters": [
+        {
+          "name": "package",
+          "type": "string",
+          "description": "Base package name to inherit from"
+        }
+      ]
+    },
+    "package.set_description": {
+      "origin": "docs",
+      "params": [
+        "description"
+      ],
+      "parameters": [
+        {
+          "name": "description",
+          "type": "string",
+          "description": "Package description string"
+        }
+      ]
+    },
+    "package.set_homepage": {
+      "origin": "docs",
+      "params": [
+        "url"
+      ],
+      "parameters": [
+        {
+          "name": "url",
+          "type": "string",
+          "description": "Package homepage URL string"
+        }
+      ]
+    },
+    "package.set_kind": {
+      "origin": "docs",
+      "params": [
+        "kind"
+      ],
+      "summary": "library",
+      "parameters": [
+        {
+          "name": "kind",
+          "type": "string",
+          "description": "Package type: \"library\", \"binary\", \"toolchain\""
+        }
+      ],
+      "options": [
+        {
+          "name": "headeronly",
+          "type": "boolean",
+          "description": "For library type, whether it's header-only library"
+        }
+      ]
+    },
+    "package.set_sourcedir": {
+      "origin": "docs",
+      "params": [
+        "sourcedir"
+      ],
+      "parameters": [
+        {
+          "name": "sourcedir",
+          "type": "string",
+          "description": "Package source directory path"
+        }
+      ]
+    },
+    "package.set_urls": {
+      "origin": "docs",
+      "params": [
+        "urls"
+      ],
+      "parameters": [
+        {
+          "name": "urls",
+          "type": "string|array",
+          "description": "Package source URL string or array"
+        }
+      ],
+      "options": [
+        {
+          "name": "excludes",
+          "type": "array",
+          "description": "Files to exclude from extraction"
+        },
+        {
+          "name": "version",
+          "type": "function",
+          "description": "Version transformation function"
+        },
+        {
+          "name": "http_headers",
+          "type": "array",
+          "description": "HTTP headers for download"
+        }
+      ]
+    },
+    "package_end": {
+      "origin": "manual",
+      "params": []
+    },
+    "remove_files": {
+      "origin": "docs",
+      "params": [
+        "files"
+      ],
+      "summary": "Remove source files",
+      "parameters": [
+        {
+          "name": "files",
+          "type": "string|array",
+          "description": "File path string or file path array, supports wildcard matching patterns"
+        }
+      ]
+    },
+    "remove_headerfiles": {
+      "origin": "docs",
+      "params": [
+        "headerfiles"
+      ],
+      "summary": "Remove the specified file from the preceding list of header files",
+      "parameters": [
+        {
+          "name": "headerfiles",
+          "type": "string|array",
+          "description": "Header file path string or array, supports wildcard matching patterns"
+        }
+      ]
+    },
+    "rule": {
+      "origin": "manual",
+      "params": [
+        "name"
+      ]
+    },
+    "rule_end": {
+      "origin": "manual",
+      "params": []
+    },
+    "set_allowedarchs": {
+      "origin": "docs",
+      "params": [
+        "archs"
+      ],
+      "summary": "Set the platform architecture that allows compilation",
+      "parameters": [
+        {
+          "name": "archs",
+          "type": "string|array",
+          "description": "Allowed compilation architecture string or array, supports platform-specific format like \"windows|x64\""
+        }
+      ]
+    },
+    "set_allowedmodes": {
+      "origin": "docs",
+      "params": [
+        "modes"
+      ],
+      "summary": "Set the list of allowed compilation modes",
+      "parameters": [
+        {
+          "name": "modes",
+          "type": "string|array",
+          "description": "Allowed compilation mode name string or array"
+        }
+      ]
+    },
+    "set_allowedplats": {
+      "origin": "docs",
+      "params": [
+        "platforms"
+      ],
+      "summary": "Set the list of platforms allowed to compile",
+      "parameters": [
+        {
+          "name": "platforms",
+          "type": "string|array",
+          "description": "Allowed compilation platform name string or array"
+        }
+      ]
+    },
+    "set_arch": {
+      "origin": "docs",
+      "params": [
+        "arch"
+      ],
+      "summary": "Set the compilation architecture of the specified target",
+      "parameters": [
+        {
+          "name": "arch",
+          "type": "string",
+          "description": "Architecture name string, such as \"x86\", \"x64\", \"arm64\", \"armv7\""
+        }
+      ]
+    },
+    "set_basename": {
+      "origin": "docs",
+      "params": [
+        "basename"
+      ],
+      "summary": "Set the base name of target file",
+      "parameters": [
+        {
+          "name": "basename",
+          "type": "string",
+          "description": "Target file base name string"
+        }
+      ]
+    },
+    "set_config": {
+      "origin": "docs",
+      "params": [
+        "name",
+        "value"
+      ],
+      "summary": "Set the default configuration value",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Configuration option name string"
+        },
+        {
+          "name": "value",
+          "type": "string|boolean|number",
+          "description": "Configuration value, can be string, boolean, or number"
+        }
+      ]
+    },
+    "set_configdir": {
+      "origin": "docs",
+      "params": [
+        "configdir"
+      ],
+      "summary": "Set the output directory of configuration files",
+      "parameters": [
+        {
+          "name": "configdir",
+          "type": "string",
+          "description": "Template configuration file output directory path string"
+        }
+      ]
+    },
+    "set_configvar": {
+      "origin": "docs",
+      "params": [
+        "name",
+        "value"
+      ],
+      "summary": "Set template configuration variables",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Configuration variable name string, such as \"HAS_FOO\""
+        },
+        {
+          "name": "value",
+          "type": "any",
+          "description": "Configuration variable value, can be any type"
+        }
+      ]
+    },
+    "set_default": {
+      "origin": "docs",
+      "params": [
+        "default"
+      ],
+      "summary": "Mark as default target",
+      "parameters": [
+        {
+          "name": "default",
+          "type": "boolean",
+          "description": "Whether to mark as default build target, true means default build, false means not default build"
+        }
+      ]
+    },
+    "set_defaultarchs": {
+      "origin": "docs",
+      "params": [
+        "archs"
+      ],
+      "summary": "Set the default compilation architecture",
+      "parameters": [
+        {
+          "name": "archs",
+          "type": "string|array",
+          "description": "Default compilation architecture string or array, supports platform-specific format like \"iphoneos|arm64\""
+        }
+      ]
+    },
+    "set_defaultmode": {
+      "origin": "docs",
+      "params": [
+        "mode"
+      ],
+      "summary": "Set the default compilation mode",
+      "parameters": [
+        {
+          "name": "mode",
+          "type": "string",
+          "description": "Default compilation mode name, e.g. \"release\", \"debug\", \"releasedbg\""
+        }
+      ]
+    },
+    "set_defaultplat": {
+      "origin": "docs",
+      "params": [
+        "platform"
+      ],
+      "summary": "Set the default compilation platform",
+      "parameters": [
+        {
+          "name": "platform",
+          "type": "string",
+          "description": "Default compilation platform name, e.g. \"iphoneos\", \"windows\""
+        }
+      ]
+    },
+    "set_enabled": {
+      "origin": "docs",
+      "params": [
+        "enabled"
+      ],
+      "summary": "Enable or disable target",
+      "parameters": [
+        {
+          "name": "enabled",
+          "type": "boolean",
+          "description": "Whether to enable the target, true means enabled, false means disabled"
+        }
+      ]
+    },
+    "set_encodings": {
+      "origin": "kept",
+      "params": [
+        "encodings"
+      ],
+      "summary": "Set encodings",
+      "parameters": [
+        {
+          "name": "encodings",
+          "type": "string|array",
+          "description": "Encoding string or array, such as \"utf-8\", \"gb2312\""
+        }
+      ],
+      "enums": {
+        "encodings": [
+          "utf-8"
+        ]
+      }
+    },
+    "set_exceptions": {
+      "origin": "kept",
+      "params": [
+        "exceptions"
+      ],
+      "summary": "Enabling or disabling exceptions",
+      "parameters": [
+        {
+          "name": "exceptions",
+          "type": "string|array",
+          "description": "Exception mode string or array, such as \"cxx\", \"objc\", \"no-cxx\""
+        }
+      ],
+      "enums": {
+        "exceptions": [
+          "cxx",
+          "objc",
+          "no-cxx",
+          "no-objc"
+        ]
+      }
+    },
+    "set_extension": {
+      "origin": "docs",
+      "params": [
+        "extension"
+      ],
+      "summary": "Set the extension of the target file",
+      "parameters": [
+        {
+          "name": "extension",
+          "type": "string",
+          "description": "Target file extension string, such as \".dll\" or \".so\""
+        }
+      ]
+    },
+    "set_filename": {
+      "origin": "docs",
+      "params": [
+        "filename"
+      ],
+      "summary": "Set the full name of target file",
+      "parameters": [
+        {
+          "name": "filename",
+          "type": "string",
+          "description": "Target file full name string, including prefix and suffix"
+        }
+      ]
+    },
+    "set_fpmodels": {
+      "origin": "kept",
+      "params": [
+        "fpmodels"
+      ],
+      "summary": "Set float-point compilation mode",
+      "parameters": [
+        {
+          "name": "fpmodels",
+          "type": "string|array",
+          "description": "Float-point mode string or array, optional values: fast, strict, except, precise"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ],
+      "enums": {
+        "fpmodels": [
+          "fast",
+          "strict",
+          "except",
+          "precise"
+        ]
+      }
+    },
+    "set_group": {
+      "origin": "docs",
+      "params": [
+        "group"
+      ],
+      "summary": "Set target group",
+      "parameters": [
+        {
+          "name": "group",
+          "type": "string",
+          "description": "Group name string, such as \"test\", \"libs\", \"tools\""
+        }
+      ]
+    },
+    "set_installdir": {
+      "origin": "docs",
+      "params": [
+        "installdir"
+      ],
+      "summary": "Set the installation directory",
+      "parameters": [
+        {
+          "name": "installdir",
+          "type": "string",
+          "description": "Installation directory path string"
+        }
+      ]
+    },
+    "set_kind": {
+      "origin": "kept",
+      "params": [
+        "kind"
+      ],
+      "summary": "Set target kind",
+      "parameters": [
+        {
+          "name": "kind",
+          "type": "string",
+          "description": "Target type string, specifies the type of compilation target"
+        }
+      ],
+      "enums": {
+        "kind": [
+          "phony",
+          "binary",
+          "static",
+          "shared",
+          "object",
+          "headeronly",
+          "moduleonly"
+        ]
+      }
+    },
+    "set_languages": {
+      "origin": "kept",
+      "params": [
+        "languages"
+      ],
+      "summary": "Set source code language standards",
+      "parameters": [
+        {
+          "name": "languages",
+          "type": "string|array",
+          "description": "Language standard string or array, supports wildcard matching patterns"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ],
+      "enums": {
+        "languages": [
+          "ansi",
+          "c89",
+          "gnu89",
+          "c90",
+          "gnu90",
+          "c99",
+          "gnu99",
+          "c11",
+          "c17",
+          "clatest",
+          "cxx98",
+          "gnuxx98",
+          "cxx03",
+          "gnuxx03",
+          "cxx11",
+          "gnuxx11",
+          "cxx14",
+          "gnuxx14",
+          "cxx1z",
+          "gnuxx1z",
+          "cxx17",
+          "gnuxx17",
+          "cxx20",
+          "gnuxx20",
+          "cxx2a",
+          "gnuxx2a",
+          "cxx23",
+          "gnuxx23",
+          "cxx2b",
+          "gnuxx2b",
+          "cxxlatest",
+          "gnuxxlatest",
+          "gnu11",
+          "gnu17",
+          "c23",
+          "gnu23",
+          "gnulatest",
+          "cxx2c",
+          "gnuxx2c",
+          "cxx26",
+          "gnuxx26"
+        ]
+      }
+    },
+    "set_optimize": {
+      "origin": "docs",
+      "params": [
+        "optimize"
+      ],
+      "summary": "Set competition optimization level",
+      "parameters": [
+        {
+          "name": "optimize",
+          "type": "string",
+          "description": "Optimization level string, optional values: none, fast, faster, fastest, smallest, aggressive"
+        }
+      ],
+      "enums": {
+        "optimize": [
+          "none",
+          "fast",
+          "faster",
+          "fastest",
+          "smallest",
+          "aggressive"
+        ]
+      }
+    },
+    "set_options": {
+      "origin": "docs",
+      "params": [
+        "options"
+      ],
+      "summary": "Set configuration options",
+      "parameters": [
+        {
+          "name": "options",
+          "type": "string|array",
+          "description": "Option name string or array, supports wildcard matching patterns"
+        }
+      ]
+    },
+    "set_pcheader": {
+      "origin": "docs",
+      "params": [
+        "header"
+      ],
+      "summary": "Set pre-compiled c header file",
+      "parameters": [
+        {
+          "name": "header",
+          "type": "string",
+          "description": "C precompiled header file path string"
+        }
+      ]
+    },
+    "set_pcxxheader": {
+      "origin": "docs",
+      "params": [
+        "header"
+      ],
+      "summary": "Set pre-compiled c++ header file",
+      "parameters": [
+        {
+          "name": "header",
+          "type": "string",
+          "description": "C++ precompiled header file path string"
+        }
+      ]
+    },
+    "set_plat": {
+      "origin": "docs",
+      "params": [
+        "plat"
+      ],
+      "summary": "Set the compilation platform for the specified target",
+      "parameters": [
+        {
+          "name": "plat",
+          "type": "string",
+          "description": "Platform name string, such as \"linux\", \"macosx\", \"windows\", \"android\""
+        }
+      ]
+    },
+    "set_pmheader": {
+      "origin": "docs",
+      "params": [
+        "header"
+      ],
+      "summary": "Set pre-compiled objc header file",
+      "parameters": [
+        {
+          "name": "header",
+          "type": "string",
+          "description": "ObjC precompiled header file path string"
+        }
+      ]
+    },
+    "set_pmxxheader": {
+      "origin": "docs",
+      "params": [
+        "header"
+      ],
+      "summary": "Set pre-compiled objc++ header file",
+      "parameters": [
+        {
+          "name": "header",
+          "type": "string",
+          "description": "ObjC++ precompiled header file path string"
+        }
+      ]
+    },
+    "set_policy": {
+      "origin": "docs",
+      "params": [
+        "policy",
+        "value"
+      ],
+      "summary": "Set build policy",
+      "parameters": [
+        {
+          "name": "policy",
+          "type": "string",
+          "description": "Policy name string, such as \"check.auto_ignore_flags\", \"build.warning\""
+        },
+        {
+          "name": "value",
+          "type": "boolean",
+          "description": "Policy value, true means enable, false means disable"
+        }
+      ]
+    },
+    "set_prefixdir": {
+      "origin": "docs",
+      "params": [
+        "prefixdir"
+      ],
+      "summary": "Set the installation prefix subdirectory",
+      "parameters": [
+        {
+          "name": "prefixdir",
+          "type": "string",
+          "description": "Installation prefix subdirectory path string"
+        }
+      ]
+    },
+    "set_prefixname": {
+      "origin": "docs",
+      "params": [
+        "prefixname"
+      ],
+      "summary": "Set the leading name of the target file",
+      "parameters": [
+        {
+          "name": "prefixname",
+          "type": "string",
+          "description": "Target file prefix name string, such as \"lib\" or \"\""
+        }
+      ]
+    },
+    "set_project": {
+      "origin": "docs",
+      "params": [
+        "name"
+      ],
+      "summary": "Set project name",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Project name string"
+        }
+      ]
+    },
+    "set_runargs": {
+      "origin": "docs",
+      "params": [
+        "runargs"
+      ],
+      "summary": "Set the list of run parameters",
+      "parameters": [
+        {
+          "name": "runargs",
+          "type": "string|array",
+          "description": "Run argument string or array, such as \"-x\", \"--arg1=val\""
+        }
+      ]
+    },
+    "set_rundir": {
+      "origin": "docs",
+      "params": [
+        "rundir"
+      ],
+      "summary": "Set the running directory",
+      "parameters": [
+        {
+          "name": "rundir",
+          "type": "string",
+          "description": "Running directory path string"
+        }
+      ]
+    },
+    "set_runenv": {
+      "origin": "docs",
+      "params": [
+        "name",
+        "value"
+      ],
+      "summary": "Set the runtime environment variable",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Environment variable name string, such as \"PATH\", \"LD_LIBRARY_PATH\""
+        },
+        {
+          "name": "value",
+          "type": "string",
+          "description": "Environment variable value string"
+        }
+      ]
+    },
+    "set_runtimes": {
+      "origin": "docs",
+      "params": [
+        "runtimes"
+      ],
+      "summary": "Set the runtime library of the compilation target",
+      "parameters": [
+        {
+          "name": "runtimes",
+          "type": "string|array",
+          "description": "Runtime library string or array, such as \"MT\", \"MD\", \"MTd\", \"MDd\""
+        }
+      ],
+      "enums": {
+        "runtimes": [
+          "MT",
+          "MTd",
+          "MD",
+          "MDd",
+          "c++_static",
+          "c++_shared",
+          "stdc++_static",
+          "stdc++_shared",
+          "gnustl_static",
+          "gnustl_shared",
+          "stlport_static"
+        ]
+      }
+    },
+    "set_strip": {
+      "origin": "docs",
+      "params": [
+        "strip"
+      ],
+      "summary": "Strip target symbols",
+      "parameters": [
+        {
+          "name": "strip",
+          "type": "string",
+          "description": "Strip mode string, optional values: debug, all"
+        }
+      ],
+      "enums": {
+        "strip": [
+          "debug",
+          "all"
+        ]
+      }
+    },
+    "set_suffixname": {
+      "origin": "docs",
+      "params": [
+        "suffixname"
+      ],
+      "summary": "Set the postname of the target file",
+      "parameters": [
+        {
+          "name": "suffixname",
+          "type": "string",
+          "description": "Target file suffix name string, such as \"-d\" or \"\""
+        }
+      ]
+    },
+    "set_symbols": {
+      "origin": "kept",
+      "params": [
+        "symbols"
+      ],
+      "summary": "Set symbol info",
+      "parameters": [
+        {
+          "name": "symbols",
+          "type": "string",
+          "description": "Symbol mode string, optional values: debug, hidden, none"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ],
+      "enums": {
+        "symbols": [
+          "debug",
+          "debug, edit",
+          "debug, embed",
+          "hidden",
+          "none"
+        ]
+      }
+    },
+    "set_toolchains": {
+      "origin": "docs",
+      "params": [
+        "toolchains"
+      ],
+      "summary": "Set up the toolchain",
+      "parameters": [
+        {
+          "name": "toolchains",
+          "type": "string|array",
+          "description": "Toolchain name string or array, such as \"gcc\", \"clang\", \"msvc\", \"ndk[gcc]\", \"mingw[clang]@llvm-mingw\", \"msvc[vs=2025]\""
+        }
+      ],
+      "options": [
+        {
+          "name": "vs",
+          "type": "string",
+          "description": "Visual Studio version, such as \"2022\", \"2025\""
+        },
+        {
+          "name": "plat",
+          "type": "string",
+          "description": "Platform name, such as \"android\", \"ios\""
+        },
+        {
+          "name": "arch",
+          "type": "string",
+          "description": "Architecture name, such as \"arm64\", \"x64\""
+        },
+        {
+          "name": "clang",
+          "type": "boolean",
+          "description": "Use Clang compiler in MinGW toolchain, boolean value"
+        },
+        {
+          "name": "gcc",
+          "type": "boolean",
+          "description": "Use GCC compiler in Android NDK toolchain, boolean value"
+        },
+        {
+          "name": "vs_sdkver",
+          "type": "string",
+          "description": "Visual Studio SDK version"
+        },
+        {
+          "name": "vs_toolset",
+          "type": "string",
+          "description": "Visual Studio toolset version"
+        }
+      ]
+    },
+    "set_toolset": {
+      "origin": "kept",
+      "params": [
+        "toolname",
+        "tool"
+      ],
+      "summary": "Set toolset",
+      "parameters": [
+        {
+          "name": "toolname",
+          "type": "string",
+          "description": "Tool name string, such as \"cc\", \"cxx\", \"ld\", \"ar\""
+        },
+        {
+          "name": "tool",
+          "type": "string",
+          "description": "Tool path string, such as \"/usr/bin/gcc\""
+        }
+      ],
+      "enums": {
+        "toolname": [
+          "cc",
+          "cxx",
+          "mm",
+          "mxx",
+          "gc",
+          "as",
+          "sc",
+          "rc",
+          "dc",
+          "fc",
+          "strip",
+          "ld",
+          "sh",
+          "ar"
+        ]
+      }
+    },
+    "set_values": {
+      "origin": "docs",
+      "params": [
+        "name",
+        "values"
+      ],
+      "summary": "Set custom configuration values",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Configuration name string, such as \"markdown_flags\""
+        },
+        {
+          "name": "values",
+          "type": "any",
+          "description": "Configuration value, can be any type"
+        }
+      ]
+    },
+    "set_version": {
+      "origin": "docs",
+      "params": [
+        "version"
+      ],
+      "summary": "Set project version",
+      "parameters": [
+        {
+          "name": "version",
+          "type": "string",
+          "description": "Project version string, e.g. \"1.5.1\""
+        }
+      ],
+      "options": [
+        {
+          "name": "build",
+          "type": "string",
+          "description": "Build version string, supports time format like \"%Y%m%d%H%M\""
+        },
+        {
+          "name": "soname",
+          "type": "string|boolean",
+          "description": "Soname version for dynamic library compatibility control, can be string or boolean"
+        }
+      ]
+    },
+    "set_warnings": {
+      "origin": "docs",
+      "params": [
+        "warnings"
+      ],
+      "summary": "Set compilation warning level",
+      "parameters": [
+        {
+          "name": "warnings",
+          "type": "string",
+          "description": "Warning level string, optional values: none, less, more, all, error"
+        }
+      ],
+      "options": [
+        {
+          "name": "public",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "interface",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        },
+        {
+          "name": "private",
+          "type": "boolean",
+          "description": "Visibility setting, see [Visibility Settings](#visibility) for details"
+        }
+      ],
+      "enums": {
+        "warnings": [
+          "none",
+          "less",
+          "more",
+          "extra",
+          "pedantic",
+          "all",
+          "allextra",
+          "everything",
+          "error"
+        ]
+      }
+    },
+    "set_xmakever": {
+      "origin": "docs",
+      "params": [
+        "version"
+      ],
+      "summary": "Set minimal xmake version",
+      "parameters": [
+        {
+          "name": "version",
+          "type": "string",
+          "description": "Minimum required xmake version string, e.g. \"2.1.0\""
+        }
+      ]
+    },
+    "target": {
+      "origin": "docs",
+      "params": [
+        "name"
+      ],
+      "summary": "Define a project target",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Target name string, used to identify the project target"
+        }
+      ],
+      "options": [
+        {
+          "name": "kind",
+          "type": "string",
+          "description": "Target type string, optional values: binary, static, shared, object, headeronly, phony"
+        },
+        {
+          "name": "files",
+          "type": "string|array",
+          "description": "Source file path string or array, supports wildcard matching patterns"
+        }
+      ]
+    },
+    "target.add_cxflags": {
+      "origin": "manual",
+      "params": [
+        "cxflags"
+      ]
+    },
+    "target.add_imports": {
+      "origin": "manual",
+      "params": [
+        "imports"
+      ]
+    },
+    "target.add_options": {
+      "origin": "manual",
+      "params": [
+        "options"
+      ]
+    },
+    "target.after_buildcmd_file": {
+      "origin": "manual",
+      "params": [
+        "target",
+        "batchcmds",
+        "sourcefile",
+        "opt"
+      ]
+    },
+    "target.after_buildcmd_files": {
+      "origin": "manual",
+      "params": [
+        "target",
+        "batchcmds",
+        "sourcebatch",
+        "opt"
+      ]
+    },
+    "target.before_buildcmd_file": {
+      "origin": "manual",
+      "params": [
+        "target",
+        "batchcmds",
+        "sourcefile",
+        "opt"
+      ]
+    },
+    "target.before_buildcmd_files": {
+      "origin": "manual",
+      "params": [
+        "target",
+        "batchcmds",
+        "sourcebatch",
+        "opt"
+      ]
+    },
+    "target.on_buildcmd_file": {
+      "origin": "manual",
+      "params": [
+        "target",
+        "batchcmds",
+        "sourcefile",
+        "opt"
+      ]
+    },
+    "target.on_buildcmd_files": {
+      "origin": "manual",
+      "params": [
+        "target",
+        "batchcmds",
+        "sourcebatch",
+        "opt"
+      ]
+    },
+    "target.on_test": {
+      "origin": "manual",
+      "params": [
+        "target",
+        "opt"
+      ]
+    },
+    "target.set_dependir": {
+      "origin": "manual",
+      "params": [
+        "dependir"
+      ]
+    },
+    "target.set_objectdir": {
+      "origin": "manual",
+      "params": [
+        "objectdir"
+      ]
+    },
+    "target.set_targetdir": {
+      "origin": "manual",
+      "params": [
+        "targetdir"
+      ]
+    },
+    "target_end": {
+      "origin": "manual",
+      "params": []
+    },
+    "task": {
+      "origin": "manual",
+      "params": [
+        "name"
+      ]
+    },
+    "task.on_run": {
+      "origin": "docs",
+      "params": [],
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function",
+          "description": "Task execution function"
+        }
+      ]
+    },
+    "task.set_category": {
+      "origin": "docs",
+      "params": [
+        "category"
+      ],
+      "parameters": [
+        {
+          "name": "category",
+          "type": "string",
+          "description": "Category name string"
+        }
+      ]
+    },
+    "task.set_menu": {
+      "origin": "docs",
+      "params": [
+        "options"
+      ],
+      "parameters": [
+        {
+          "name": "options",
+          "type": "table",
+          "description": "Menu options table"
+        }
+      ]
+    },
+    "task_end": {
+      "origin": "manual",
+      "params": []
+    },
+    "toolchain": {
+      "origin": "manual",
+      "params": [
+        "name"
+      ]
+    },
+    "toolchain.on_check": {
+      "origin": "docs",
+      "params": [
+        "toolchain"
+      ],
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (toolchain)",
+          "description": "Check script function with toolchain parameter"
+        }
+      ]
+    },
+    "toolchain.on_load": {
+      "origin": "docs",
+      "params": [
+        "toolchain"
+      ],
+      "parameters": [
+        {
+          "name": "script",
+          "type": "function (toolchain) | string",
+          "description": "Load script function with toolchain parameter, or a string referring to a sibling `.lua` file (v3.0.9 and above)"
+        }
+      ]
+    },
+    "toolchain.set_bindir": {
+      "origin": "docs",
+      "params": [
+        "bindir"
+      ],
+      "parameters": [
+        {
+          "name": "bindir",
+          "type": "string",
+          "description": "Binary directory path string"
+        }
+      ]
+    },
+    "toolchain.set_kind": {
+      "origin": "docs",
+      "params": [
+        "kind"
+      ],
+      "parameters": [
+        {
+          "name": "kind",
+          "type": "string",
+          "description": "Toolchain type: \"standalone\""
+        }
+      ]
+    },
+    "toolchain.set_sdkdir": {
+      "origin": "docs",
+      "params": [
+        "sdkdir"
+      ],
+      "parameters": [
+        {
+          "name": "sdkdir",
+          "type": "string",
+          "description": "SDK directory path string"
+        }
+      ]
+    },
+    "toolchain.set_toolset": {
+      "origin": "docs",
+      "params": [
+        "tool",
+        "tools"
+      ],
+      "parameters": [
+        {
+          "name": "tool",
+          "type": "string",
+          "description": "Tool name string (cc, cxx, ld, sh, ar, ex, strip, mm, mxx, as)"
+        },
+        {
+          "name": "tools",
+          "type": "string|array",
+          "description": "Tool program name string or array"
+        }
+      ]
+    },
+    "toolchain_end": {
+      "origin": "manual",
+      "params": []
+    }
+  }
+}
