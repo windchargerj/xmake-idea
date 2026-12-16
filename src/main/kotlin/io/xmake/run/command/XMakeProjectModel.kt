@@ -35,7 +35,6 @@ import io.xmake.shared.XMAKE_LUA_FILE_NAME
 import io.xmake.utils.execute.createProcess
 import java.io.IOException
 import java.nio.file.Files
-import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -90,32 +89,6 @@ fun Project.linkedProjectModel(): XMakeModel? {
         return null
     }
     return parseXMakeModel(path)
-}
-
-/** The project directory recorded by the last generated model, when it still holds a
- *  root xmake.lua. The recovery source for a project whose configured directory was
- *  lost (a wiped xmake.xml) or whose IDE root is only a wrapper around the real
- *  xmake project. */
-fun Project.lastModelProjectDirectory(): String? {
-    val profile = activeOrSingleXMakeBuildProfile ?: return null
-    val path = try {
-        val commands = xmakeCommands(profile)
-        // Locating an SSH model already requires the sync directory we are resolving.
-        // Its project directory is a path on the remote host, too.
-        if (commands.toolkit.host.type == ToolkitHostType.SSH) return null
-        readableModelPath(commands.toolkit.host, commands.modelOutputPath)
-    } catch (_: RuntimeConfigurationError) {
-        // The project directory or the profile's toolkit is not usable, so no model here.
-        null
-    } catch (_: InvalidPathException) {
-        // A model path this machine cannot spell is no model here.
-        null
-    } ?: return null
-    if (!Files.isRegularFile(path)) return null
-    val dir = parseXMakeModel(path)
-        ?.project?.dir?.takeIf(String::isNotBlank)
-        ?: return null
-    return dir.takeIf { Files.isRegularFile(Path.of(dir, XMAKE_LUA_FILE_NAME)) }
 }
 
 /** The locally readable path of a model file: an SSH model is fetched into the local

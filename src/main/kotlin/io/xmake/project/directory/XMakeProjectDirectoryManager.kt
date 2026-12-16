@@ -64,7 +64,8 @@ class XMakeProjectDirectoryManager(private val project: Project) :
 
     fun resolveProjectDirectory(toolkit: Toolkit): String = resolver().resolveProjectDirectory(toolkit)
 
-    fun resolveLocalSyncDirectory(): String = resolver().resolveLocalSyncDirectory()
+    // A local path needs no SSH host lookup or migration.
+    fun resolveLocalSyncDirectory(): String = XMakeProjectDirectoryResolver(project, current).resolveLocalSyncDirectory()
 
     /** Fills a host directory the host itself suggested, when the user has not
      *  configured one; the settings page then shows it like any configured entry. */

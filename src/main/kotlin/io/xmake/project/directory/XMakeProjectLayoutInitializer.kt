@@ -24,6 +24,7 @@ import com.intellij.project.stateStore
 import java.nio.file.Path
 
 fun configureInitialXMakeProjectLayout(project: Project, baseDir: Path, module: Module) {
+    configureInitialProjectDirectory(project, baseDir)
     val baseUrl = VfsUtil.pathToUrl(baseDir.toString())
     ModuleRootModificationUtil.updateModel(module) { model ->
         if (model.contentEntries.any { it.url == baseUrl }) return@updateModel
@@ -37,7 +38,6 @@ fun configureInitialXMakeProjectLayout(project: Project, baseDir: Path, module: 
             }
         }
     }
-    configureInitialProjectDirectory(project, baseDir)
 }
 
 fun configureInitialProjectDirectory(project: Project, baseDir: Path) {
