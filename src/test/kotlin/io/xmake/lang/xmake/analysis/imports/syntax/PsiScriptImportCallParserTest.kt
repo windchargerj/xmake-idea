@@ -84,8 +84,9 @@ class PsiScriptImportCallParserTest : XMakeTestCase() {
         assertEquals("hello3", spec.modulePath.value)
         assertEquals("modules", spec.rootDir)
         assertTrue(spec.noLocal)
-        assertEquals("modules", PsiScriptImportCallParser.resolveRootDir(call))
-        assertTrue(PsiScriptImportCallParser.resolveNoLocal(call))
+        val options = PsiScriptImportCallParser.options(call)
+        assertEquals("modules", options.rootDir)
+        assertTrue(options.noLocal)
     }
 
     fun testIgnoresDynamicAliasAndRootDirOptionValues() {

@@ -14,15 +14,16 @@ internal fun importChildren(
     extensionChildren: (String) -> Collection<String>,
 ): List<String> {
     val normalizedParentPath = parentPath.trim().trimEnd('.')
-    val importCall = PsiTreeUtil.getParentOfType(position, LuaFunctionCall::class.java)
-        ?.takeIf { PsiScriptImportCallParser.isImportCall(it) }
+    val options = PsiTreeUtil.getParentOfType(position, LuaFunctionCall::class.java)
+        ?.takeIf(PsiScriptImportCallParser::isImportCall)
+        ?.let(PsiScriptImportCallParser::options)
     return ImportModuleFileResolver.childModules(
         parentPath = normalizedParentPath,
         currentFileStem = ImportModuleFileResolver.currentFileStemOf(position),
         search = LocalModuleSearch(
             scriptDirectory = ImportModuleFileResolver.scriptDirectoryOf(position),
-            rootDir = importCall?.let(PsiScriptImportCallParser::resolveRootDir),
-            noLocal = importCall?.let(PsiScriptImportCallParser::resolveNoLocal) ?: false,
+            rootDir = options?.rootDir,
+            noLocal = options?.noLocal ?: false,
             moduleDirectories = DescriptionModel.forPlace(position)?.moduleDirectories.orEmpty(),
         ),
         extensionChildModules = extensionChildren(normalizedParentPath)

@@ -19,7 +19,7 @@ object ImportModuleFileResolver {
         project: Project? = null,
     ): ResolvedModuleFile? {
         val moduleSubpath = ModulePathUtils.moduleSubpath(modulePath)
-        return LocalModuleSearchStrategy(search).resolve(moduleSubpath)
+        return search.resolve(moduleSubpath)
             ?: XMakeModuleSearchStrategy(project).resolve(moduleSubpath)
     }
 
@@ -27,11 +27,11 @@ object ImportModuleFileResolver {
         parentPath: String,
         currentFileStem: String?,
         search: LocalModuleSearch,
-        extensionChildModules: Collection<String> = emptyList()
-    ): List<String> {
-        val localChildren = LocalModuleSearchStrategy(search).childModules(parentPath, currentFileStem)
-        return (localChildren + extensionChildModules)
-            .distinct()
-            .sorted()
-    }
+        extensionChildModules: Collection<String> = emptyList(),
+    ): List<String> = ModuleChildCollector.collect(
+        roots = search.roots(),
+        parentPath = parentPath,
+        currentFileStem = currentFileStem,
+        extensionChildModules = extensionChildModules,
+    )
 }

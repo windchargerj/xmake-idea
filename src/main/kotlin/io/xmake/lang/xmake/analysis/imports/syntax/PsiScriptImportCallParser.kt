@@ -18,14 +18,10 @@ internal object PsiScriptImportCallParser {
     fun parse(call: LuaFunctionCall): Result<ModuleImportSpec> =
         parseDeclaration(call).map(PsiModuleImport::spec)
 
-    fun resolveRootDir(call: LuaFunctionCall): String? =
-        ReadAction.computeBlocking<String?, RuntimeException> {
-            parseOptions(call.arguments).rootDir
-        }
-
-    fun resolveNoLocal(call: LuaFunctionCall): Boolean =
-        ReadAction.computeBlocking<Boolean, RuntimeException> {
-            parseOptions(call.arguments).noLocal
+    /** Path completion can read the options even while the first argument is empty. */
+    fun options(call: LuaFunctionCall): ImportCallOptions =
+        ReadAction.computeBlocking<ImportCallOptions, RuntimeException> {
+            parseOptions(call.arguments)
         }
 
     internal fun parseDeclaration(call: LuaFunctionCall): Result<PsiModuleImport> =

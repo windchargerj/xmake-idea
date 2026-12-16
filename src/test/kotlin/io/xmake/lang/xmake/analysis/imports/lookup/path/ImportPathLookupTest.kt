@@ -2,9 +2,6 @@ package io.xmake.lang.xmake.analysis.imports.lookup.path
 
 import io.xmake.lang.XMakeTestCase
 
-/**
- * Import-path lookup coverage for caret-sensitive module child completion.
- */
 class ImportPathLookupTest : XMakeTestCase() {
 
     fun testShadowedImportCallRootDirIsNotUsedForChildModules() {
@@ -13,7 +10,7 @@ class ImportPathLookupTest : XMakeTestCase() {
             file("project_child.lua", "")
             targetHook(
                 body = """
-                    import("core.base.", {rootdir = "modules"})
+                    import("", {rootdir = "modules"})
                     local function import() end
                     import("core.base.<caret>", {rootdir = "modules"})
                 """
@@ -27,17 +24,26 @@ class ImportPathLookupTest : XMakeTestCase() {
         }
     }
 
-    fun testNoLocalSuppressesRootDirButKeepsNormalizedExtensionChildren() {
+    fun testNoLocalSkipsScriptAndRootDirButKeepsProjectAndExtensionModules() {
         code {
             file("modules/core/base/local_child.lua", "")
             file("core/base/script_child.lua", "")
-            targetHook(body = """import("core.base.<caret>", {rootdir = "modules", nolocal = true})""")
+            file("vendor/core/base/project_child.lua", "")
+            file("vendor/core/base/json.lua", "")
+            """
+            add_moduledirs("vendor")
+            target("demo")
+                on_load(function (target)
+                    import("core.base.<caret>", {rootdir = "modules", nolocal = true})
+                end)
+            target_end()
+            """
         }.editor {
             val children = importChildren(" core.base. ", position) { parent ->
                 assertEquals("core.base", parent)
                 listOf("option", "json", "option")
             }
-            assertEquals(listOf("json", "option"), children)
+            assertEquals(listOf("json", "option", "project_child"), children)
         }
     }
 }

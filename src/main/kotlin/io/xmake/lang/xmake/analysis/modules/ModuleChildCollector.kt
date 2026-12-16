@@ -1,94 +1,62 @@
 package io.xmake.lang.xmake.analysis.modules
 
 import com.intellij.openapi.progress.ProgressManager
-import com.intellij.openapi.vfs.VirtualFile
 import java.io.File
 
 internal object ModuleChildCollector {
 
-    fun collect(root: ModuleSearchRoot, parentPath: String, currentFileStem: String?): List<String> =
-        root.virtualFile?.let { collect(it, parentPath, currentFileStem) }
-            ?: root.localPath?.let { collectLocal(it, parentPath, currentFileStem) }
-            ?: emptyList()
-
-    private fun collect(
-        root: VirtualFile,
-        parentPath: String,
-        currentFileStem: String?
-    ): List<String> {
-        val parentDir = if (parentPath.isBlank()) {
-            root
-        } else {
-            root.findFileByRelativePath(parentPath.replace('.', '/'))
-        }
-        if (parentDir == null || !parentDir.isDirectory) {
-            return emptyList()
-        }
-
-        ProgressManager.checkCanceled()
-        val children = parentDir.children
-        ProgressManager.checkCanceled()
-        return collectChildModuleNames(
-            children = children.asIterable(),
-            parentPath = parentPath,
-            currentFileStem = currentFileStem,
-            directoryName = { child -> if (child.isDirectory) child.name else null },
-            luaFileStem = { child ->
-                child
-                    .takeUnless { it.isDirectory }
-                    ?.takeIf { it.extension.equals("lua", ignoreCase = true) }
-                    ?.nameWithoutExtension
-            }
-        )
-    }
-
-    private fun collectLocal(
-        root: String,
-        parentPath: String,
-        currentFileStem: String?
-    ): List<String> {
-        val parentDir = if (parentPath.isBlank()) {
-            File(root)
-        } else {
-            File(root, parentPath.replace('.', File.separatorChar))
-        }
-        if (!parentDir.isDirectory) {
-            return emptyList()
-        }
-
-        ProgressManager.checkCanceled()
-        val children = parentDir.listFiles().orEmpty()
-        ProgressManager.checkCanceled()
-        return collectChildModuleNames(
-            children = children.asIterable(),
-            parentPath = parentPath,
-            currentFileStem = currentFileStem,
-            directoryName = { child -> if (child.isDirectory) child.name else null },
-            luaFileStem = { child ->
-                child
-                    .takeIf { it.isFile }
-                    ?.takeIf { it.extension.equals("lua", ignoreCase = true) }
-                    ?.nameWithoutExtension
-            }
-        )
-    }
-
-    private inline fun <T> collectChildModuleNames(
-        children: Iterable<T>,
+    /** A directory and a Lua file of the same name contribute the same path segment. */
+    fun collect(
+        roots: List<ModuleSearchRoot>,
         parentPath: String,
         currentFileStem: String?,
-        directoryName: (T) -> String?,
-        luaFileStem: (T) -> String?
+        extensionChildModules: Collection<String> = emptyList(),
     ): List<String> {
-        val excludeCurrentFileStem = parentPath.isBlank()
-        return children
-            .mapNotNull { child ->
-                ProgressManager.checkCanceled()
-                directoryName(child) ?: luaFileStem(child)?.takeUnless {
-                    excludeCurrentFileStem && it == currentFileStem
+        val relativePath = parentPath.takeUnless { it.isBlank() }?.replace('.', '/')
+        val excludedStem = if (relativePath == null) currentFileStem else null
+        val names = extensionChildModules.toMutableSet()
+        for (root in roots) {
+            ProgressManager.checkCanceled()
+            root.forEachChild(relativePath) { name, isDirectory ->
+                if (isDirectory) {
+                    names += name
+                } else if (name.endsWith(".lua", ignoreCase = true)) {
+                    val stem = name.substringBeforeLast('.')
+                    if (stem != excludedStem) names += stem
                 }
             }
-            .distinct()
-            .sorted()
+        }
+        return names.sorted()
+    }
+
+    private inline fun ModuleSearchRoot.forEachChild(
+        relativePath: String?,
+        visit: (name: String, isDirectory: Boolean) -> Unit,
+    ) {
+        val root = virtualFile
+        if (root != null) {
+            val parent = if (relativePath == null) root else root.findFileByRelativePath(relativePath)
+            if (parent == null || !parent.isDirectory) return
+            val children = parent.children
+            ProgressManager.checkCanceled()
+            for (child in children) {
+                ProgressManager.checkCanceled()
+                visit(child.name, child.isDirectory)
+            }
+            return
+        }
+
+        val path = localPath ?: return
+        val parent = if (relativePath == null) File(path) else File(path, relativePath)
+        if (!parent.isDirectory) return
+        val children = parent.listFiles().orEmpty()
+        ProgressManager.checkCanceled()
+        for (child in children) {
+            ProgressManager.checkCanceled()
+            when {
+                child.isDirectory -> visit(child.name, true)
+                child.isFile -> visit(child.name, false)
+            }
+        }
     }
 }

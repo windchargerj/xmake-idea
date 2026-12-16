@@ -14,11 +14,12 @@ class ModuleChildCollectorTest : XMakeTestCase() {
         myFixture.addFileToProject("beta/nested.lua", "")
         myFixture.addFileToProject("ignored.txt", "")
 
+        val root = ModuleSearchRoot(
+            virtualFile = currentFile.virtualFile.parent,
+            source = ModuleSearchRootSource.SCRIPT_DIRECTORY,
+        )
         val children = ModuleChildCollector.collect(
-            root = ModuleSearchRoot(
-                virtualFile = currentFile.virtualFile.parent,
-                source = ModuleSearchRootSource.SCRIPT_DIRECTORY,
-            ),
+            roots = listOf(root),
             parentPath = "",
             currentFileStem = "current",
         )
@@ -35,11 +36,12 @@ class ModuleChildCollectorTest : XMakeTestCase() {
             File(parent, "alpha").mkdir()
             File(parent, "ignored.txt").writeText("")
 
+            val searchRoot = ModuleSearchRoot(
+                localPath = root.path,
+                source = ModuleSearchRootSource.ROOTDIR_ABSOLUTE,
+            )
             val children = ModuleChildCollector.collect(
-                root = ModuleSearchRoot(
-                    localPath = root.path,
-                    source = ModuleSearchRootSource.ROOTDIR_ABSOLUTE,
-                ),
+                roots = listOf(searchRoot),
                 parentPath = "foo.bar",
                 currentFileStem = "zeta",
             )
