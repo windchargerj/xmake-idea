@@ -33,16 +33,16 @@ class UnjudgedDescriptionFilesTest : XMakeTestCase() {
         )
         // Only the theme opens its scope here: the place alone tells the others.
         val programDirectory = publishInstallation(
-            *files.map { (path, unjudged) -> path to (if (unjudged && path.startsWith("themes/")) "theme(\"dark\")" else "") }.toTypedArray(),
+            *files.map { (path, skipChecks) -> path to (if (skipChecks && path.startsWith("themes/")) "theme(\"dark\")" else "") }.toTypedArray(),
         )
 
-        files.forEach { (path, unjudged) ->
+        files.forEach { (path, skipChecks) ->
             val psi = requireNotNull(
                 LocalFileSystem.getInstance().refreshAndFindFileByIoFile(File(programDirectory, path))
                     ?.let { PsiManager.getInstance(project).findFile(it) },
             ) { "no PSI for $path" }
 
-            assertEquals(path, unjudged, UnjudgedDescriptionFiles.holds(psi))
+            assertEquals(path, skipChecks, shouldSkipDescriptionChecks(psi))
         }
     }
 
@@ -69,7 +69,7 @@ class UnjudgedDescriptionFilesTest : XMakeTestCase() {
                     ),
                 ),
             )
-            assertTrue(UnjudgedDescriptionFiles.holds(modulePsi))
+            assertTrue(shouldSkipDescriptionChecks(modulePsi))
 
             publishXMakeApis(
                 XMakeApis(
@@ -80,7 +80,7 @@ class UnjudgedDescriptionFilesTest : XMakeTestCase() {
                     descriptionFiles = listOf(moduleScript.path),
                 ),
             )
-            assertFalse(UnjudgedDescriptionFiles.holds(modulePsi))
+            assertFalse(shouldSkipDescriptionChecks(modulePsi))
         } finally {
             root.deleteRecursively()
         }
@@ -117,8 +117,8 @@ class UnjudgedDescriptionFilesTest : XMakeTestCase() {
                     ?.let { PsiManager.getInstance(project).findFile(it) },
             )
 
-            // Before the snapshot names this installation, files under it are judged normally.
-            assertFalse(UnjudgedDescriptionFiles.holds(modulePsi))
+            // Description checks apply until the catalog identifies the installation directory.
+            assertFalse(shouldSkipDescriptionChecks(modulePsi))
 
             publishXMakeApis(
                 XMakeApis(
@@ -126,9 +126,9 @@ class UnjudgedDescriptionFilesTest : XMakeTestCase() {
                 ),
             )
 
-            assertTrue(UnjudgedDescriptionFiles.holds(modulePsi))
-            assertTrue(UnjudgedDescriptionFiles.holds(corePsi))
-            assertFalse(UnjudgedDescriptionFiles.holds(rulePsi))
+            assertTrue(shouldSkipDescriptionChecks(modulePsi))
+            assertTrue(shouldSkipDescriptionChecks(corePsi))
+            assertFalse(shouldSkipDescriptionChecks(rulePsi))
 
             publishXMakeApis(
                 XMakeApis(
@@ -136,7 +136,7 @@ class UnjudgedDescriptionFilesTest : XMakeTestCase() {
                 ),
             )
 
-            assertFalse(UnjudgedDescriptionFiles.holds(modulePsi))
+            assertFalse(shouldSkipDescriptionChecks(modulePsi))
         } finally {
             root.deleteRecursively()
         }

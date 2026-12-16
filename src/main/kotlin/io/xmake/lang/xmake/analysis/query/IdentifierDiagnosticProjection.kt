@@ -3,11 +3,11 @@ package io.xmake.lang.xmake.analysis.query
 import io.xmake.lang.lua.analysis.validation.IdentifierValidationIssue
 import io.xmake.lang.lua.analysis.validation.IdentifierValidationSeverity
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.classification.identifier.IdentifierResolutionStatus
+import io.xmake.lang.xmake.analysis.classification.identifier.NameResolutionIssue
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnostic
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticKind
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticSeverity
-import io.xmake.lang.xmake.analysis.facts.IdentifierFactSnapshot
+import io.xmake.lang.xmake.analysis.facts.IdentifierFacts
 import io.xmake.lang.xmake.analysis.location.toRequiredSemanticLocation
 
 internal object IdentifierDiagnosticProjection {
@@ -16,11 +16,11 @@ internal object IdentifierDiagnosticProjection {
      *  diagnosis; an unresolved name is the fallback when no rule matched. */
     fun diagnostics(
         element: LuaIdentifier,
-        analysis: IdentifierFactSnapshot,
+        facts: IdentifierFacts,
         validationIssue: IdentifierValidationIssue?
     ): List<XMakeDiagnostic> {
         validationIssue?.toDiagnostic(element)?.let { return listOf(it) }
-        return listOfNotNull(analysis.unresolvedDiagnostic(element))
+        return listOfNotNull(facts.unresolvedDiagnostic(element))
     }
 
     private fun IdentifierValidationIssue.toDiagnostic(fallbackElement: LuaIdentifier): XMakeDiagnostic {
@@ -41,16 +41,16 @@ internal object IdentifierDiagnosticProjection {
         )
     }
 
-    private fun IdentifierFactSnapshot.unresolvedDiagnostic(element: LuaIdentifier): XMakeDiagnostic? {
+    private fun IdentifierFacts.unresolvedDiagnostic(element: LuaIdentifier): XMakeDiagnostic? {
         val name = element.name
-        val (kind, message) = when (resolutionStatus) {
-            IdentifierResolutionStatus.UNRESOLVED_VARIABLE ->
+        val (kind, message) = when (nameIssue) {
+            NameResolutionIssue.UNRESOLVED_VARIABLE ->
                 XMakeDiagnosticKind.UNRESOLVED_VARIABLE to "Unresolved variable '$name'"
 
-            IdentifierResolutionStatus.UNRESOLVED_FUNCTION ->
+            NameResolutionIssue.UNRESOLVED_FUNCTION ->
                 XMakeDiagnosticKind.UNRESOLVED_FUNCTION to "Unresolved function '$name'"
 
-            IdentifierResolutionStatus.RESOLVED -> return null
+            null -> return null
         }
         return XMakeDiagnostic(
             location = element.toRequiredSemanticLocation(),

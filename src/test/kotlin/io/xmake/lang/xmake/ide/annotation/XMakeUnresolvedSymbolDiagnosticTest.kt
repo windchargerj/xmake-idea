@@ -1,7 +1,12 @@
 package io.xmake.lang.xmake.ide.annotation
 
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticKind
+import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.query.IdentifierSemanticQuery
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.lang.xmake.catalog.toTestCatalog
@@ -25,7 +30,9 @@ class XMakeUnresolvedSymbolDiagnosticTest : XMakeTestCase() {
             local bad = y
             """.trimIndent()
         }.highlighting {
-            errorAt("y").contains("Unresolved variable 'y'")
+            onlyErrorsAt("y")
+            semanticErrorAt("y").contains("Unresolved variable 'y'")
+            noWarnings()
         }
     }
 
@@ -47,10 +54,13 @@ class XMakeUnresolvedSymbolDiagnosticTest : XMakeTestCase() {
             if true then
                 local scoped = 1
             end
-            local bad = scoped
+            local bad = <caret>scoped
             """.trimIndent()
         }.highlighting {
-            errorAt("scoped").contains("Unresolved variable 'scoped'")
+            onlyErrorsAt("scoped")
+            semanticErrorAt("scoped").contains("Unresolved variable 'scoped'")
+            caretHasError()
+            noWarnings()
         }
     }
 
@@ -92,19 +102,29 @@ class XMakeUnresolvedSymbolDiagnosticTest : XMakeTestCase() {
 
     /** The verdict returns with the catalog, the file itself unchanged. */
     fun testUnresolvedReturnsWithTheRuntimeCatalog() {
-        val source = FakeXMakeCatalogSource()
-        val scenario = codeWithApiAndBuiltinCalls()
-        useCatalog(source)
-
-        scenario.highlighting {
+        clearApiCatalog()
+        codeWithApiAndBuiltinCalls().highlighting {
             clean()
         }
 
-        publishRuntimeApiTypes()
+        val api = project.xmakeApi
+        val identifiers = PsiTreeUtil.findChildrenOfType(myFixture.file, LuaIdentifier::class.java)
+        val call = identifiers.single { it.name == "zz_unknown_call" }
+        val variable = identifiers.single { it.name == "y" }
+        fun diagnosticsOf(element: LuaIdentifier) = requireNotNull(IdentifierSemanticQuery.view(element)).diagnostics
 
-        scenario.highlighting {
-            errorAt("zz_unknown_call").contains("Unresolved function 'zz_unknown_call'")
-            errorAt("y").contains("Unresolved variable 'y'")
+        assertFalse(api.isRuntimeCatalogReady)
+        assertTrue(diagnosticsOf(call).isEmpty())
+        assertTrue(diagnosticsOf(variable).isEmpty())
+
+        myFixture.highlightAfterCatalogChange({ publishRuntimeApiTypes() }) {
+            assertTrue(api.isRuntimeCatalogReady)
+            assertEquals(XMakeDiagnosticKind.UNRESOLVED_FUNCTION, diagnosticsOf(call).single().kind)
+            assertEquals(XMakeDiagnosticKind.UNRESOLVED_VARIABLE, diagnosticsOf(variable).single().kind)
+        }.apply {
+            onlyErrorsAt("zz_unknown_call", "y")
+            semanticErrorAt("zz_unknown_call").contains("Unresolved function 'zz_unknown_call'")
+            semanticErrorAt("y").contains("Unresolved variable 'y'")
             noWarnings()
         }
     }
@@ -135,7 +155,9 @@ class XMakeUnresolvedSymbolDiagnosticTest : XMakeTestCase() {
             missing.field = 1
             """.trimIndent()
         }.highlighting {
-            errorAt("missing").contains("Unresolved variable 'missing'")
+            onlyErrorsAt("missing")
+            semanticErrorAt("missing").contains("Unresolved variable 'missing'")
+            noWarnings()
         }
     }
 
@@ -182,6 +204,9 @@ class XMakeUnresolvedSymbolDiagnosticTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         }.highlighting {
+            onlyErrorsAt("set_project")
+            semanticErrorAt("set_project").contains("not available in script domain")
+            noWarnings()
             noMessageAtCaretStartingWith("Unresolved ")
         }
     }
@@ -203,10 +228,13 @@ class XMakeUnresolvedSymbolDiagnosticTest : XMakeTestCase() {
             for _, name in ipairs({"pthread", "dl"}) do
                 local copy = name
             end
-            local bad = name
+            local bad = <caret>name
             """.trimIndent()
         }.highlighting {
-            errorAt("name").contains("Unresolved variable 'name'")
+            onlyErrorsAt("name")
+            semanticErrorAt("name").contains("Unresolved variable 'name'")
+            caretHasError()
+            noWarnings()
         }
     }
 
@@ -216,10 +244,13 @@ class XMakeUnresolvedSymbolDiagnosticTest : XMakeTestCase() {
             for i = 1, 3 do
                 local copy = i
             end
-            local bad = i
+            local bad = <caret>i
             """.trimIndent()
         }.highlighting {
-            errorAt("i").contains("Unresolved variable 'i'")
+            onlyErrorsAt("i")
+            semanticErrorAt("i").contains("Unresolved variable 'i'")
+            caretHasError()
+            noWarnings()
         }
     }
 

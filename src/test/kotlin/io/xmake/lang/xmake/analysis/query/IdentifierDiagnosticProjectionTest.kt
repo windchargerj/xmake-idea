@@ -4,10 +4,10 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.analysis.validation.IdentifierValidationIssue
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.classification.identifier.IdentifierResolutionStatus
+import io.xmake.lang.xmake.analysis.classification.identifier.NameResolutionIssue
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticKind
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticSeverity
-import io.xmake.lang.xmake.analysis.facts.IdentifierFactSnapshot
+import io.xmake.lang.xmake.analysis.facts.IdentifierFacts
 
 class IdentifierDiagnosticProjectionTest : XMakeTestCase() {
 
@@ -24,8 +24,8 @@ class IdentifierDiagnosticProjectionTest : XMakeTestCase() {
         ).first { it.name == "source" }
         val diagnostic = IdentifierDiagnosticProjection.diagnostics(
             fallback,
-            snapshot(
-                resolutionStatus = IdentifierResolutionStatus.UNRESOLVED_VARIABLE
+            identifierFacts(
+                nameIssue = NameResolutionIssue.UNRESOLVED_VARIABLE
             ),
             IdentifierValidationIssue(
                 message = "Invalid source usage",
@@ -44,7 +44,7 @@ class IdentifierDiagnosticProjectionTest : XMakeTestCase() {
         val fallback = identifierAtCaret("local copy = val<caret>ue")
         val diagnostic = IdentifierDiagnosticProjection.diagnostics(
             fallback,
-            snapshot(),
+            identifierFacts(),
             IdentifierValidationIssue(
                 message = "Invalid value",
                 availableScopes = emptyList()
@@ -62,7 +62,7 @@ class IdentifierDiagnosticProjectionTest : XMakeTestCase() {
 
         val diagnostic = IdentifierDiagnosticProjection.diagnostics(
             fallback,
-            snapshot(),
+            identifierFacts(),
             IdentifierValidationIssue(
                 message = "Invalid stale source",
                 availableScopes = emptyList(),
@@ -82,14 +82,14 @@ class IdentifierDiagnosticProjectionTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertTrue(IdentifierDiagnosticProjection.diagnostics(element, snapshot(), null).isEmpty())
+        assertTrue(IdentifierDiagnosticProjection.diagnostics(element, identifierFacts(), null).isEmpty())
     }
 
     fun testUnresolvedVariableMapsExactKindAndMessage() {
         val element = identifierAtCaret("local copy = val<caret>ue")
         val diagnostic = IdentifierDiagnosticProjection.diagnostics(
             element,
-            snapshot(resolutionStatus = IdentifierResolutionStatus.UNRESOLVED_VARIABLE),
+            identifierFacts(nameIssue = NameResolutionIssue.UNRESOLVED_VARIABLE),
             null
         ).single()
 
@@ -101,7 +101,7 @@ class IdentifierDiagnosticProjectionTest : XMakeTestCase() {
         val element = identifierAtCaret("set_miss<caret>ing()")
         val diagnostic = IdentifierDiagnosticProjection.diagnostics(
             element,
-            snapshot(resolutionStatus = IdentifierResolutionStatus.UNRESOLVED_FUNCTION),
+            identifierFacts(nameIssue = NameResolutionIssue.UNRESOLVED_FUNCTION),
             null
         ).single()
 
@@ -109,12 +109,12 @@ class IdentifierDiagnosticProjectionTest : XMakeTestCase() {
         assertEquals("Unresolved function 'set_missing'", diagnostic.message)
     }
 
-    private fun snapshot(
-        resolutionStatus: IdentifierResolutionStatus = IdentifierResolutionStatus.RESOLVED
-    ): IdentifierFactSnapshot =
-        IdentifierFactSnapshot(
+    private fun identifierFacts(
+        nameIssue: NameResolutionIssue? = null
+    ): IdentifierFacts =
+        IdentifierFacts(
             classificationKind = null,
-            resolutionStatus = resolutionStatus,
-            callableInfo = null
+            nameIssue = nameIssue,
+            call = null
         )
 }

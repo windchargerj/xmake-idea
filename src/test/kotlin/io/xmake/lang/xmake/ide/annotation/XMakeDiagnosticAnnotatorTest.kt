@@ -14,10 +14,13 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
             """
         }.highlighting {
             onlyErrorsAt("set_showmenu", "unknown_api")
+            semanticErrorAt("set_showmenu").contains("not available in description domain")
+            semanticErrorAt("unknown_api").contains("Unresolved function 'unknown_api'")
             errorsAre(HighlightInfoType.WRONG_REF)
             noWarnings()
         }
     }
+
     /** xmake still runs the deprecated aliases of includes and warns; Kotlin renders a
      *  deprecated symbol struck through, and so does the editor here. */
     fun testDeprecatedRootApiIsStruckThrough() {
@@ -57,21 +60,23 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
             clean()
         }
     }
-    fun testAVisibleLocalDeclarationAnswersACall() {
+
+    fun testLocalFunctionShadowsAnOutOfScopeApi() {
         code {
             """
-            local set_policy = function(name, value) end
-            set_policy("missing.policy", true)
+            local set_showmenu = function(enabled) end
+            set_showmenu(true)
             """
         }.highlighting {
             clean()
         }
     }
+
     fun testScriptDomainReportsDescriptionApiErrors() {
-        fun assertScriptDomainApiError(source: String, apiName: String, message: String? = null) {
+        fun assertScriptDomainApiError(source: String, apiName: String) {
             code { source.trimIndent() }.highlighting {
                 onlyErrorsAt(apiName)
-                message?.let { errorAt(apiName).contains(it) }
+                semanticErrorAt(apiName).contains("API '$apiName' is not available in script domain")
                 noWarnings()
             }
         }
@@ -95,7 +100,6 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
             target_end()
             """,
             apiName = "set_project",
-            message = "not available in script domain",
         )
     }
 
@@ -107,6 +111,7 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
         """
     }.highlighting {
         onlyErrorsAt("set_project")
+        semanticErrorAt("set_project").contains("not available in configuration domain (package)")
         noWarnings()
     }
 
@@ -168,31 +173,43 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
         clean()
     }
 
-    fun testInvalidTargetNameReportsEntryErrorWithoutCascadingToTargetEnd() {
-        fun assertInvalidTargetName(source: String, message: String) {
-            code { source.trimIndent() }.highlighting {
-                onlyErrorsAt("target")
-                errorAt("target").contains(message)
-                noWarnings()
-            }
-        }
-
-        assertInvalidTargetName(
-            """
-            target()
+    fun testTargetWithoutArgumentsSelectsTheTargetRoot() = code {
+        """
+            tar<caret>get()
                 set_kind("binary")
+                add_defines("SHARED")
             target_end()
-            """,
-            message = "requires a name",
-        )
-        assertInvalidTargetName(
-            """
+            set_project("demo")
+            target("app")
+                add_files("src/*.c")
+            target_end()
+        """
+    }.highlighting {
+        clean()
+        caretHas(XMakeTextAttributes.XMAKE_LUA_CONFIGURATION_DOMAIN_API)
+    }
+
+    fun testExplicitNilIsNotAZeroArgumentTargetSelection() = code {
+        """
+            target(nil)
+            set_project("demo")
+        """
+    }.highlighting {
+        onlyErrorsAt("target")
+        semanticErrorAt("target").contains("target() name must be a string")
+        noWarnings()
+    }
+
+    fun testEmptyTargetNameReportsEntryErrorWithoutCascadingToTargetEnd() = code {
+        """
             target("")
                 set_kind("binary")
             target_end()
-            """,
-            message = "must not be empty",
-        )
+        """
+    }.highlighting {
+        onlyErrorsAt("target")
+        semanticErrorAt("target").contains("target() name must not be empty")
+        noWarnings()
     }
 
     fun testConditionalTargetScopeAllowsTargetEnd() = code {
@@ -220,7 +237,7 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
             target_end()
         """
     }.highlighting {
-        onlyErrorsAt("option_end")
+        onlyErrorsAt("option_end", "target_end")
         noWarnings()
     }
 
@@ -235,7 +252,7 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
         clean()
     }
 
-    fun testMismatchedDomainEndDoesNotTerminateCurrentScope() = code {
+    fun testMismatchedDomainEndClosesCurrentScopeForTheStatementsAfterIt() = code {
         """
             target("demo")
                 option_end()
@@ -243,7 +260,7 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
             target_end()
         """
     }.highlighting {
-        onlyErrorsAt("option_end")
+        onlyErrorsAt("option_end", "target_end")
         noWarnings()
     }
 
@@ -341,13 +358,15 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
 
     fun testGotoCannotJumpIntoLocalScope() = code {
         """
-            goto done
+            goto do<caret>ne
             local value = 1
             ::done::
+            print(value)
         """
     }.highlighting {
         onlyErrorsAt("done")
-        errorAt("done").contains("jumps into the domain")
+        caretHasError()
+        semanticErrorAt("done").contains("jumps into the domain of local 'value'")
         noWarnings()
     }
 
@@ -355,12 +374,13 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
         """
             ::done::
             local function worker()
-                goto done
+                goto do<caret>ne
             end
         """
     }.highlighting {
         onlyErrorsAt("done")
-        errorAt("done").contains("not visible")
+        caretHasError()
+        semanticErrorAt("done").contains("not visible")
         noWarnings()
     }
 
@@ -368,12 +388,13 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
         """
             ::done::
             do
-                ::done::
+                ::do<caret>ne::
             end
         """
     }.highlighting {
         onlyErrorsAt("done")
-        errorAt("done").contains("conflicts")
+        caretHasError()
+        semanticErrorAt("done").contains("conflicts")
         noWarnings()
     }
 
@@ -387,6 +408,9 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
                 target_end()
             """
         }.highlighting {
+            onlyErrorsAt("add_files")
+            semanticErrorAt("add_files").contains("not available in script domain")
+            noWarnings()
             caretHasError()
             caretDoesNotHave(
                 XMakeTextAttributes.XMAKE_LUA_DESCRIPTION_API_CALL,
@@ -452,6 +476,7 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
         }.highlighting {
             onlyErrorsAt("set_showmenu")
             errorAt("set_showmenu").contains("not available in configuration domain (target)")
+            noWarnings()
         }
     }
 
@@ -488,6 +513,7 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
             """
         }.highlighting {
             onlyErrorsAt("set_showmenu")
+            noWarnings()
         }
     }
 
@@ -517,6 +543,7 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
         }.highlighting {
             onlyErrorsAt("add_requires")
             errorAt("add_requires").contains("not available in configuration domain (target)")
+            noWarnings()
         }
     }
 
@@ -535,6 +562,7 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
         }.highlighting {
             onlyErrorsAt("add_files")
             errorAt("add_files").contains("not available in script domain")
+            noWarnings()
         }
     }
 
@@ -546,6 +574,7 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
         }.highlighting {
             onlyErrorsAt("shwomenu")
             errorAt("shwomenu").contains("""unknown shwomenu for option("fast")""")
+            noWarnings()
         }
     }
 
@@ -557,6 +586,7 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
         }.highlighting {
             onlyErrorsAt("showmenu")
             errorAt("showmenu").contains("""unknown showmenu for target("demo")""")
+            noWarnings()
         }
     }
 

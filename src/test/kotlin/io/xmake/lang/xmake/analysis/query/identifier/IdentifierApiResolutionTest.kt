@@ -4,7 +4,7 @@ import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticKind
 import io.xmake.lang.xmake.analysis.query.IdentifierSemanticQuery
-import io.xmake.lang.xmake.analysis.query.reference.IdentifierReferenceDeclarationResolution
+import io.xmake.lang.xmake.analysis.query.reference.ReferenceTarget
 import io.xmake.lang.xmake.analysis.query.reference.IdentifierReferenceQuery
 import io.xmake.lang.xmake.catalog.api.ApiModel
 
@@ -54,7 +54,7 @@ class IdentifierApiResolutionTest : XMakeTestCase() {
 
         assertNoApiResolution(identifier)
         val referenceSemantics = IdentifierReferenceQuery.semantics(identifier)
-        assertNull(referenceSemantics.declaration)
+        assertNull(referenceSemantics.target)
         assertFalse(referenceSemantics.isReferenceCandidate)
     }
 
@@ -73,7 +73,7 @@ class IdentifierApiResolutionTest : XMakeTestCase() {
 
         assertNoApiResolution(identifier)
         val referenceSemantics = IdentifierReferenceQuery.semantics(identifier)
-        assertNull(referenceSemantics.declaration)
+        assertNull(referenceSemantics.target)
         assertFalse(referenceSemantics.isReferenceCandidate)
     }
 
@@ -122,10 +122,8 @@ class IdentifierApiResolutionTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertFalse(
-            IdentifierSemanticQuery.view(identifier)?.diagnostics.orEmpty()
-                .any { it.kind == XMakeDiagnosticKind.UNRESOLVED_FUNCTION }
-        )
+        assertNoApiResolution(identifier)
+        assertTrue(requireNotNull(IdentifierSemanticQuery.view(identifier)).diagnostics.isEmpty())
     }
 
     fun testLocalImportCaptureKeepsLocalModuleWhenLaterImportUsesSameName() {
@@ -190,10 +188,9 @@ class IdentifierApiResolutionTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertTrue(
-            IdentifierSemanticQuery.view(identifier)?.diagnostics.orEmpty()
-                .any { it.kind == XMakeDiagnosticKind.UNRESOLVED_FUNCTION }
-        )
+        assertNoApiResolution(identifier)
+        val diagnostic = requireNotNull(IdentifierSemanticQuery.view(identifier)).diagnostics.single()
+        assertEquals(XMakeDiagnosticKind.UNRESOLVED_FUNCTION, diagnostic.kind)
     }
 
     fun testMemberCallDoesNotUseBareNameAvailabilityValidation() {
@@ -208,19 +205,17 @@ class IdentifierApiResolutionTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertFalse(
-            IdentifierSemanticQuery.view(identifier)?.diagnostics.orEmpty()
-                .any { it.kind == XMakeDiagnosticKind.VALIDATION_ERROR }
-        )
+        assertNoApiResolution(identifier)
+        assertTrue(requireNotNull(IdentifierSemanticQuery.view(identifier)).diagnostics.isEmpty())
     }
 
     private fun requireApiResolution(identifier: LuaIdentifier): ApiModel {
-        val declaration = IdentifierReferenceQuery.declarationResolution(identifier)
-        val api = (declaration as? IdentifierReferenceDeclarationResolution.Api)?.api
+        val declaration = IdentifierReferenceQuery.resolve(identifier)
+        val api = (declaration as? ReferenceTarget.Api)?.api
         return requireNotNull(api) { "Expected `${identifier.text}` to resolve to an API" }
     }
 
     private fun assertNoApiResolution(identifier: LuaIdentifier) {
-        assertFalse(IdentifierReferenceQuery.declarationResolution(identifier) is IdentifierReferenceDeclarationResolution.Api)
+        assertFalse(IdentifierReferenceQuery.resolve(identifier) is ReferenceTarget.Api)
     }
 }

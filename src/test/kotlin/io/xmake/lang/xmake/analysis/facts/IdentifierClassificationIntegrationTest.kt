@@ -1,11 +1,11 @@
 package io.xmake.lang.xmake.analysis.facts
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.classification.call.CallAnalysisSource
+import io.xmake.lang.xmake.analysis.classification.call.CallSource
 import io.xmake.lang.xmake.analysis.classification.identifier.LuaHostIdentifierClassification
 import io.xmake.lang.xmake.analysis.classification.identifier.StructuralIdentifierClassification
 import io.xmake.lang.xmake.analysis.classification.identifier.XMakeOverlayIdentifierClassification
-import io.xmake.lang.xmake.analysis.context.PsiApiLookupContext
+import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.script.instances.InstanceType
@@ -32,7 +32,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertEquals(XMakeType.Instance(InstanceType("target")), IdentifierTypeInference.inferType(identifier, PsiApiLookupContext.forIdentifier(identifier)))
+        assertEquals(XMakeType.Instance(InstanceType("target")), IdentifierTypeInference.inferType(identifier, LookupContext.forIdentifier(identifier)))
     }
 
     fun testClassifiesAliasedVerifiedHookReceiverAsInstanceMethod() {
@@ -47,7 +47,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val analysis = IdentifierAnalysisEntry.forElement(identifier)
+        val analysis = IdentifierFacts.forElement(identifier)
         assertEquals(XMakeOverlayIdentifierClassification.INSTANCE_METHOD, analysis.classificationKind)
     }
 
@@ -61,7 +61,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val analysis = IdentifierAnalysisEntry.forElement(identifier)
+        val analysis = IdentifierFacts.forElement(identifier)
         assertEquals(XMakeOverlayIdentifierClassification.DESCRIPTION_API_CALL, analysis.classificationKind)
     }
 
@@ -74,7 +74,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val analysis = IdentifierAnalysisEntry.forElement(identifier)
+        val analysis = IdentifierFacts.forElement(identifier)
         assertEquals(StructuralIdentifierClassification.CONFIGURATION_DOMAIN_END, analysis.classificationKind)
     }
 
@@ -88,7 +88,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val analysis = IdentifierAnalysisEntry.forElement(identifier)
+        val analysis = IdentifierFacts.forElement(identifier)
         assertEquals(StructuralIdentifierClassification.NAMESPACE_ENTRY, analysis.classificationKind)
     }
 
@@ -102,7 +102,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val analysis = IdentifierAnalysisEntry.forElement(identifier)
+        val analysis = IdentifierFacts.forElement(identifier)
         assertEquals(StructuralIdentifierClassification.NAMESPACE_END, analysis.classificationKind)
     }
 
@@ -117,7 +117,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val analysis = IdentifierAnalysisEntry.forElement(identifier)
+        val analysis = IdentifierFacts.forElement(identifier)
         assertEquals(XMakeOverlayIdentifierClassification.SCRIPT_BUILTIN_FUNCTION_CALL, analysis.classificationKind)
     }
 
@@ -128,8 +128,8 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val callable = requireNotNull(CallableClassificationAnalyzer.classify(identifier))
-        assertEquals(CallAnalysisSource.STABLE_PSI, callable.source)
+        val callable = requireNotNull(CallClassifier.classify(identifier))
+        assertEquals(CallSource.STABLE_PSI, callable.source)
         assertEquals(XMakeOverlayIdentifierClassification.MODULE_CALL, callable.kind)
     }
 
@@ -145,8 +145,8 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val callable = requireNotNull(CallableClassificationAnalyzer.classify(identifier))
-        assertEquals(CallAnalysisSource.STABLE_PSI, callable.source)
+        val callable = requireNotNull(CallClassifier.classify(identifier))
+        assertEquals(CallSource.STABLE_PSI, callable.source)
         assertEquals(XMakeOverlayIdentifierClassification.MODULE_CALL, callable.kind)
     }
 
@@ -169,11 +169,11 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val callable = requireNotNull(CallableClassificationAnalyzer.classify(identifier))
-        assertEquals(CallAnalysisSource.STABLE_PSI, callable.source)
+        val callable = requireNotNull(CallClassifier.classify(identifier))
+        assertEquals(CallSource.STABLE_PSI, callable.source)
         assertEquals(XMakeOverlayIdentifierClassification.MODULE_CALL, callable.kind)
 
-        val analysis = IdentifierAnalysisEntry.forElement(identifier)
+        val analysis = IdentifierFacts.forElement(identifier)
         assertEquals(XMakeOverlayIdentifierClassification.MODULE_CALL, analysis.classificationKind)
     }
 
@@ -190,7 +190,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
                 """.trimIndent()
             )
 
-            val callable = CallableClassificationAnalyzer.classify(identifier)
+            val callable = CallClassifier.classify(identifier)
             assertNotSame(XMakeOverlayIdentifierClassification.MODULE_CALL, callable?.kind)
         }
 
@@ -207,7 +207,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertNull(CallableClassificationAnalyzer.classify(identifier))
+        assertNull(CallClassifier.classify(identifier))
     }
 
     fun testKeepsMemberReferenceAssignmentAsTableField() {
@@ -221,7 +221,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val analysis = IdentifierAnalysisEntry.forElement(identifier)
+        val analysis = IdentifierFacts.forElement(identifier)
         assertEquals(LuaHostIdentifierClassification.TABLE_FIELD, analysis.classificationKind)
     }
 
@@ -238,7 +238,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val analysis = IdentifierAnalysisEntry.forElement(identifier)
+        val analysis = IdentifierFacts.forElement(identifier)
         assertEquals(StructuralIdentifierClassification.CONFIGURATION_DOMAIN_ENTRY, analysis.classificationKind)
     }
 
@@ -250,17 +250,17 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val callable = CallableClassificationAnalyzer.classify(identifier)
+        val callable = CallClassifier.classify(identifier)
         assertFalse(callable?.kind is StructuralIdentifierClassification)
     }
 
     fun testBareTargetRecoveryHeadClassifiesAsNonStableStructuralFact() {
         val identifier = identifierAtCaret("tar<caret>get")
 
-        val callable = requireNotNull(CallableClassificationAnalyzer.classify(identifier))
+        val callable = requireNotNull(CallClassifier.classify(identifier))
         assertEquals(StructuralIdentifierClassification.CONFIGURATION_DOMAIN_ENTRY, callable.kind)
-        assertEquals(CallAnalysisSource.EDITOR_RECOVERY, callable.source)
-        assertFalse(callable.isStableFact)
+        assertEquals(CallSource.EDITOR_RECOVERY, callable.source)
+        assertFalse(callable.isFromStablePsi)
     }
 
     fun testIncompleteMemberTargetRecoveryDoesNotClassifyAsStructural() {
@@ -271,7 +271,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val callable = CallableClassificationAnalyzer.classify(identifier)
+        val callable = CallClassifier.classify(identifier)
         assertFalse(callable?.kind is StructuralIdentifierClassification)
     }
 
@@ -283,7 +283,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val callable = CallableClassificationAnalyzer.classify(identifier)
+        val callable = CallClassifier.classify(identifier)
         assertFalse(callable?.kind is StructuralIdentifierClassification)
     }
 
@@ -298,7 +298,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val callable = CallableClassificationAnalyzer.classify(identifier)
+        val callable = CallClassifier.classify(identifier)
         assertFalse(callable?.kind is StructuralIdentifierClassification)
     }
 
@@ -306,7 +306,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
         publishXMakeApis(XMakeApis())
         val identifier = identifierAtCaret("tar<caret>get(\"demo\")")
 
-        val callable = requireNotNull(CallableClassificationAnalyzer.classify(identifier))
+        val callable = requireNotNull(CallClassifier.classify(identifier))
         assertEquals(StructuralIdentifierClassification.CONFIGURATION_DOMAIN_ENTRY, callable.kind)
     }
 

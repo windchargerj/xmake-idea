@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.analysis.validation.identifier
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.classification.call.CallAnalysis
+import io.xmake.lang.xmake.analysis.classification.call.CallClassification
 import io.xmake.lang.xmake.analysis.classification.identifier.XMakeOverlayIdentifierClassification
 
 class XMakeApiCallValidationTest : XMakeTestCase() {
@@ -16,7 +16,7 @@ class XMakeApiCallValidationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertNull(XMakeApiCallValidation.validate(identifier, callableInfo = null))
+        assertNull(XMakeApiCallValidation.validate(identifier, call = null))
     }
 
     fun testSetProjectAfterOpenOptionScopeStaysRootOnly() {
@@ -29,7 +29,7 @@ class XMakeApiCallValidationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val issue = XMakeApiCallValidation.validate(identifier, callableInfo = null)
+        val issue = XMakeApiCallValidation.validate(identifier, call = null)
 
         assertNotNull(issue)
         assertTrue(requireNotNull(issue).message.contains("API 'set_project' is not available"))
@@ -45,7 +45,7 @@ class XMakeApiCallValidationTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         )
-        val overlayCallable = CallAnalysis(
+        val overlayCallable = CallClassification(
             kind = XMakeOverlayIdentifierClassification.FUNCTION_CALL
         )
 

@@ -39,6 +39,18 @@ class DiagnosticAnnotationPresentationTest : XMakeTestCase() {
         assertEquals(identifier.textRange, range)
     }
 
+    fun testEmptyAndOutOfFileRangesFallBackToTheIdentifier() {
+        val identifier = identifierAtCaret("""set_<caret>project("demo")""")
+        val start = identifier.textRange.startOffset
+        val ranges = listOf(TextRange(start, start), TextRange(start, identifier.containingFile.textLength + 1))
+        for (range in ranges) {
+            assertEquals(
+                identifier.textRange,
+                DiagnosticAnnotationPresentation.range(diagnostic(identifier, range = range), identifier),
+            )
+        }
+    }
+
     fun testSameFileRangeOutsideCurrentElementReturnsNull() {
         val identifier = identifierAtCaret("""set_<caret>project("demo")""")
         val outsideRange = TextRange(identifier.textRange.endOffset, identifier.textRange.endOffset + 1)

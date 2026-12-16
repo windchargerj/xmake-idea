@@ -1,16 +1,17 @@
 package io.xmake.lang.xmake.analysis.classification.identifier
 
+import io.xmake.lang.xmake.analysis.facts.IdentifierFacts
 import junit.framework.TestCase
 
 class IdentifierClassificationResultTest : TestCase() {
 
     fun testRejectsUnresolvedClassificationKind() {
         try {
-            IdentifierClassificationResult(
+            IdentifierFacts(
                 classificationKind = LuaHostIdentifierClassification.FUNCTION_CALL,
-                resolutionStatus = IdentifierResolutionStatus.UNRESOLVED_FUNCTION
+                nameIssue = NameResolutionIssue.UNRESOLVED_FUNCTION
             )
-            fail("Expected IdentifierClassificationResult to reject classificationKind for unresolved status")
+            fail("Expected IdentifierFacts to reject a classification alongside a name issue")
         } catch (error: IllegalStateException) {
             assertTrue(error.message.orEmpty().contains("classificationKind to be null"))
             assertTrue(error.message.orEmpty().contains("UNRESOLVED_FUNCTION"))

@@ -2,7 +2,7 @@ package io.xmake.lang.xmake.analysis.classification.call
 
 import io.xmake.lang.xmake.analysis.classification.identifier.StructuralIdentifierClassification
 import io.xmake.lang.xmake.analysis.classification.identifier.XMakeOverlayIdentifierClassification
-import io.xmake.lang.xmake.analysis.context.CrossDomainVisibleInterfaces
+import io.xmake.lang.xmake.analysis.lookup.CrossDomainVisibleInterfaces
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall

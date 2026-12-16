@@ -15,8 +15,8 @@ import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.xmake.analysis.classification.identifier.IdentifierClassificationKind
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnostic
-import io.xmake.lang.xmake.analysis.facts.IdentifierAnalysisEntry
-import io.xmake.lang.xmake.analysis.validation.identifier.IdentifierValidationAnalyzer
+import io.xmake.lang.xmake.analysis.facts.IdentifierFacts
+import io.xmake.lang.xmake.analysis.validation.identifier.IdentifierValidation
 
 /** The editor-facing semantics of one identifier, computed once for both its diagnostics and
  *  its highlight classification. */
@@ -40,27 +40,22 @@ internal object IdentifierSemanticQuery {
         val file = element.containingFile ?: return null
         if (!file.isValid || file.project !== project) return null
 
-        val analysis = IdentifierAnalysisEntry.forElement(element)
-        val validationIssue = IdentifierValidationAnalyzer.validate(element, analysis.callableInfo)
+        val facts = IdentifierFacts.forElement(element)
+        val validationIssue = IdentifierValidation.validate(element, facts.call)
         val syntaxErrors = syntaxErrorsOf(file)
-        val precededByRecovery = syntaxErrors.hasRecoveryBefore(element.textRange.startOffset)
         val diagnostics = when {
-            validationIssue != null && !precededByRecovery ->
-                IdentifierDiagnosticProjection.diagnostics(element, analysis, validationIssue)
-            validationIssue != null -> emptyList()
-            precededByRecovery || element.isInStatementWithSyntaxError(syntaxErrors) -> emptyList()
-            else -> IdentifierDiagnosticProjection.diagnostics(element, analysis, null)
+            syntaxErrors.hasRecoveryBefore(element.textRange.startOffset) -> emptyList()
+            validationIssue == null && element.isInStatementWithSyntaxError(syntaxErrors) -> emptyList()
+            else -> IdentifierDiagnosticProjection.diagnostics(element, facts, validationIssue)
         }
+
         return IdentifierSemanticView(
             diagnostics = diagnostics,
-            classification = analysis.classificationKind.takeIf {
-                validationIssue == null && !analysis.resolutionStatus.isUnresolved
-            },
+            classification = facts.classificationKind.takeIf { validationIssue == null },
         )
     }
 
-    /** The file's parser errors, read once per pass. The annotator asks for every identifier, so
-     *  a walk of the file per identifier would make one pass cost identifiers times file size. */
+    // The annotator visits every identifier. Scan the file once per PSI revision.
     private fun syntaxErrorsOf(file: PsiFile): SyntaxErrors =
         CachedValuesManager.getCachedValue(file, SYNTAX_ERRORS) {
             CachedValueProvider.Result.create(
@@ -69,8 +64,7 @@ internal object IdentifierSemanticQuery {
             )
         }
 
-    /** An unresolved name inside a statement that has a syntax error is not evidence of a typo:
-     *  the parser invented the member's place, as it does for a half-typed `target:name`. */
+    // Incomplete syntax such as `target:name` makes unresolved names unreliable within the statement.
     private fun LuaIdentifier.isInStatementWithSyntaxError(syntaxErrors: SyntaxErrors): Boolean {
         if (syntaxErrors.isEmpty) return false
         val statement = outermostStatement() ?: return false
@@ -86,29 +80,23 @@ internal object IdentifierSemanticQuery {
 
     private class SyntaxErrors(errors: List<PsiErrorElement>) {
 
-        /** Where each parser error of the recovery kind starts, `<missing` or `extraneous input`.
-         *  Recovery after an unclosed call hangs the statements that follow into that call, so
-         *  the scope the recovered tree reports for them is not the scope xmake would load. An
-         *  error of that kind before the identifier silences its verdicts. The rule is wide on
-         *  purpose: a silenced check costs a missed hint, a verdict on a recovered tree costs a
-         *  red name that is not wrong in the file the user meant to write. */
-        private val recoveryStarts = errors
+        // Recovery can place all later statements inside an unclosed call, changing their scope.
+        private val firstRecoveryOffset = errors.asSequence()
             .filter { it.isRecovery() }
-            .map { it.textRange.startOffset }
-            .sorted()
+            .minOfOrNull { it.textRange.startOffset }
 
         private val ranges = errors.map { it.textRange }
 
         val isEmpty: Boolean
             get() = ranges.isEmpty()
 
-        fun hasRecoveryBefore(offset: Int): Boolean = recoveryStarts.any { it < offset }
+        fun hasRecoveryBefore(offset: Int): Boolean = firstRecoveryOffset?.let { it < offset } ?: false
 
         fun hasErrorInside(range: TextRange): Boolean = ranges.any(range::contains)
     }
 
     private fun PsiErrorElement.isRecovery(): Boolean {
-        val description = errorDescription.orEmpty()
+        val description = errorDescription
         return description.startsWith("<missing") || description.startsWith("extraneous input")
     }
 }

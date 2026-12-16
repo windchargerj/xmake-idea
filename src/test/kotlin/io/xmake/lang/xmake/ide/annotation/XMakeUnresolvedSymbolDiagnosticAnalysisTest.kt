@@ -2,8 +2,14 @@ package io.xmake.lang.xmake.ide.annotation
 
 import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.xmake.analysis.context.domainState
+import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticKind
+import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.query.IdentifierSemanticQuery
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
+import io.xmake.lang.xmake.catalog.api.DomainKind
+import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.project.language.XMakeApis
 
 /**
@@ -51,7 +57,9 @@ class XMakeUnresolvedSymbolDiagnosticAnalysisTest : XMakeTestCase() {
                 """,
             )
         }.highlighting {
-            errorAt("join_typo").contains("Unresolved function 'join_typo'")
+            onlyErrorsAt("join_typo")
+            semanticErrorAt("join_typo").contains("Unresolved function 'join_typo'")
+            noWarnings()
         }
     }
 
@@ -167,7 +175,7 @@ class XMakeUnresolvedSymbolDiagnosticAnalysisTest : XMakeTestCase() {
         }
     }
 
-    fun testVerifiedMemberReturnInstanceMethodsAreNotUnresolved() {
+    fun testUnknownMemberReturnTypesDoNotCauseUnresolvedMethodErrors() {
         code {
             targetHook(
                 body = """
@@ -231,7 +239,9 @@ class XMakeUnresolvedSymbolDiagnosticAnalysisTest : XMakeTestCase() {
         code {
             targetHook(body = """local value = name()""")
         }.highlighting {
-            errorAt("name").contains("Unresolved function 'name'")
+            onlyErrorsAt("name")
+            semanticErrorAt("name").contains("Unresolved function 'name'")
+            noWarnings()
         }
     }
 
@@ -273,7 +283,10 @@ class XMakeUnresolvedSymbolDiagnosticAnalysisTest : XMakeTestCase() {
                 """,
             )
         }.highlighting {
+            onlyErrorsAt("extra")
+            caretHasError()
             caretHasMessage("Unresolved function 'extra'")
+            noWarnings()
         }
     }
 
@@ -288,7 +301,9 @@ class XMakeUnresolvedSymbolDiagnosticAnalysisTest : XMakeTestCase() {
                 """,
             )
         }.highlighting {
-            errorAt("encode").contains("Unresolved function 'encode'")
+            onlyErrorsAt("encode")
+            semanticErrorAt("encode").contains("Unresolved function 'encode'")
+            noWarnings()
         }
     }
 
@@ -405,8 +420,10 @@ class XMakeUnresolvedSymbolDiagnosticAnalysisTest : XMakeTestCase() {
             set_kindx("binary")
             """.trimIndent()
         }.highlighting {
-            errorAt("addon").contains("Unresolved function 'addon'")
-            errorAt("set_kindx").contains("Unresolved function 'set_kindx'")
+            onlyErrorsAt("addon", "set_kindx")
+            semanticErrorAt("addon").contains("Unresolved function 'addon'")
+            semanticErrorAt("set_kindx").contains("Unresolved function 'set_kindx'")
+            noWarnings()
         }
     }
 
@@ -451,7 +468,9 @@ class XMakeUnresolvedSymbolDiagnosticAnalysisTest : XMakeTestCase() {
                 """,
             )
         }.highlighting {
-            errorAt("json").contains("Unresolved variable 'json'")
+            onlyErrorsAt("json")
+            semanticErrorAt("json").contains("Unresolved variable 'json'")
+            noWarnings()
         }
     }
 
@@ -479,13 +498,17 @@ class XMakeUnresolvedSymbolDiagnosticAnalysisTest : XMakeTestCase() {
         code {
             targetHook(body = """local encoded = encode({})""")
         }.highlighting {
-            errorAt("encode").contains("Unresolved function 'encode'")
+            onlyErrorsAt("encode")
+            semanticErrorAt("encode").contains("Unresolved function 'encode'")
+            noWarnings()
         }
 
         code {
             targetHook(body = """local encoded = json.encode({})""")
         }.highlighting {
-            errorAt("json").contains("Unresolved variable 'json'")
+            onlyErrorsAt("json")
+            semanticErrorAt("json").contains("Unresolved variable 'json'")
+            noWarnings()
         }
     }
 
@@ -538,7 +561,9 @@ class XMakeUnresolvedSymbolDiagnosticAnalysisTest : XMakeTestCase() {
             includes("helpers.lua")
             """.trimIndent()
         }.highlighting {
-            errorAt("helper_plain").contains("Unresolved function 'helper_plain'")
+            onlyErrorsAt("helper_plain")
+            semanticErrorAt("helper_plain").contains("Unresolved function 'helper_plain'")
+            noWarnings()
         }
     }
 
@@ -555,7 +580,9 @@ class XMakeUnresolvedSymbolDiagnosticAnalysisTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         }.highlighting {
-            errorAt("helper_plain").contains("Unresolved function 'helper_plain'")
+            onlyErrorsAt("helper_plain")
+            semanticErrorAt("helper_plain").contains("Unresolved function 'helper_plain'")
+            noWarnings()
         }
     }
 
@@ -577,7 +604,9 @@ class XMakeUnresolvedSymbolDiagnosticAnalysisTest : XMakeTestCase() {
         code {
             """check_cflags("-Wall", "")"""
         }.highlighting {
-            errorAt("check_cflags").contains("Unresolved function 'check_cflags'")
+            onlyErrorsAt("check_cflags")
+            semanticErrorAt("check_cflags").contains("Unresolved function 'check_cflags'")
+            noWarnings()
         }
     }
 
@@ -634,10 +663,12 @@ class XMakeUnresolvedSymbolDiagnosticAnalysisTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         }.highlighting {
-            errorAt("set_kindx").contains("Unresolved function 'set_kindx'")
-            errorAt("set_formatsx").contains("Unresolved function 'set_formatsx'")
-            errorAt("set_kind").contains("configuration domain (xpack)")
-            errorAt("target_end").contains("configuration domain (xpack)")
+            onlyErrorsAt("set_kindx", "set_formatsx", "set_kind", "target_end")
+            semanticErrorAt("set_kindx").contains("Unresolved function 'set_kindx'")
+            semanticErrorAt("set_formatsx").contains("Unresolved function 'set_formatsx'")
+            semanticErrorAt("set_kind").contains("configuration domain (xpack)")
+            semanticErrorAt("target_end").contains("configuration domain (xpack)")
+            noWarnings()
         }
     }
 
@@ -659,29 +690,43 @@ class XMakeUnresolvedSymbolDiagnosticAnalysisTest : XMakeTestCase() {
             xpack("demo", {formatsx = "zip"})
             """.trimIndent()
         }.highlighting {
-            errorAt("formatsx").contains("""unknown formatsx for xpack("demo")""")
+            onlyErrorsAt("formatsx")
+            semanticErrorAt("formatsx").contains("""unknown formatsx for xpack("demo")""")
+            noWarnings()
         }
     }
 
     fun testDomainModelCacheRecomputesWhenRuntimeScopeKindsArrive() {
-        val scenario = code {
+        code {
             """
             includes("@builtin/xpack")
             xpack("demo")
-                set_formats("zip")
+                set_for<caret>mats("zip")
             xpack_end()
             """.trimIndent()
+        }.highlighting {
+            onlyErrorsAt("xpack", "set_formats", "xpack_end")
+            semanticErrorAt("set_formats").contains("not available in description domain")
+            semanticErrorAt("xpack_end").contains("Unresolved function 'xpack_end'")
+            semanticErrorAt("xpack").contains("Unresolved function 'xpack'")
+            noWarnings()
         }
 
-        scenario.highlighting {
-            errorAt("xpack").contains("Unresolved function 'xpack'")
-        }
+        val formats = identifierAtCaret()
+        val api = project.xmakeApi
+        assertFalse("xpack" in api.projectScopeKinds)
+        assertEquals(DomainKind.DESCRIPTION, formats.domainState().domain)
+        val before = requireNotNull(IdentifierSemanticQuery.view(formats))
+        assertEquals(XMakeDiagnosticKind.VALIDATION_ERROR, before.diagnostics.single().kind)
 
-        publishXPackCatalog()
-
-        scenario.highlighting {
-            clean()
-        }
+        myFixture.highlightAfterCatalogChange(::publishXPackCatalog) {
+            assertTrue("xpack" in api.projectScopeKinds)
+            val state = formats.domainState()
+            assertEquals(DomainKind.CONFIGURATION, state.domain)
+            assertEquals(ConfigurationDomainType.Custom("xpack"), state.configurationType)
+            val after = requireNotNull(IdentifierSemanticQuery.view(formats))
+            assertTrue(after.diagnostics.toString(), after.diagnostics.isEmpty())
+        }.clean()
     }
 
     fun testUnavailableCatalogKeepsPreviousSilenceForRuntimeScopeCalls() {
@@ -725,6 +770,8 @@ class XMakeUnresolvedSymbolDiagnosticAnalysisTest : XMakeTestCase() {
                 target_end()
                 """.trimIndent()
             }.highlighting {
+                onlyErrorsAt("set_kindx", "set_project")
+                noWarnings()
                 errorAt("set_kindx").contains("Unresolved function 'set_kindx'")
                 errorAt("set_project").contains("configuration domain (target)")
             }
@@ -737,7 +784,9 @@ class XMakeUnresolvedSymbolDiagnosticAnalysisTest : XMakeTestCase() {
             unknown_root_call()
             """.trimIndent()
         }.highlighting {
-            errorAt("unknown_root_call").contains("Unresolved function 'unknown_root_call'")
+            onlyErrorsAt("unknown_root_call")
+            semanticErrorAt("unknown_root_call").contains("Unresolved function 'unknown_root_call'")
+            noWarnings()
         }
     }
 

@@ -28,7 +28,7 @@ class IdentifierReferenceQueryTest : XMakeTestCase() {
         val semantics = IdentifierReferenceQuery.semantics(identifier)
 
         assertTrue(semantics.isReferenceCandidate)
-        assertNotNull(semantics.declaration)
+        assertNotNull(semantics.target)
     }
 
     fun testReferenceProjectionKeepsUnresolvedFunctionReferenceAsReferenceCandidate() {
@@ -41,7 +41,7 @@ class IdentifierReferenceQueryTest : XMakeTestCase() {
         val semantics = IdentifierReferenceQuery.semantics(identifier)
 
         assertTrue(semantics.isReferenceCandidate)
-        assertNull(semantics.declaration)
+        assertNull(semantics.target)
     }
 
     fun testReferenceProjectionRejectsEditorRecoveryCallHeads() {

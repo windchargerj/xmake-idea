@@ -2,9 +2,9 @@ package io.xmake.lang.xmake.analysis.facts
 
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.analysis.calls.LuaCallSyntaxKind
-import io.xmake.lang.xmake.analysis.classification.call.CallAnalysisSource
+import io.xmake.lang.xmake.analysis.classification.call.CallSource
 import io.xmake.lang.xmake.analysis.classification.identifier.IdentifierClassificationKind
-import io.xmake.lang.xmake.analysis.classification.identifier.IdentifierResolutionStatus
+import io.xmake.lang.xmake.analysis.classification.identifier.NameResolutionIssue
 import io.xmake.lang.xmake.analysis.classification.identifier.LuaHostIdentifierClassification
 import io.xmake.lang.xmake.analysis.classification.identifier.XMakeOverlayIdentifierClassification
 import io.xmake.lang.xmake.analysis.query.reference.IdentifierReferenceQuery
@@ -20,14 +20,14 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
 
     fun testDescriptionScopeCallGateLimitsToDescriptionAndConfigurationDomains() {
         assertTrue(
-            XMakeCallableClassificationAnalyzer.allowsDescriptionScopeCallClassification(DomainKind.DESCRIPTION)
+            CallClassifier.allowsScopeCalls(DomainKind.DESCRIPTION)
         )
         assertTrue(
-            XMakeCallableClassificationAnalyzer.allowsDescriptionScopeCallClassification(DomainKind.CONFIGURATION)
+            CallClassifier.allowsScopeCalls(DomainKind.CONFIGURATION)
         )
         listOf(DomainKind.SCRIPT, DomainKind.UNKNOWN).forEach { currentScope ->
             assertFalse(
-                XMakeCallableClassificationAnalyzer.allowsDescriptionScopeCallClassification(currentScope)
+                CallClassifier.allowsScopeCalls(currentScope)
             )
         }
     }
@@ -86,7 +86,7 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
     }
 
     fun testClassifiesLocalFunctionCall() {
-        val analysis = classificationAtCaret(
+        val analysis = factsAtCaret(
             """
             local function greet()
             end
@@ -105,7 +105,7 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
             end
             """.trimIndent()
         )
-        val analysis = classificationAtCaret(
+        val analysis = factsAtCaret(
             """
             target("demo")
                 on_load(function (target)
@@ -119,7 +119,7 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
         assertEquals(XMakeOverlayIdentifierClassification.FUNCTION_CALL, analysis.classificationKind)
     }
 
-    fun testImportedSyntheticFactsRemainResolvedWithoutDeclarationPayload() {
+    fun testImportedModuleValueResolvesWithoutACallClassification() {
         val identifier = identifierAtCaret(
             """
             target("demo")
@@ -131,13 +131,11 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val classification = IdentifierAnalysisEntry.forElement(identifier)
-        val facts = IdentifierAnalysisEntry.forElement(identifier)
+        val facts = IdentifierFacts.forElement(identifier)
 
-        assertEquals(IdentifierResolutionStatus.RESOLVED, classification.resolutionStatus)
-        assertEquals(IdentifierResolutionStatus.RESOLVED, facts.resolutionStatus)
-        assertNull(classification.classificationKind)
+        assertEquals(null, facts.nameIssue)
         assertNull(facts.classificationKind)
+        assertNull(facts.call)
     }
 
     fun testClassifiesEditorRecoveryLocalFunctionCallHeadAsNonStableFact() {
@@ -149,8 +147,8 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertNull(IdentifierAnalysisEntry.forElement(identifier).classificationKind)
-        assertEquals(CallAnalysisSource.EDITOR_RECOVERY, CallableClassificationAnalyzer.classify(identifier)?.source)
+        assertNull(IdentifierFacts.forElement(identifier).classificationKind)
+        assertEquals(CallSource.EDITOR_RECOVERY, CallClassifier.classify(identifier)?.source)
         assertFalse(IdentifierReferenceQuery.semantics(identifier).isReferenceCandidate)
     }
 
@@ -163,9 +161,9 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val analysis = IdentifierAnalysisEntry.forElement(identifier)
+        val analysis = IdentifierFacts.forElement(identifier)
         assertNull(analysis.classificationKind)
-        assertEquals(IdentifierResolutionStatus.RESOLVED, analysis.resolutionStatus)
+        assertEquals(null, analysis.nameIssue)
     }
 
     fun testClassifiesDefaultBoundImportModuleCall() {
@@ -197,7 +195,7 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
     }
 
     fun testKnownModuleMemberCallTypoIsUnresolvedFunction() {
-        assertResolutionStatusAtCaret(
+        assertNameIssueAtCaret(
             """
             target("demo")
                 on_load(function (target)
@@ -206,7 +204,7 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
                 end)
             target_end()
             """.trimIndent(),
-            IdentifierResolutionStatus.UNRESOLVED_FUNCTION
+            NameResolutionIssue.UNRESOLVED_FUNCTION
         )
     }
 
@@ -259,7 +257,7 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
     }
 
     fun testUnknownReceiverMemberCallTypoIsNotUnresolvedFunction() {
-        assertResolutionStatusAtCaret(
+        assertNameIssueAtCaret(
             """
             target("demo")
                 on_load(function (target)
@@ -271,7 +269,7 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
                 end)
             target_end()
             """.trimIndent(),
-            IdentifierResolutionStatus.RESOLVED
+            null
         )
     }
 
@@ -299,7 +297,7 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
         )
 
         assertNull(
-            XMakeCallableClassificationAnalyzer.analyzeDirectCall(identifier, LuaCallSyntaxKind.MemberCall),
+            CallClassifier.classifyDirect(identifier, LuaCallSyntaxKind.MemberCall),
         )
     }
 
@@ -314,24 +312,24 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
     }
 
     fun testClassifiesUnresolvedVariable() {
-        assertResolutionStatusAtCaret(
+        assertNameIssueAtCaret(
             """
             local bad = miss<caret>ing
             """.trimIndent(),
-            IdentifierResolutionStatus.UNRESOLVED_VARIABLE
+            NameResolutionIssue.UNRESOLVED_VARIABLE
         )
     }
 
     private fun assertClassificationAtCaret(code: String, expectedKind: IdentifierClassificationKind?) {
-        assertEquals(expectedKind, classificationAtCaret(code).classificationKind)
+        assertEquals(expectedKind, factsAtCaret(code).classificationKind)
     }
 
-    private fun assertResolutionStatusAtCaret(code: String, expectedStatus: IdentifierResolutionStatus) {
+    private fun assertNameIssueAtCaret(code: String, expectedIssue: NameResolutionIssue?) {
         val identifier = identifierAtCaret(code)
 
-        assertEquals(expectedStatus, IdentifierAnalysisEntry.forElement(identifier).resolutionStatus)
+        assertEquals(expectedIssue, IdentifierFacts.forElement(identifier).nameIssue)
     }
 
-    private fun classificationAtCaret(code: String) =
-        IdentifierAnalysisEntry.forElement(identifierAtCaret(code))
+    private fun factsAtCaret(code: String) =
+        IdentifierFacts.forElement(identifierAtCaret(code))
 }

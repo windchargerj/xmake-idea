@@ -5,19 +5,20 @@ import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnostic
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticKind
+import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticSeverity
 import io.xmake.lang.xmake.analysis.query.reference.IdentifierReferenceQuery
-import io.xmake.lang.xmake.analysis.validation.identifier.IdentifierValidationAnalyzer
+import io.xmake.lang.xmake.analysis.validation.identifier.IdentifierValidation
 import java.util.concurrent.TimeUnit
 
 class IdentifierSemanticDiagnosticsTest : XMakeTestCase() {
 
     private fun diagnosticsOf(identifier: LuaIdentifier): List<XMakeDiagnostic> =
-        IdentifierSemanticQuery.view(identifier)?.diagnostics.orEmpty()
+        requireNotNull(IdentifierSemanticQuery.view(identifier)).diagnostics
 
     /** The identifier resolves to no declaration: the diagnostics below are about a name
      *  nothing answers. */
-    private fun unresolved(identifier: LuaIdentifier) {
-        assertNull(IdentifierReferenceQuery.declarationResolution(identifier))
+    private fun assertNoReferenceTarget(identifier: LuaIdentifier) {
+        assertNull(IdentifierReferenceQuery.resolve(identifier))
     }
 
     fun testScriptDomainSetProjectValidationDiagnostic() {
@@ -31,14 +32,23 @@ class IdentifierSemanticDiagnosticsTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val diagnostic = diagnosticsOf(identifier)
-            .single { it.kind == XMakeDiagnosticKind.VALIDATION_ERROR }
-
+        val diagnostic = diagnosticsOf(identifier).single()
+        assertEquals(XMakeDiagnosticSeverity.ERROR, diagnostic.severity)
         assertEquals(XMakeDiagnosticKind.VALIDATION_ERROR, diagnostic.kind)
         assertTrue(diagnostic.message.contains("script domain"))
         assertTrue(diagnostic.message.contains("Available in"))
         assertEquals(identifier.textRange.startOffset, requireNotNull(diagnostic.location.rangeStartOffset))
         assertEquals(identifier.textRange.endOffset, requireNotNull(diagnostic.location.rangeEndOffset))
+    }
+
+    fun testDeprecatedAliasReportsOneWarningOnTheCallName() {
+        val identifier = identifierAtCaret("""add_sub<caret>dirs("sub")""")
+        val diagnostic = diagnosticsOf(identifier).single()
+        assertEquals(XMakeDiagnosticKind.DEPRECATION, diagnostic.kind)
+        assertEquals(XMakeDiagnosticSeverity.WARNING, diagnostic.severity)
+        assertEquals("API 'add_subdirs' is deprecated, please use includes() instead", diagnostic.message)
+        assertEquals(identifier.textRange.startOffset, diagnostic.location.rangeStartOffset)
+        assertEquals(identifier.textRange.endOffset, diagnostic.location.rangeEndOffset)
     }
 
     fun testUnresolvedVariableDiagnostic() {
@@ -49,8 +59,9 @@ class IdentifierSemanticDiagnosticsTest : XMakeTestCase() {
         )
 
         val diagnostic = diagnosticsOf(identifier).single()
+        assertEquals(XMakeDiagnosticSeverity.ERROR, diagnostic.severity)
 
-        unresolved(identifier)
+        assertNoReferenceTarget(identifier)
         assertEquals(XMakeDiagnosticKind.UNRESOLVED_VARIABLE, diagnostic.kind)
         assertEquals("Unresolved variable 'y'", diagnostic.message)
     }
@@ -63,8 +74,9 @@ class IdentifierSemanticDiagnosticsTest : XMakeTestCase() {
         )
 
         val diagnostic = diagnosticsOf(identifier).single()
+        assertEquals(XMakeDiagnosticSeverity.ERROR, diagnostic.severity)
 
-        unresolved(identifier)
+        assertNoReferenceTarget(identifier)
         assertEquals(XMakeDiagnosticKind.UNRESOLVED_FUNCTION, diagnostic.kind)
         assertEquals("Unresolved function 'missing_api'", diagnostic.message)
     }
@@ -83,8 +95,9 @@ class IdentifierSemanticDiagnosticsTest : XMakeTestCase() {
         )
 
         val diagnostic = diagnosticsOf(identifier).single()
+        assertEquals(XMakeDiagnosticSeverity.ERROR, diagnostic.severity)
 
-        unresolved(identifier)
+        assertNoReferenceTarget(identifier)
         assertEquals(XMakeDiagnosticKind.UNRESOLVED_FUNCTION, diagnostic.kind)
         assertEquals("Unresolved function 'encode'", diagnostic.message)
         assertEquals(identifier.textRange.startOffset, requireNotNull(diagnostic.location.rangeStartOffset))
@@ -115,8 +128,9 @@ class IdentifierSemanticDiagnosticsTest : XMakeTestCase() {
     fun testMissingGotoRetainsLabelValidationDiagnostic() {
         val identifier = identifierAtCaret("goto miss<caret>ing")
 
-        val diagnostic = diagnosticsOf(identifier)
-            .single { it.kind == XMakeDiagnosticKind.VALIDATION_ERROR }
+        val diagnostic = diagnosticsOf(identifier).single()
+        assertEquals(XMakeDiagnosticSeverity.ERROR, diagnostic.severity)
+        assertEquals(XMakeDiagnosticKind.VALIDATION_ERROR, diagnostic.kind)
 
         assertTrue(diagnostic.message.contains("Label 'missing' is not visible"))
     }
@@ -138,7 +152,7 @@ class IdentifierSemanticDiagnosticsTest : XMakeTestCase() {
         val identifier = identifierAtCaret("set_<caret>project(\"demo\")")
 
         val analyzerFailure = AppExecutorUtil.getAppExecutorService().submit<Any> {
-            runCatching { IdentifierValidationAnalyzer.validate(identifier, null) }.exceptionOrNull()
+            runCatching { IdentifierValidation.validate(identifier, null) }.exceptionOrNull()
                 ?: "no failure"
         }.get(30, TimeUnit.SECONDS)
         val queryFailure = AppExecutorUtil.getAppExecutorService().submit<Any> {
@@ -155,7 +169,7 @@ class IdentifierSemanticDiagnosticsTest : XMakeTestCase() {
         configureXMakeLua("target(\"demo\")")
 
         assertFalse(identifier.isValid)
-        assertNull(IdentifierValidationAnalyzer.validate(identifier, null))
-        assertTrue(diagnosticsOf(identifier).isEmpty())
+        assertNull(IdentifierValidation.validate(identifier, null))
+        assertNull(IdentifierSemanticQuery.view(identifier))
     }
 }
