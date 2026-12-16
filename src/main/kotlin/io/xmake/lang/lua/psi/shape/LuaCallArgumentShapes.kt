@@ -33,7 +33,7 @@ object LuaCallArgumentShapes {
         call.arguments.getOrNull(index)?.toArgumentKind()
 
     fun hasStableArgumentList(call: LuaFunctionCall): Boolean =
-        PsiTreeUtil.findChildOfType(call, LuaArgs::class.java)?.let(::hasStableArgumentList) ?: false
+        call.firstArgumentList?.let(::hasStableArgumentList) ?: false
 
     fun hasStableArgumentList(args: LuaArgs): Boolean {
         val errorFree = PsiTreeUtil.processElements(args) { element ->
@@ -65,22 +65,24 @@ object LuaCallArgumentShapes {
             return this
         }
 
-        val functionDefinition = PsiTreeUtil.findChildOfType(this, LuaFunctionDefinition::class.java)
-            ?.takeIf { text.trim() == it.text }
-            ?: return null
-        return PsiTreeUtil.findChildOfType(functionDefinition, LuaFunctionBody::class.java)
+        val functionDefinition = PsiTreeUtil.getChildOfType(this, LuaFunctionDefinition::class.java) ?: return null
+        return PsiTreeUtil.getChildOfType(functionDefinition, LuaFunctionBody::class.java)
     }
 }
 
-/** The call this function is written directly as an argument of. */
-internal fun LuaFunctionBody.argumentCall(): LuaFunctionCall? {
-    var element: PsiElement = this
-    while (true) {
-        element = element.parent ?: return null
-        when (element) {
-            is LuaFunctionCall -> return element
-            is LuaFunctionDefinition, is LuaExpression, is LuaExpressionList, is LuaArgs -> Unit
-            else -> return null
-        }
+/** A function literal passed as an argument, excluding functions inside fields or indices. */
+internal fun LuaFunctionBody.directArgumentList(): LuaArgs? {
+    val definition = parent as? LuaFunctionDefinition ?: return null
+    val argument = definition.parent as? LuaExpression ?: return null
+    var container = argument.parent
+    // Parentheses preserve the function value. An index or a call on that value does not.
+    while (container !is LuaExpressionList) {
+        if (container.firstChild?.text != "(" || container.lastChild?.text != ")") return null
+        val grouped = container.parent as? LuaExpression ?: return null
+        container = grouped.parent
     }
+    return container.parent as? LuaArgs
 }
+
+internal fun LuaFunctionBody.argumentCall(): LuaFunctionCall? =
+    directArgumentList()?.parent as? LuaFunctionCall

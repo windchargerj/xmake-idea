@@ -47,6 +47,13 @@ class LuaGlobalCallTest : XMakeTestCase() {
         )
     }
 
+    fun testNestedCallsDoNotMakeTheOuterCallAChain() {
+        assertEquals(LuaGlobalCall.Direct("plain"), classifyGlobalCall(callNamed("plain{g(x)}", "plain")))
+        assertEquals(LuaGlobalCall.Direct("plain"), classifyGlobalCall(singleCall("plain -- comment\n (x)")))
+        val indexed = calls("plain[g(x)](y)").single { it.text == "plain[g(x)](y)" }
+        assertEquals(LuaGlobalCall.Excluded, classifyGlobalCall(indexed))
+    }
+
     fun testProvesLocalFunctionValueAndParameterShadows() {
         listOf(
             """

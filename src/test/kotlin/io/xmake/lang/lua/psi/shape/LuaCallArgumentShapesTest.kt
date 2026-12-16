@@ -55,6 +55,17 @@ class LuaCallArgumentShapesTest : XMakeTestCase() {
         assertNull(LuaCallArgumentShapes.argumentKind(call, 4))
     }
 
+    fun testNestedCallCannotSupplyItsStringToTheOuterTableOrIndex() {
+        for (source in listOf("f{g('inner')}", "f({g('inner')})")) {
+            val outer = call(source)
+            assertEquals(source, LuaCallArgumentKind.TABLE, LuaCallArgumentShapes.argumentKind(outer, 0))
+            assertNull(source, LuaCallArgumentShapes.firstStaticStringArgument(outer))
+            assertNull(source, LuaCallArgumentShapes.argumentKind(outer, 1))
+        }
+        val indexed = call("f[g('inner')] 'outer'")
+        assertEquals("outer", LuaCallArgumentShapes.firstStaticStringArgument(indexed))
+    }
+
     fun testArgumentKindKeepsDirectFunctionArgumentWithNestedTableAsFunction() {
         assertEquals(
             LuaCallArgumentKind.FUNCTION,

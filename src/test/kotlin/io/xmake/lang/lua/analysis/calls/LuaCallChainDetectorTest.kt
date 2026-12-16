@@ -65,6 +65,13 @@ class LuaCallChainDetectorTest : XMakeTestCase() {
         assertEquals(listOf(".", "."), chain.separators)
     }
 
+    fun testStringAndTableArgumentsStayOutOfTheMemberPath() {
+        val member = identifierAtCaret("""source.read "data":map{g(x)}.fi<caret>nish()""")
+        val chain = requireNotNull(LuaCallChainDetector.resolve(member))
+        assertEquals(listOf("source", "read", "map", "finish"), chain.pathSegments)
+        assertEquals(listOf(".", ":", "."), chain.separators)
+    }
+
     fun testResolvesTheFinalMemberAfterACall() {
         val identifier = identifierAtCaret(
             """

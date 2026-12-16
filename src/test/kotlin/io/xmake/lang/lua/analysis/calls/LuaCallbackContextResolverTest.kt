@@ -21,7 +21,7 @@ class LuaCallbackContextResolverTest : XMakeTestCase() {
             """
             outer(function(direct)
                 local nested = function(inner) end
-            end, { hook = function(field) end }, wrap(function(wrapped) end))
+            end, { hook = function(field) end }, wrap(function(wrapped) end), (function(grouped) end))
             """.trimIndent()
         )
         fun context(name: String): LuaCallbackCallContext? {
@@ -33,6 +33,21 @@ class LuaCallbackContextResolverTest : XMakeTestCase() {
         assertNull(context("inner"))
         assertNull(context("field"))
         assertEquals("wrap", context("wrapped")?.calleeName)
+        assertEquals("outer", context("grouped")?.calleeName)
+    }
+
+    fun testCallbackBelongsToTheInvocationReceivingIt() {
+        val file = configureXMakeLua(
+            "source(function(first) end):map(function(second) end)(function(third) end)",
+        )
+        fun callee(name: String): String? {
+            val parameter = requireNotNull(LuaCallbackContextResolver.resolveParameterContext(declaration(file, name)))
+            return LuaCallbackContextResolver.resolveCallContext(parameter.functionBody)?.calleeName
+        }
+
+        assertEquals("source", callee("first"))
+        assertEquals("map", callee("second"))
+        assertNull(callee("third"))
     }
 
     private fun declaration(file: PsiFile, name: String): LuaIdentifier =

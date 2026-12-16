@@ -21,16 +21,9 @@ internal object LuaMemberAccessDetector {
     private val LINE_BREAKS = charArrayOf('\n', '\r')
 
     fun findDirectMemberAccess(element: LuaIdentifier): LuaMemberAccess? {
-        val functionCall = PsiTreeUtil.getParentOfType(element, LuaFunctionCall::class.java) ?: return null
-        val (receiver, separator) = PsiTreeUtil.findChildrenOfType(functionCall, LuaIdentifier::class.java)
-            .asSequence()
-            .filter { it.parent === functionCall && it.textOffset < element.textOffset }
-            .sortedByDescending { it.textOffset }
-            .firstNotNullOfOrNull { candidate ->
-                LuaCallChainDetector.directMemberSeparator(candidate, element, functionCall)
-                    ?.let { separator -> candidate to separator }
-            }
-            ?: return null
+        val functionCall = element.parent as? LuaFunctionCall ?: return null
+        val receiver = PsiTreeUtil.getPrevSiblingOfType(element, LuaIdentifier::class.java) ?: return null
+        val separator = LuaCallChainDetector.directMemberSeparator(receiver, element, functionCall) ?: return null
 
         return LuaMemberAccess(receiver, separator)
     }

@@ -42,17 +42,18 @@ internal fun classifyGlobalCall(call: LuaFunctionCall): LuaGlobalCall {
     ApplicationManager.getApplication().assertReadAccessAllowed()
     ProgressManager.checkCanceled()
 
-    val (callee, file) = liveCallOf(call) ?: return LuaGlobalCall.Unknown
-    val argumentLists = ownArgumentListsOf(call)
+    val file = liveFileOf(call) ?: return LuaGlobalCall.Unknown
+    val argumentLists = call.argumentLists
     val args = argumentLists.firstOrNull() ?: return LuaGlobalCall.Unknown
     // An incomplete callback can spill into sibling argument lists. Only a stable
     // first list lets us distinguish a call chain from that recovery.
     val firstListStable = LuaCallArgumentShapes.hasStableArgumentList(args)
-    if (argumentLists.size > 1) {
-        if (argumentLists.all(LuaCallArgumentShapes::hasStableArgumentList)) {
-            return LuaGlobalCall.Excluded
+    if (firstListStable && argumentLists.size > 1) {
+        return if (argumentLists.drop(1).all(LuaCallArgumentShapes::hasStableArgumentList)) {
+            LuaGlobalCall.Excluded
+        } else {
+            LuaGlobalCall.Unknown
         }
-        if (firstListStable) return LuaGlobalCall.Unknown
     }
 
     if (hasRecoveryOutsideArguments(recoveryBoundaryOf(call), argumentLists)) {
@@ -63,10 +64,18 @@ internal fun classifyGlobalCall(call: LuaFunctionCall): LuaGlobalCall {
         ".", ":", "[" -> return LuaGlobalCall.Unknown
     }
 
-    val prefix = visibleLeavesBefore(call, args)
-    if (prefix.singleOrNull() !== callee) {
-        val memberAccess = prefix.drop(1).any { it.text == "." || it.text == ":" || it.text == "[" }
-        return if (memberAccess) LuaGlobalCall.Excluded else LuaGlobalCall.Unknown
+    // An indexed value is a member access. A parenthesized or missing target is uncertain.
+    val callee = args.calledFunction ?: return when (PsiTreeUtil.skipWhitespacesAndCommentsBackward(args)?.text) {
+        "]" -> LuaGlobalCall.Excluded
+        else -> LuaGlobalCall.Unknown
+    }
+    if (!callee.isValid || callee.containingFile !== file || callee.project !== file.project) {
+        return LuaGlobalCall.Unknown
+    }
+    when (PsiTreeUtil.skipWhitespacesAndCommentsBackward(callee)?.text) {
+        ".", ":" -> return LuaGlobalCall.Excluded
+        null -> Unit
+        else -> return LuaGlobalCall.Unknown
     }
     if (firstListStable && LuaPsiVisibleLeaves.nextWithin(args, call) != null) {
         return LuaGlobalCall.Unknown
@@ -78,31 +87,12 @@ internal fun classifyGlobalCall(call: LuaFunctionCall): LuaGlobalCall {
     return LuaGlobalCall.Direct(name)
 }
 
-private data class LiveCall(val callee: LuaIdentifier, val file: PsiFile)
-
-private fun liveCallOf(call: LuaFunctionCall): LiveCall? {
-    if (!call.isValid) {
-        return null
-    }
+private fun liveFileOf(call: LuaFunctionCall): PsiFile? {
+    if (!call.isValid) return null
     val project = call.project
-    if (project.isDisposed) {
-        return null
-    }
-    val file = call.containingFile ?: return null
-    if (!file.isValid || file.project !== project) {
-        return null
-    }
-
-    val callee = call.calledFunction
-        ?.takeIf { it.isValid && it.project === project && it.containingFile === file }
-        ?: return null
-    return LiveCall(callee, file)
+    if (project.isDisposed) return null
+    return call.containingFile?.takeIf { it.isValid && it.project === project }
 }
-
-private fun ownArgumentListsOf(call: LuaFunctionCall): List<LuaArgs> =
-    PsiTreeUtil.findChildrenOfType(call, LuaArgs::class.java)
-        .filter { it.parent === call }
-        .sortedBy { it.textOffset }
 
 private fun recoveryBoundaryOf(call: LuaFunctionCall): PsiElement =
     PsiTreeUtil.getParentOfType(
@@ -110,17 +100,6 @@ private fun recoveryBoundaryOf(call: LuaFunctionCall): PsiElement =
         LuaExpression::class.java,
         LuaStatement::class.java,
     ) ?: call
-
-private fun visibleLeavesBefore(call: LuaFunctionCall, boundary: LuaArgs): List<PsiElement> {
-    val result = mutableListOf<PsiElement>()
-    var leaf = LuaPsiVisibleLeaves.firstWithin(call)
-    while (leaf != null && leaf.textRange.startOffset < boundary.textRange.startOffset) {
-        ProgressManager.checkCanceled()
-        result += leaf
-        leaf = LuaPsiVisibleLeaves.nextWithin(leaf, call)
-    }
-    return result
-}
 
 private fun hasRecoveryOutsideArguments(scope: PsiElement, args: List<LuaArgs>): Boolean =
     !PsiTreeUtil.processElements(scope) { element ->

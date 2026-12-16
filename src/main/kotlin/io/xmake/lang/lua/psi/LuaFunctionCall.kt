@@ -7,22 +7,20 @@ import org.antlr.intellij.adaptor.psi.ANTLRPsiNode
 
 class LuaFunctionCall(node: ASTNode) : ANTLRPsiNode(node) {
 
-    /** The function this call invokes: `set_kind` in `set_kind("binary")`, `fileconfig`
-     *  in `target:fileconfig("a.c")`. The direct identifier before the first argument list,
-     *  never one that names an inner call or another receiver expression. */
-    val calledFunction: LuaIdentifier?
-        get() {
-            val argumentList = PsiTreeUtil.findChildOfType(this, LuaArgs::class.java) ?: return null
-            return PsiTreeUtil.findChildrenOfType(this, LuaIdentifier::class.java)
-                .asSequence()
-                .filter { it.parent === this && it.textRange.endOffset <= argumentList.textRange.startOffset }
-                .maxByOrNull { it.textOffset }
-        }
+    /** Lua groups a call chain into one node. In `a:b(x):c(y)` these are `(x)` and `(y)`. */
+    val argumentLists: List<LuaArgs>
+        get() = PsiTreeUtil.getChildrenOfTypeAsList(this, LuaArgs::class.java)
 
-    /** The name of the function this call invokes. */
+    val firstArgumentList: LuaArgs?
+        get() = PsiTreeUtil.getChildOfType(this, LuaArgs::class.java)
+
+    /** The first invocation in the chain supplies both [calledFunction] and [arguments]. */
+    val calledFunction: LuaIdentifier?
+        get() = firstArgumentList?.calledFunction
+
     val calleeName: String?
         get() = calledFunction?.name
 
     val arguments: List<PsiElement>
-        get() = PsiTreeUtil.findChildOfType(this, LuaArgs::class.java)?.arguments.orEmpty()
+        get() = firstArgumentList?.arguments.orEmpty()
 }

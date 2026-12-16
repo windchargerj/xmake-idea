@@ -2,9 +2,9 @@ package io.xmake.lang.lua.analysis.calls
 
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaArgs
+import io.xmake.lang.lua.psi.LuaExpression
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 
 internal data class LuaCallChain(
     val pathSegments: List<String>,
@@ -15,28 +15,17 @@ internal data class LuaCallChain(
 
 internal object LuaCallChainDetector {
 
-    private val CLOSERS = mapOf("(" to ')', "[" to ']', "{" to '}')
-
     fun resolve(identifier: LuaIdentifier): LuaCallChain? {
-        val functionCall = PsiTreeUtil.getParentOfType(identifier, LuaFunctionCall::class.java) ?: return null
-        PsiTreeUtil.findChildOfType(functionCall, LuaArgs::class.java) ?: return null
-
-        val candidates = PsiTreeUtil.findChildrenOfType(functionCall, LuaIdentifier::class.java)
-            .asSequence()
-            .filter { it.parent === functionCall }
-            .sortedBy { it.textOffset }
-            .toList()
-
-        if (candidates.size < 2 || identifier !in candidates) {
-            return null
-        }
+        val functionCall = identifier.parent as? LuaFunctionCall ?: return null
+        if (functionCall.firstArgumentList == null) return null
+        val candidates = PsiTreeUtil.getChildrenOfTypeAsList(functionCall, LuaIdentifier::class.java)
+        if (candidates.size < 2) return null
 
         val identifiers = mutableListOf(candidates.first())
         val separators = mutableListOf<String>()
         for (candidate in candidates.drop(1)) {
             val previous = identifiers.last()
-            if (candidate.textOffset <= previous.textOffset) continue
-            val separator = directMemberSeparator(previous, candidate, functionCall) ?: continue
+            val separator = directMemberSeparator(previous, candidate, functionCall) ?: break
             identifiers += candidate
             separators += separator
         }
@@ -50,34 +39,28 @@ internal object LuaCallChainDetector {
         )
     }
 
-    /** Ignore the contents of balanced arguments and indices when looking for a single separator. */
+    /** Only argument groups and indices can intervene before the next member separator. */
     internal fun directMemberSeparator(
         left: LuaIdentifier,
         right: LuaIdentifier,
         scope: LuaFunctionCall
     ): String? {
-        var leaf = LuaPsiVisibleLeaves.nextWithin(left, scope)
-        var separator: String? = null
-        val expectedClosers = mutableListOf<Char>()
-
-        while (leaf != null && leaf != right) {
-            val text = leaf.text
+        if (left.parent !== scope || right.parent !== scope) return null
+        var next = PsiTreeUtil.skipWhitespacesAndCommentsForward(left)
+        while (next != null) {
             when {
-                CLOSERS.containsKey(text) -> expectedClosers += CLOSERS.getValue(text)
-                text.length == 1 && text[0] in ")]}" -> if (expectedClosers.removeLastOrNull() != text[0]) return null
-                expectedClosers.isNotEmpty() -> Unit
-                text == "." || text == ":" -> if (separator != null) return null else separator = text
+                next is LuaArgs -> Unit
+                next.text == "[" -> {
+                    val index = PsiTreeUtil.skipWhitespacesAndCommentsForward(next) as? LuaExpression ?: return null
+                    next = PsiTreeUtil.skipWhitespacesAndCommentsForward(index) ?: return null
+                    if (next.text != "]") return null
+                }
+                next.text == "." || next.text == ":" ->
+                    return next.text.takeIf { PsiTreeUtil.skipWhitespacesAndCommentsForward(next) === right }
                 else -> return null
             }
-            leaf = LuaPsiVisibleLeaves.nextWithin(leaf, scope)
+            next = PsiTreeUtil.skipWhitespacesAndCommentsForward(next)
         }
-
-        return separator.takeIf { leaf == right && expectedClosers.isEmpty() }
+        return null
     }
 }
-
-internal val LuaIdentifier.isNestedCallQualifier: Boolean
-    get() {
-        val chain = LuaCallChainDetector.resolve(this) ?: return false
-        return chain.targetIdentifier !== this
-    }

@@ -8,8 +8,8 @@ import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaParameterList
 import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 import io.xmake.lang.lua.psi.LuaStatement
-import io.xmake.lang.lua.psi.LuaTableConstructor
 import io.xmake.lang.lua.psi.LuaVarargParameter
+import io.xmake.lang.lua.psi.shape.directArgumentList
 
 internal data class LuaCallbackParameterContext(
     val functionBody: LuaFunctionBody,
@@ -32,8 +32,12 @@ internal object LuaCallbackContextResolver {
         return recoverDetachedParameterContext(identifier)
     }
 
-    fun resolveCallContext(functionBody: LuaFunctionBody): LuaCallbackCallContext? =
-        resolveStrictCallContext(functionBody) ?: recoverDetachedCallContext(functionBody)
+    fun resolveCallContext(functionBody: LuaFunctionBody): LuaCallbackCallContext? {
+        val args = functionBody.directArgumentList() ?: return recoverDetachedCallContext(functionBody)
+        val call = args.parent as? LuaFunctionCall ?: return recoverDetachedCallContext(functionBody)
+        val callee = args.calledFunction ?: return null
+        return LuaCallbackCallContext(calleeName = callee.name, anchor = call)
+    }
 
     private fun recoverDetachedParameterContext(identifier: LuaIdentifier): LuaCallbackParameterContext? {
         val statement = PsiTreeUtil.getParentOfType(identifier, LuaStatement::class.java) ?: return null
@@ -50,31 +54,6 @@ internal object LuaCallbackContextResolver {
             return null
         }
         return LuaCallbackParameterContext(functionBody = functionBody, parameterIndex = 0)
-    }
-
-    private fun resolveStrictCallContext(functionBody: LuaFunctionBody): LuaCallbackCallContext? {
-        val callbackCall = PsiTreeUtil.getParentOfType(functionBody, LuaFunctionCall::class.java) ?: return null
-        val calleeName = callbackCall.calleeName ?: return null
-        if (!isDirectArgumentFunction(callbackCall, functionBody)) return null
-        return LuaCallbackCallContext(calleeName = calleeName, anchor = callbackCall)
-    }
-
-    /** Whether [functionBody] is the function value of an argument of [call], not a function
-     *  nested in a table field, another call, or a deeper function. */
-    private fun isDirectArgumentFunction(call: LuaFunctionCall, functionBody: LuaFunctionBody): Boolean {
-        var ancestor: PsiElement? = functionBody.parent
-        while (ancestor != null && ancestor !== call) {
-            if (ancestor is LuaFunctionBody || ancestor is LuaTableConstructor || ancestor is LuaFunctionCall) {
-                return false
-            }
-            ancestor = ancestor.parent
-        }
-        if (ancestor !== call) return false
-        return call.arguments.any { argument ->
-            var node: PsiElement? = functionBody
-            while (node != null && node !== argument) node = node.parent
-            node === argument
-        }
     }
 
     private fun recoverDetachedCallContext(functionBody: LuaFunctionBody): LuaCallbackCallContext? {
@@ -106,7 +85,7 @@ internal object LuaCallbackContextResolver {
                 ?.takeIf { it.text == "function" && it.textOffset <= functionBody.textRange.startOffset }
 
     private fun parameterIndex(functionBody: LuaFunctionBody, identifier: LuaIdentifier): Int? {
-        val parameterList = PsiTreeUtil.findChildOfType(functionBody, LuaParameterList::class.java) ?: return null
+        val parameterList = PsiTreeUtil.getChildOfType(functionBody, LuaParameterList::class.java) ?: return null
         // The name Lua 5.5 gives the vararg names a table of the extra arguments, no position.
         val parameters = PsiTreeUtil.findChildrenOfType(parameterList, LuaIdentifier::class.java)
             .filterNot { PsiTreeUtil.getParentOfType(it, LuaVarargParameter::class.java) != null }
