@@ -52,7 +52,12 @@ class ShadowedScopeTest : XMakeTestCase() {
     }
 
     fun testOverriddenTargetDoesNotReplaceAnActiveOption() {
-        configureXMakeLua("function target() end\noption('f')\ntarget('app')\nset_ki<caret>nd('binary')")
+        val file = configureXMakeLua("function target() end\noption('f')\ntarget('app')\nset_ki<caret>nd('binary')")
+        val call = PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java).single { it.calleeName == "target" }
+        assertEquals(
+            ApiLookupView.configuration(ConfigurationScopeKind.OPTION),
+            LookupContext.forIdentifier(requireNotNull(call.calledFunction)),
+        )
         checkSetKind(inBuiltinOption = true)
     }
 

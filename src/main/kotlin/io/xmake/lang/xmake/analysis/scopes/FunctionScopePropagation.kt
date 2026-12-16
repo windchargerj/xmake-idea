@@ -42,7 +42,7 @@ internal class FunctionScopePropagation(private val structure: ScopeRegions) {
         }
     }
 
-    fun argumentViews(): Map<LuaStatement, ApiLookupView> =
+    fun resolvedEntryInputs(): Map<LuaStatement, ApiLookupView> =
         structure.entryInputs.mapValues { (_, input) -> input.resolve(input.lookupView) }
 
     private fun DescriptionScopeFlow.resolve(definition: ApiLookupView): ApiLookupView {

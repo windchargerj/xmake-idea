@@ -12,6 +12,7 @@ import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaFunctionBody
+import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.lua.psi.LuaStatement
@@ -26,16 +27,28 @@ import io.xmake.lang.xmake.analysis.scopes.model.DomainState
 internal class PsiScopeSnapshot(
     val fileScope: FileScope,
     val scriptContextRegions: List<PsiScriptContextRegion> = emptyList(),
-    private val argumentViews: Map<LuaStatement, ApiLookupView> = emptyMap(),
+    private val entryInputs: Map<LuaStatement, ApiLookupView> = emptyMap(),
 ) {
     fun argumentView(element: PsiElement): ApiLookupView? {
         if (element is LuaFunctionBody || element is LuaStatement) return null
         if (element is LuaIdentifier && LuaIdentifierRoles.isTableKey(element)) return null
-        return argumentViews.forArgument(element)
+        return entryInputs.forArgument(element)
     }
 
     fun viewAt(element: PsiElement): ApiLookupView =
         argumentView(element) ?: fileScope.regionAt(element.textRange.startOffset).lookupView
+
+    fun viewForIdentifier(identifier: LuaIdentifier): ApiLookupView {
+        val call = identifier.parent as? LuaFunctionCall ?: return viewAt(identifier)
+        val statement = call.parent as? LuaStatement ?: return viewAt(identifier)
+        if (statement !in entryInputs) return fileScope.regionAt(identifier.textOffset).lookupView
+        if (call.calledFunction !== identifier) return viewAt(identifier)
+
+        // The entry opens the innermost region. A configuration it replaced still supplies
+        // the arguments, but no longer encloses the name being resolved.
+        return fileScope.regionsAt(statement.textOffset).getOrNull(1)?.lookupView
+            ?: ApiLookupView.DESCRIPTION_GLOBAL_ROOT
+    }
 
     fun scriptSearchRootRangeAt(offset: Int): TextRange? =
         fileScope.scriptSearchRootRangeAt(offset)?.let { TextRange(it.startOffset, it.endOffset) }

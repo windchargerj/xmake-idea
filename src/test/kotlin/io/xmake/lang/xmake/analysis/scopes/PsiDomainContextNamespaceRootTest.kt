@@ -25,6 +25,10 @@ class PsiDomainContextNamespaceRootTest : XMakeTestCase() {
     }.editor {
         val outer = DomainRoot.Namespace("outer")
         val inner = DomainRoot.Namespace("inner", outer)
+        val (outerEntry, innerEntry) = identifiers("namespace")
+        assertEquals(ExecutionScope.Description(), LookupContext.forIdentifier(outerEntry).primary)
+        assertEquals(ExecutionScope.Description(outer), LookupContext.forIdentifier(innerEntry).primary)
+        assertEquals(ExecutionScope.Description(inner), LookupContext.forIdentifier(identifiers("target").single()).primary)
         val (inside, parent, outside) = identifiers("add_defines")
         val namespace = inside.domainState()
         assertEquals(ExecutionScope.Description(inner), namespace.primaryScope)

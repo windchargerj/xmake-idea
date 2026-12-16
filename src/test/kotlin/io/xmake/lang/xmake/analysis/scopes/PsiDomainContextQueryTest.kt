@@ -66,8 +66,10 @@ class PsiDomainContextQueryTest : XMakeTestCase() {
         """
     }.editor {
         val expected = ExecutionScope.Configuration(setOf(ConfigurationScopeKind.TARGET))
+        assertEquals(ExecutionScope.Description(), LookupContext.forIdentifier(identifiers("target").single()).primary)
         assertEquals(expected, identifiers("set_kind").single().domainState().primaryScope)
         assertEquals(expected, file.domainStateAt(caretOffset).primaryScope)
+        assertEquals(expected, LookupContext.at(file, file.textLength).primary)
         val issues = file.xmakeScopes().issues
         assertTrue(issues.toString(), issues.isEmpty())
     }
@@ -204,6 +206,7 @@ class PsiDomainContextQueryTest : XMakeTestCase() {
         assertDomain(findFunctionCallIdentifier("set_project"), DomainKind.DESCRIPTION)
         val state = findFunctionCallIdentifier("set_kind").domainState()
         assertEquals(ConfigurationScopeKind.TARGET, state.primaryScope.configurationScopeKind)
+        assertEquals(state.lookupView, LookupContext.forIdentifier(findFunctionCallIdentifier("option")))
         assertEquals(file.text.indexOf("target(\"demo\")"), state.region.rangeStartOffset)
     }
 
@@ -220,6 +223,7 @@ class PsiDomainContextQueryTest : XMakeTestCase() {
         assertEquals(end.region, targetEnd.enclosingConfigurationRegion())
 
         assertHasIssue(identifier.domainState().issues, "name must not be empty")
+        assertEquals(ExecutionScope.Description(), LookupContext.forIdentifier(identifier).primary)
         assertEquals(ConfigurationScopeKind.TARGET, end.primaryScope.configurationScopeKind)
         assertEquals(DomainEvidenceSource.RECOVERED, end.region.evidenceSource)
         assertNoIssue(end.issues, "Unmatched")

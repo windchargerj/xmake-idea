@@ -5,6 +5,7 @@ import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaBlock
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.parseXMakeLua
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticKind
 import io.xmake.lang.xmake.analysis.identifiers.IdentifierSemanticQuery
 import io.xmake.lang.xmake.analysis.names.luaEnvironment
@@ -55,7 +56,7 @@ class CallingEnvironmentTest : XMakeTestCase() {
         assertFalse(callback in topLevel)
     }
 
-    fun testArgumentsRunBeforeEnteringTheOptionAndTheCallbackRunsInsideIt() {
+    fun testReplacingTargetWithOptionSeparatesTheCalleeArgumentsAndBody() {
         val file = configureXMakeLua(
             """
             local function name()
@@ -72,18 +73,45 @@ class CallingEnvironmentTest : XMakeTestCase() {
             """.trimIndent(),
         )
         val names = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java).sortedBy { it.textOffset }
-        val (first, last, callback) = names.filter { it.name == "set_kind" }
-        for (call in listOf(first, last)) {
-            assertEquals(ConfigurationScopeKind.TARGET, LookupContext.forIdentifier(call).commonDescriptionApiScopeKind)
+        val entry = names.single { it.name == "option" }
+        val target = ApiLookupView.configuration(ConfigurationScopeKind.TARGET)
+        val option = ApiLookupView.configuration(ConfigurationScopeKind.OPTION)
+        assertEquals(ApiLookupView.DESCRIPTION_GLOBAL_ROOT, LookupContext.forIdentifier(entry))
+        assertEquals(option, LookupContext.at(entry))
+        assertEquals(option, LookupContext.at(file, entry.textOffset))
+
+        val (inName, inExtra, callback) = names.filter { it.name == "set_kind" }
+        for (call in listOf(inName, inExtra)) {
+            assertEquals(target.possibleScopes, LookupContext.forIdentifier(call).possibleScopes)
             assertTrue(requireNotNull(IdentifierSemanticQuery.view(call)).diagnostics.isEmpty())
         }
-        assertEquals(ConfigurationScopeKind.OPTION, LookupContext.forIdentifier(callback).commonDescriptionApiScopeKind)
+        assertEquals(option, LookupContext.forIdentifier(callback))
         assertTrue(requireNotNull(IdentifierSemanticQuery.view(callback)).diagnostics.any {
             it.kind == XMakeDiagnosticKind.VALIDATION_ERROR && it.message.contains("not available")
         })
-        val argument = names.last { it.name == "name" }
-        assertEquals(ConfigurationScopeKind.TARGET, LookupContext.forIdentifier(argument).commonDescriptionApiScopeKind)
-        assertEquals(LookupContext.at(argument), LookupContext.at(file, argument.textOffset))
+        for (name in listOf("name", "extra")) {
+            val argument = names.last { it.name == name }
+            assertEquals(target, LookupContext.forIdentifier(argument))
+            assertEquals(target, LookupContext.at(argument))
+            assertEquals(target, LookupContext.at(file, argument.textOffset))
+        }
+    }
+
+    fun testConditionalEntryKeepsTheEnclosingTargetForItsName() {
+        val file = parseXMakeLua(
+            """
+            target("app")
+            if enabled() then
+                option("feature")
+                set_showmenu(true)
+            end
+            """.trimIndent(),
+        )
+        val names = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java)
+        val entry = names.single { it.name == "option" }
+        val body = names.single { it.name == "set_showmenu" }
+        assertEquals(ApiLookupView.configuration(ConfigurationScopeKind.TARGET), LookupContext.forIdentifier(entry))
+        assertEquals(ApiLookupView.configuration(ConfigurationScopeKind.OPTION), LookupContext.forIdentifier(body))
     }
 
     fun testArgumentInAFunctionInheritsBothCallingPaths() {

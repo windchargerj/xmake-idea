@@ -39,7 +39,7 @@ internal class ScopeRegions(
             scriptSearchRootRanges = sortedScripts.map { TextSpan(it.range.startOffset, it.range.endOffset) },
             issues = issues.sortedBy { it.location?.rangeStartOffset ?: 0 }
         )
-        PsiScopeSnapshot(scope, sortedScripts, propagation.argumentViews())
+        PsiScopeSnapshot(scope, sortedScripts, propagation.resolvedEntryInputs())
     }
 }
 
