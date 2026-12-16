@@ -24,132 +24,100 @@ import java.util.concurrent.TimeUnit
 
 class PsiModuleExportTest : XMakeTestCase() {
 
-    fun testFromPsiKeepsDeclarationIdentityAndMetadata() {
-        val declaration = identifierAtCaret(
-            """
-            function expo<caret>rted()
-            end
-            """.trimIndent(),
-        )
+    fun testFunctionNavigationFollowsEditsBeforeTheDeclaration() = code {
+        "function greet() end"
+    }.editor {
+        val export = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(file).single()
+        assertSame(identifiers("greet").single(), export.resolveDeclarationElement())
 
-        val export = PsiModuleExport.fromPsi("exported", declaration)
-
-        assertEquals("exported", export.name)
-        assertEquals(declaration.textOffset, export.declarationOffset)
-        assertEquals("exported", export.declarationText)
-        assertSame(declaration, export.resolveDeclarationElement())
-    }
-
-    fun testDetachedKeepsMetadataWithoutPsiSource() {
-        val export = PsiModuleExport.detached(
-            name = "exported",
-            declarationOffset = 17,
-            declarationText = "exported",
-        )
-
-        assertEquals("exported", export.name)
-        assertEquals(17, export.declarationOffset)
-        assertEquals("exported", export.declarationText)
-        assertNull(export.resolveDeclarationElement())
-    }
-
-    fun testSmartPointerTracksOffsetMovementWhileKeepingRecordedText() {
-        val declaration = identifierAtCaret(
-            """
-            function expo<caret>rted()
-            end
-            """.trimIndent(),
-        )
-        val export = PsiModuleExport.fromPsi("exported", declaration)
-        val recordedOffset = declaration.textOffset
-
+        // The old offset now contains the same spelling in a comment.
         WriteCommandAction.runWriteCommandAction(project) {
-            myFixture.editor.document.insertString(0, "-- prefix\n")
-            PsiDocumentManager.getInstance(project).commitDocument(myFixture.editor.document)
+            editor.document.insertString(0, "-- visit greet()\n")
+            PsiDocumentManager.getInstance(project).commitDocument(editor.document)
         }
 
-        val resolved = requireNotNull(export.resolveDeclarationElement())
-        assertEquals("exported", resolved.text)
-        assertTrue(resolved.textOffset > recordedOffset)
+        assertSame(identifiers("greet").single(), export.resolveDeclarationElement())
     }
 
-    fun testDetachedExportResolvesThroughExactFileOffsetAndTextFallback() {
-        val declaration = identifierAtCaret(
-            """
-            function public_<caret>api()
-            end
-            """.trimIndent(),
-        )
-        val export = PsiModuleExport.detached(
-            name = "public_api",
-            declarationOffset = declaration.textOffset,
-            declarationText = declaration.text,
-        ).attachSourceFile(project, requireNotNull(declaration.containingFile.virtualFile))
+    fun testAnOldExportDoesNotNavigateToALongerNameOrACallAtTheSameOffset() {
+        val original = "function greet() end"
+        val detached = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, original).single()
+        for (replacement in listOf("function greeting() end", "result = greet()")) {
+            val file = configureXMakeLua(original)
+            val live = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(file).single()
+            val attached = detached.attachSourceFile(project, requireNotNull(file.virtualFile))
+            val document = myFixture.editor.document
+            WriteCommandAction.runWriteCommandAction(project) {
+                document.setText(replacement)
+                PsiDocumentManager.getInstance(project).commitDocument(document)
+            }
 
-        assertEquals("public_api", export.resolveDeclarationElement()?.text)
+            assertNull("Original declaration after edit to $replacement", live.resolveDeclarationElement())
+            assertNull("Text export after edit to $replacement", attached.resolveDeclarationElement())
+        }
     }
 
-    fun testFallbackRejectsOffsetAndTextMismatch() {
-        val declaration = identifierAtCaret(
-            """
-            function public_<caret>api()
-            end
-            """.trimIndent(),
-        )
-        val sourceFile = requireNotNull(declaration.containingFile.virtualFile)
-        val wrongText = PsiModuleExport.detached(
-            name = "public_api",
-            declarationOffset = declaration.textOffset,
-            declarationText = "different",
-        ).attachSourceFile(project, sourceFile)
-        val wrongOffset = PsiModuleExport.detached(
-            name = "public_api",
-            declarationOffset = declaration.textOffset + declaration.textLength + 1,
-            declarationText = declaration.text,
-        ).attachSourceFile(project, sourceFile)
+    fun testReturnedMembersNavigateToTheirKeysInsteadOfTheFunctionTheyExpose() {
+        val source = """
+            local function greet() end
+            return { greet = greet, ["hello"] = greet }
+        """.trimIndent()
+        val file = configureXMakeLua(source)
+        val sourceFile = requireNotNull(file.virtualFile)
+        val identifier = requireNotNull(file.findElementAt(source.indexOf("greet =")))
+        val live = LocalModuleExportExtractor.extractReturnedTableFacts(file)
+        val attached = LocalModuleExportExtractor.extractReturnedTableFacts(project, source)
+            .map { it.attachSourceFile(project, sourceFile) }
 
-        assertNull(wrongText.resolveDeclarationElement())
-        assertNull(wrongOffset.resolveDeclarationElement())
+        for (members in listOf(live, attached)) {
+            val greet = members.single { it.name == "greet" }
+            assertSame(identifier, greet.resolveDeclarationElement())
+
+            val hello = members.single { it.name == "hello" }
+            val key = requireNotNull(hello.resolveDeclarationElement())
+            assertSame(file, key.containingFile)
+            assertEquals(source.indexOf("\"hello\""), key.textOffset)
+            assertEquals("\"hello\"", key.text)
+        }
     }
 
-    fun testPlainTextPsiFallbackUsesRecordedOffsetAndText() {
-        val sourceFile = LightVirtualFile(
-            "module.lua",
-            PlainTextLanguage.INSTANCE,
-            "function greet()\nend",
-        )
-        val export = PsiModuleExport.detached(
-            name = "greet",
-            declarationOffset = 9,
-            declarationText = "greet",
-        ).attachSourceFile(project, sourceFile)
+    fun testAStringValueAtTheFormerKeyPositionIsNotADeclaration() {
+        val source = """return {["hello"] = true}"""
+        val member = LocalModuleExportExtractor.extractReturnedTableFacts(project, source).single()
+        val file = configureXMakeLua("""return { "hello" }""")
+        val attached = member.attachSourceFile(project, requireNotNull(file.virtualFile))
 
-        val resolved = requireNotNull(export.resolveDeclarationElement())
-        assertTrue(resolved.text.contains("greet"))
-        assertEquals(sourceFile, resolved.containingFile?.virtualFile)
+        assertNull(attached.resolveDeclarationElement())
     }
 
-    fun testAttachSourceFileRebindsTemporaryPsiToAuthoritativeVirtualFile() {
-        val temporaryFile = PsiFileFactory.getInstance(project).createFileFromText(
-            "temporary.lua",
-            XMakeFileType,
-            "function greet()\nend",
-        )
-        val temporaryDeclaration = requireNotNull(
-            PsiTreeUtil.findChildOfType(temporaryFile, LuaIdentifier::class.java),
-        )
-        val sourceFile = LightVirtualFile(
-            "module.lua",
-            PlainTextLanguage.INSTANCE,
-            "function greet()\nend",
-        )
+    fun testPlainTextNavigationRequiresTheWholeNameAtItsRecordedPosition() {
+        // The extra space lets a longer identifier start one character before the old name.
+        val source = "function  greet() end"
+        val export = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, source).single()
+        val file = LightVirtualFile("module.txt", PlainTextLanguage.INSTANCE, source)
+        val target = requireNotNull(export.attachSourceFile(project, file).resolveDeclarationElement())
+        assertEquals(file, target.containingFile.virtualFile)
+        assertTrue(target.textRange.contains(source.indexOf("greet")))
 
-        val rebound = PsiModuleExport.fromPsi("greet", temporaryDeclaration)
-            .attachSourceFile(project, sourceFile)
-        val resolved = requireNotNull(rebound.resolveDeclarationElement())
+        val changes = listOf(
+            "function  greet_more() end",
+            "function agreet() end",
+            "function  other() end -- greet",
+        )
+        for (changed in changes) {
+            val edited = LightVirtualFile("module.txt", PlainTextLanguage.INSTANCE, changed)
+            assertNull(changed, export.attachSourceFile(project, edited).resolveDeclarationElement())
+        }
+    }
 
-        assertNotSame(temporaryFile, resolved.containingFile)
-        assertEquals(sourceFile, resolved.containingFile?.virtualFile)
+    fun testAttachingTheSourceFileReplacesTheTemporaryNavigationTarget() {
+        val source = "function greet() end"
+        val temporary = PsiFileFactory.getInstance(project).createFileFromText("temporary.lua", XMakeFileType, source)
+        val export = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(temporary).single()
+        val file = LightVirtualFile("module.txt", PlainTextLanguage.INSTANCE, source)
+
+        val rebound = export.attachSourceFile(project, file)
+        assertEquals(file, rebound.resolveDeclarationElement()?.containingFile?.virtualFile)
     }
 
     fun testInvalidatedFileDoesNotResolve() {
@@ -174,7 +142,7 @@ class PsiModuleExportTest : XMakeTestCase() {
         assertNull(export.resolveDeclarationElement())
     }
 
-    fun testDisposedProjectReturnsNullBeforePointerDereference() {
+    fun testClosingTheProjectInvalidatesItsNavigationTarget() {
         val projectPath = Files.createTempDirectory("psi-module-export-test")
         val secondProject = requireNotNull(
             ProjectManagerEx.getInstanceEx().newProject(
@@ -215,7 +183,7 @@ class PsiModuleExportTest : XMakeTestCase() {
         assertPooledReadAccessFailure { export.resolveDeclarationElement() }
     }
 
-    fun testCancellationPropagatesBeforePointerOrPsiTraversal() {
+    fun testNavigationPropagatesCancellation() {
         val declaration = identifierAtCaret("function expo<caret>rted() end")
         val export = PsiModuleExport.fromPsi("exported", declaration)
         val indicator = EmptyProgressIndicator().apply { cancel() }

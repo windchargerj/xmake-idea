@@ -9,220 +9,153 @@ import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.SmartPointerManager
 import com.intellij.psi.SmartPsiElementPointer
-import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.util.concurrency.annotations.RequiresReadLock
-import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.lua.psi.LuaFile
+import io.xmake.lang.lua.text.LuaLexicalPrimitives
 import io.xmake.lang.xmake.analysis.lookup.ModuleMemberDeclaration
 
+/** The exported name can differ from the source text, for example in `return { ["run"] = start }`. */
 class PsiModuleExport private constructor(
     override val name: String,
-    private val declarationPointer: SmartPsiElementPointer<PsiElement>?,
-    private val declarationFilePointer: SmartPsiElementPointer<PsiFile>?,
-    private val sourceProject: Project?,
-    private val sourceVirtualFile: VirtualFile?,
     val declarationOffset: Int?,
-    val declarationText: String?
+    val declarationText: String?,
+    private val source: Source?,
 ) : ModuleMemberDeclaration {
+
+    private sealed class Source(val project: Project, val virtualFile: VirtualFile?) {
+        class Parsed(file: PsiFile, element: PsiElement) : Source(file.project, file.virtualFile) {
+            val declarationPointer: SmartPsiElementPointer<PsiElement>
+            val filePointer: SmartPsiElementPointer<PsiFile>
+
+            init {
+                val pointers = SmartPointerManager.getInstance(project)
+                declarationPointer = pointers.createSmartPsiElementPointer(element, file)
+                filePointer = pointers.createSmartPsiElementPointer(file)
+            }
+        }
+
+        // The Lua PSI used to scan this file was temporary. Only the physical file owns navigation.
+        class Attached(project: Project, file: VirtualFile) : Source(project, file)
+
+        fun owns(file: PsiFile): Boolean =
+            file.isValid && file.project === project && file.virtualFile == virtualFile
+    }
+
     @RequiresReadLock
     override fun resolveDeclarationElement(): PsiElement? {
         ApplicationManager.getApplication().assertReadAccessAllowed()
         ProgressManager.checkCanceled()
-        if (sourceProject?.isDisposed == true) {
-            return null
+        val origin = source ?: return null
+        if (origin.project.isDisposed || origin.virtualFile?.isValid == false) return null
+
+        val parsed = origin as? Source.Parsed
+        val declaration = parsed?.declarationPointer?.element
+        val recordedFile = parsed?.filePointer?.element
+        if (recordedFile != null && !origin.owns(recordedFile)) return null
+
+        // A pointer follows edits before the declaration. A rename invalidates this export.
+        if (declaration != null && declaration.isValid) {
+            ProgressManager.checkCanceled()
+            if (declaration.project !== origin.project || declaration.text != declarationText) return null
+            val owner = declaration.containingFile ?: return null
+            if (!origin.owns(owner)) return null
+            // A nonphysical file has no virtual identity across PSI instances.
+            if (origin.virtualFile == null && recordedFile != null && owner !== recordedFile) return null
+            return declaration.takeIf { currentExport(owner, it.textOffset) != null }
         }
-        return declarationPointer?.sourceElement()?.takeIf(::isCorrelatedDeclaration)
-            ?: declarationFilePointer?.sourceElement()?.let(::resolveFromPsiFile)
-            ?: resolveFromSourceVirtualFile()
+
+        if (recordedFile != null) recoverAtOffset(recordedFile)?.let { return it }
+        val physical = origin.virtualFile ?: return null
+        ProgressManager.checkCanceled()
+        val file = PsiManager.getInstance(origin.project).findFile(physical) ?: return null
+        if (file === recordedFile || !origin.owns(file)) return null
+        return recoverAtOffset(file)
+    }
+
+    private fun recoverAtOffset(file: PsiFile): PsiElement? {
+        ProgressManager.checkCanceled()
+        val offset = declarationOffset ?: return null
+        if (offset !in 0 until file.textLength) return null
+        if (file is LuaFile) {
+            // Use the actual key or assignment chosen by the scanner, including quoted table keys.
+            val current = currentExport(file, offset) ?: return null
+            val parsed = current.source as? Source.Parsed ?: return null
+            return parsed.declarationPointer.element?.takeIf {
+                it.isValid && it.project === file.project && it.containingFile === file &&
+                    it.textOffset == offset && it.text == current.declarationText
+            }
+        }
+
+        // A plain text leaf can span the whole file. Its PSI can lag behind an unsaved document.
+        if (!file.viewProvider.contents.matchesDeclaration(offset, declarationText ?: name)) return null
+        if (currentExport(file, offset) == null) return null
+        return file.findElementAt(offset)?.takeIf {
+            it.isValid && it.project === file.project && it.containingFile === file && it.textRange.containsOffset(offset)
+        }
+    }
+
+    // A pointer can survive a change of role: the same name can now be a call or a table value.
+    // Reuse the cached exports for this revision instead of recognizing declaration syntax again.
+    private fun currentExport(file: PsiFile, offset: Int): PsiModuleExport? {
+        ProgressManager.checkCanceled()
+        val exports = if (file is LuaFile) {
+            LocalModulePsiExportCache.get(file)
+        } else {
+            LocalModulePsiExportCache.get(file.project, file.virtualFile ?: return null)
+        } ?: return null
+
+        val expected = declarationText ?: name
+        fun matches(export: PsiModuleExport): Boolean =
+            export.declarationOffset == offset && export.name == name && export.declarationText == expected
+
+        return exports.publicFunctionDeclarations.firstOrNull(::matches)
+            ?: exports.tableMemberDeclarations.firstOrNull(::matches)
+    }
+
+    private fun CharSequence.matchesDeclaration(offset: Int, expected: String): Boolean {
+        ProgressManager.checkCanceled()
+        if (expected.isEmpty() || !regionMatches(offset, expected, 0, expected.length)) return false
+
+        fun insideIdentifier(index: Int): Boolean =
+            index in 1 until length && LuaLexicalPrimitives.isIdentifierPart(this[index - 1]) &&
+                LuaLexicalPrimitives.isIdentifierPart(this[index])
+
+        return !insideIdentifier(offset) && !insideIdentifier(offset + expected.length)
     }
 
     @RequiresReadLock
     fun attachSourceFile(project: Project, file: VirtualFile): PsiModuleExport {
         ApplicationManager.getApplication().assertReadAccessAllowed()
         ProgressManager.checkCanceled()
-        if (
-            project.isDisposed ||
-            !file.isValid ||
-            sourceProject?.let { it !== project } == true ||
-            declarationPointer?.project?.let { it !== project } == true ||
-            declarationFilePointer?.project?.let { it !== project } == true
-        ) {
-            return this
-        }
-        val psiFile = PsiManager.getInstance(project).findFile(file)
-            ?.takeIf { it.isValid && it.project === project && it.virtualFile == file }
-        val filePointer = psiFile?.let {
-            SmartPointerManager.getInstance(project).createSmartPsiElementPointer(it)
-        }
-        val sourceChanged = sourceVirtualFile != file
-        return PsiModuleExport(
-            name = name,
-            declarationPointer = declarationPointer.takeUnless { sourceChanged },
-            declarationFilePointer = filePointer ?: declarationFilePointer.takeUnless { sourceChanged },
-            sourceProject = project,
-            sourceVirtualFile = file,
-            declarationOffset = declarationOffset,
-            declarationText = declarationText
-        )
+        if (project.isDisposed || !file.isValid) return this
+        if (source != null && (source.project !== project || source.virtualFile == file)) return this
+        return PsiModuleExport(name, declarationOffset, declarationText, Source.Attached(project, file))
     }
 
     companion object {
         @RequiresReadLock
-        fun fromPsi(
-            name: String,
-            declarationElement: PsiElement
-        ): PsiModuleExport {
+        fun fromPsi(name: String, declarationElement: PsiElement): PsiModuleExport {
             ApplicationManager.getApplication().assertReadAccessAllowed()
             ProgressManager.checkCanceled()
-            if (!declarationElement.isValid) {
-                return detached(name = name, declarationText = null)
+            if (!declarationElement.isValid || declarationElement.project.isDisposed) {
+                return detached(name, declarationText = null)
             }
-            val project = declarationElement.project
-            if (project.isDisposed) {
-                return detached(name = name, declarationText = null)
-            }
-            val containingFile = declarationElement.containingFile
-            if (
-                containingFile == null ||
-                !containingFile.isValid ||
-                containingFile.project !== project ||
-                containingFile.virtualFile?.isValid == false
+            val file = declarationElement.containingFile
+            if (file == null || !file.isValid || file.project !== declarationElement.project ||
+                file.virtualFile?.isValid == false
             ) {
-                return detached(name = name, declarationText = null)
+                return detached(name, declarationText = null)
             }
-            val pointerManager = SmartPointerManager.getInstance(project)
             return PsiModuleExport(
-                name = name,
-                declarationPointer = pointerManager.createSmartPsiElementPointer(declarationElement),
-                declarationFilePointer = pointerManager.createSmartPsiElementPointer(containingFile),
-                sourceProject = project,
-                sourceVirtualFile = containingFile.virtualFile,
-                declarationOffset = declarationElement.textOffset,
-                declarationText = declarationElement.text
+                name, declarationElement.textOffset, declarationElement.text,
+                Source.Parsed(file, declarationElement),
             )
         }
 
         fun detached(
             name: String,
             declarationOffset: Int? = null,
-            declarationText: String? = name
-        ): PsiModuleExport =
-            PsiModuleExport(
-                name = name,
-                declarationPointer = null,
-                declarationFilePointer = null,
-                sourceProject = null,
-                sourceVirtualFile = null,
-                declarationOffset = declarationOffset,
-                declarationText = declarationText
-            )
-    }
-
-    private fun <T : PsiElement> SmartPsiElementPointer<T>.sourceElement(): T? {
-        if (project.isDisposed || (sourceProject != null && project !== sourceProject)) return null
-        return element
-    }
-
-    private fun resolveFromPsiFile(file: PsiFile): PsiElement? {
-        ProgressManager.checkCanceled()
-        if (!isCorrelatedFile(file)) {
-            return null
-        }
-        val offset = declarationOffset ?: return null
-        if (offset !in 0 until file.textLength) {
-            return null
-        }
-        val leaf = file.findElementAt(offset) ?: return null
-        val identifier = (leaf as? LuaIdentifier)
-            ?: PsiTreeUtil.getParentOfType(leaf, LuaIdentifier::class.java, false)
-        return identifier
-            ?.takeIf { it.textRange.containsOffset(offset) && isCorrelatedDeclaration(it) }
-            ?: findIdentifierAtRecordedOffset(file, offset)
-            ?: leaf.takeIf {
-                it.isValid &&
-                    it.project === file.project &&
-                    it.containingFile === file &&
-                    it.textRange.containsOffset(offset) &&
-                    file.textMatchesRecordedDeclaration(offset)
-            }
-    }
-
-    private fun resolveFromSourceVirtualFile(): PsiElement? {
-        val project = sourceProject ?: return null
-        if (project.isDisposed) {
-            return null
-        }
-        val sourceFile = sourceVirtualFile?.takeIf { it.isValid } ?: return null
-        ProgressManager.checkCanceled()
-        val psiFile = PsiManager.getInstance(project).findFile(sourceFile) ?: return null
-        return resolveFromPsiFile(psiFile)
-    }
-
-    private fun isCorrelatedDeclaration(element: PsiElement): Boolean {
-        ProgressManager.checkCanceled()
-        if (!element.isValid) {
-            return false
-        }
-        val project = sourceProject ?: element.project
-        if (project.isDisposed || element.project !== project) {
-            return false
-        }
-        val file = element.containingFile ?: return false
-        return isCorrelatedFile(file) && matchesDeclarationText(element)
-    }
-
-    private fun isCorrelatedFile(file: PsiFile): Boolean {
-        if (!file.isValid) {
-            return false
-        }
-        val project = sourceProject ?: file.project
-        if (project.isDisposed || file.project !== project) {
-            return false
-        }
-        val virtualFile = file.virtualFile
-        if (virtualFile?.isValid == false) {
-            return false
-        }
-        val expectedVirtualFile = sourceVirtualFile
-        if (expectedVirtualFile != null && (!expectedVirtualFile.isValid || virtualFile != expectedVirtualFile)) {
-            return false
-        }
-        val recordedFile = declarationFilePointer
-            ?.takeUnless { it.project.isDisposed }
-            ?.element
-        if (recordedFile == null || recordedFile === file) return true
-        return recordedFile.isValid &&
-            recordedFile.project === project &&
-            virtualFile != null &&
-            recordedFile.virtualFile == virtualFile
-    }
-
-    private fun matchesDeclarationText(element: PsiElement): Boolean =
-        declarationText == null || element.text == declarationText
-
-    private fun findIdentifierAtRecordedOffset(file: PsiFile, offset: Int): PsiElement? {
-        var result: LuaIdentifier? = null
-        ProgressManager.checkCanceled()
-        PsiTreeUtil.processElements(file) { element ->
-            ProgressManager.checkCanceled()
-            val identifier = element as? LuaIdentifier
-            if (
-                identifier != null &&
-                identifier.textRange.containsOffset(offset) &&
-                isCorrelatedDeclaration(identifier)
-            ) {
-                result = identifier
-                false
-            } else {
-                true
-            }
-        }
-        return result
-    }
-
-    private fun PsiFile.textMatchesRecordedDeclaration(offset: Int): Boolean {
-        val text = declarationText ?: return true
-        ProgressManager.checkCanceled()
-        return offset + text.length <= textLength &&
-            getText().regionMatches(offset, text, 0, text.length)
+            declarationText: String? = name,
+        ): PsiModuleExport = PsiModuleExport(name, declarationOffset, declarationText, source = null)
     }
 }
