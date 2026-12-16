@@ -1,6 +1,6 @@
 package io.xmake.lang.xmake.analysis.names.classification
 
-/** A name can have a role, a call classification or a reportable lookup failure. */
+/** A name has either a known role or a reportable lookup failure. */
 internal sealed interface IdentifierClassification
 
 internal sealed interface IdentifierKind : IdentifierClassification {

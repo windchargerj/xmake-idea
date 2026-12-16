@@ -39,5 +39,5 @@ class IdentifierKindsTest : XMakeTestCase() {
     }
 
     private fun kindAtCaret(source: String): IdentifierKind? =
-        IdentifierFacts.forElement(identifierAtCaret(source.trimIndent())).classificationKind
+        IdentifierFacts.forElement(identifierAtCaret(source.trimIndent())).kind
 }

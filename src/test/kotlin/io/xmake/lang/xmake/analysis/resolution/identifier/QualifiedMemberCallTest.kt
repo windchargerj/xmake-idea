@@ -2,7 +2,6 @@ package io.xmake.lang.xmake.analysis.resolution.identifier
 
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticKind
-import io.xmake.lang.xmake.analysis.identifiers.IdentifierFacts
 import io.xmake.lang.xmake.analysis.identifiers.IdentifierReferenceQuery
 import io.xmake.lang.xmake.analysis.identifiers.IdentifierSemanticQuery
 import io.xmake.lang.xmake.analysis.identifiers.ReferenceTarget
@@ -120,9 +119,9 @@ class QualifiedMemberCallTest : XMakeTestCase() {
         """)
     }.editor {
         val identifier = identifierAtCaret()
-        val call = requireNotNull(IdentifierFacts.forElement(identifier).call)
-        assertEquals(XMakeCallKind.MODULE_CALL, call.kind)
-        assertFalse(call.isFromStablePsi)
+        val view = requireNotNull(IdentifierSemanticQuery.view(identifier))
+        assertNull(view.classification)
+        assertTrue(view.diagnostics.isEmpty())
         assertFalse(IdentifierReferenceQuery.isReferenceCandidate(identifier))
     }
 }

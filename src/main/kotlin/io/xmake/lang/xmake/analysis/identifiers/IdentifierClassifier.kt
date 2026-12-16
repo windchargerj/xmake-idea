@@ -28,6 +28,11 @@ internal class IdentifierClassifier(private val element: LuaIdentifier) {
         // Only the root of a.b.c() is a variable reference.
         if (resolution.callSyntax == LuaCallSyntax.Qualifier) return IdentifierFacts(null)
 
+        // A recognized call head still being typed must not fall through to variable or field lookup.
+        if (resolution.callSyntax == LuaCallSyntax.None && CallClassifier.recognizesIncompleteCall(resolution)) {
+            return IdentifierFacts(null)
+        }
+
         val classification = CallClassifier.classify(resolution) ?: resolution.classifyReference()
         val apiCallContext = context.takeIf { resolution.plainCall?.isApiCandidate == true }
         return IdentifierFacts(classification, apiCallContext)

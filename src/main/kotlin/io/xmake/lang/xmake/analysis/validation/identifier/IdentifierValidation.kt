@@ -16,7 +16,7 @@ internal object IdentifierValidation {
     @RequiresReadLock
     fun validate(
         element: LuaIdentifier,
-        classificationKind: IdentifierKind?,
+        kind: IdentifierKind?,
         plainApiCallContext: ApiLookupView?,
     ): IdentifierValidationIssue? {
         ApplicationManager.getApplication().assertReadAccessAllowed()
@@ -29,7 +29,7 @@ internal object IdentifierValidation {
         val file = element.containingFile ?: return null
         if (!file.isValid || file.project !== project) return null
 
-        return when (classificationKind) {
+        return when (kind) {
             LuaIdentifierKind.LABEL -> LuaLabelValidation.validate(element)
             LuaIdentifierKind.TABLE_KEY -> XMakeApiCallValidation.validateScopeTableKey(element)
             else -> plainApiCallContext?.let { XMakeApiCallValidation.validate(element, it) }

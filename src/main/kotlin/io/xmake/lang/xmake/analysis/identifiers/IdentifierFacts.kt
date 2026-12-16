@@ -6,7 +6,6 @@ import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.psi.util.CachedValue
 import com.intellij.psi.util.PsiModificationTracker
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.names.classification.CallClassification
 import io.xmake.lang.xmake.analysis.names.classification.IdentifierClassification
 import io.xmake.lang.xmake.analysis.names.classification.IdentifierKind
 import io.xmake.lang.xmake.analysis.names.classification.NameResolutionIssue
@@ -18,15 +17,8 @@ internal data class IdentifierFacts(
     /** Only unshadowed plain calls need API validation. The scope value retains no PSI. */
     val plainApiCallContext: ApiLookupView? = null,
 ) {
-    val call: CallClassification? get() = classification as? CallClassification
+    val kind: IdentifierKind? get() = classification as? IdentifierKind
     val nameIssue: NameResolutionIssue? get() = classification as? NameResolutionIssue
-
-    val classificationKind: IdentifierKind?
-        get() = when (classification) {
-            is IdentifierKind -> classification
-            is CallClassification -> classification.kind.takeIf { classification.isFromStablePsi }
-            is NameResolutionIssue, null -> null
-        }
 
     companion object {
         private val CACHE_KEY = Key.create<CachedValue<IdentifierFacts>>("xmake.identifier.facts")

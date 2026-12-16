@@ -42,9 +42,9 @@ internal object IdentifierSemanticQuery {
         if (!file.isValid || file.project !== project) return null
 
         val facts = IdentifierFacts.forElement(element)
-        val validationIssue = IdentifierValidation.validate(element, facts.classificationKind, facts.plainApiCallContext)
+        val validationIssue = IdentifierValidation.validate(element, facts.kind, facts.plainApiCallContext)
         if (validationIssue == null && facts.nameIssue == null) {
-            return IdentifierSemanticView(emptyList(), facts.classificationKind)
+            return IdentifierSemanticView(emptyList(), facts.kind)
         }
 
         val syntaxErrors = syntaxErrorsOf(file)

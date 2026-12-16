@@ -1,7 +1,6 @@
 package io.xmake.lang.xmake.analysis.identifiers
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.names.classification.CallSource
 import io.xmake.lang.xmake.analysis.names.classification.IdentifierKind
 import io.xmake.lang.xmake.analysis.names.classification.NameResolutionIssue
 import io.xmake.lang.xmake.analysis.names.classification.LuaIdentifierKind
@@ -25,8 +24,8 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
         """
     }.editor {
         val (nested, topLevel) = identifiers("target")
-        assertFalse(IdentifierFacts.forElement(nested).call?.kind is ScopeCallKind)
-        assertEquals(ScopeCallKind.CONFIGURATION_DOMAIN_ENTRY, IdentifierFacts.forElement(topLevel).classificationKind)
+        assertFalse(IdentifierFacts.forElement(nested).kind is ScopeCallKind)
+        assertEquals(ScopeCallKind.CONFIGURATION_DOMAIN_ENTRY, IdentifierFacts.forElement(topLevel).kind)
     }
 
     fun testClassifiesResolvedLocalVariableUsage() {
@@ -91,7 +90,7 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertEquals(LuaIdentifierKind.FUNCTION_CALL, analysis.classificationKind)
+        assertEquals(LuaIdentifierKind.FUNCTION_CALL, analysis.kind)
     }
 
     fun testClassifiesImportedCallableAsXMakeOverlayFunctionCall() {
@@ -113,10 +112,10 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertEquals(XMakeCallKind.FUNCTION_CALL, analysis.classificationKind)
+        assertEquals(XMakeCallKind.FUNCTION_CALL, analysis.kind)
     }
 
-    fun testImportedModuleValueResolvesWithoutACallClassification() {
+    fun testImportedModuleValueNavigatesToTheImportWithoutACall() {
         val identifier = identifierAtCaret(
             """
             target("demo")
@@ -130,12 +129,12 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
 
         val facts = IdentifierFacts.forElement(identifier)
 
-        assertEquals(null, facts.nameIssue)
-        assertNull(facts.classificationKind)
-        assertNull(facts.call)
+        assertNull(facts.nameIssue)
+        assertNull(facts.kind)
+        assertTrue(IdentifierReferenceQuery.resolve(identifier) is ReferenceTarget.Declaration)
     }
 
-    fun testClassifiesEditorRecoveryLocalFunctionCallHeadAsNonStableFact() {
+    fun testBareFunctionNameStillNavigatesToItsLocalDeclaration() {
         val identifier = identifierAtCaret(
             """
             local function greet()
@@ -144,9 +143,8 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val facts = IdentifierFacts.forElement(identifier)
-        assertNull(facts.classificationKind)
-        assertEquals(CallSource.EDITOR_RECOVERY, facts.call?.source)
+        val target = IdentifierReferenceQuery.resolve(identifier) as ReferenceTarget.Declaration
+        assertEquals(myFixture.file.text.indexOf("greet"), target.element.textOffset)
         assertFalse(IdentifierReferenceQuery.isReferenceCandidate(identifier))
     }
 
@@ -160,7 +158,7 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
         )
 
         val analysis = IdentifierFacts.forElement(identifier)
-        assertNull(analysis.classificationKind)
+        assertNull(analysis.kind)
         assertEquals(null, analysis.nameIssue)
     }
 
@@ -251,11 +249,10 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
             val names = identifiers("helper")
             assertEquals(4, names.size)
             val first = IdentifierFacts.forElement(names[1])
-            assertEquals(LuaIdentifierKind.FUNCTION_CALL, first.classificationKind)
+            assertEquals(LuaIdentifierKind.FUNCTION_CALL, first.kind)
             val last = IdentifierFacts.forElement(names.last())
-            assertNull(last.classificationKind)
+            assertNull(last.kind)
             assertNull(last.nameIssue)
-            assertNull(last.call)
         }
     }
 
@@ -361,7 +358,8 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertNull(IdentifierFacts.forElement(identifier).call)
+        assertFalse(IdentifierFacts.forElement(identifier).kind is ScopeCallKind)
+        assertNull(IdentifierReferenceQuery.resolve(identifier))
     }
 
     fun testClassifiesTableFieldAccess() {
@@ -384,7 +382,7 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
     }
 
     private fun assertClassificationAtCaret(code: String, expectedKind: IdentifierKind?) {
-        assertEquals(expectedKind, factsAtCaret(code).classificationKind)
+        assertEquals(expectedKind, factsAtCaret(code).kind)
     }
 
     private fun assertNameIssueAtCaret(code: String, expectedIssue: NameResolutionIssue?) {

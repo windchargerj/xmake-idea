@@ -13,7 +13,7 @@ internal object IdentifierReferenceQuery {
     @RequiresReadLock
     fun isReferenceCandidate(element: LuaIdentifier): Boolean {
         val facts = IdentifierFacts.forElement(element)
-        return facts.classificationKind?.isReferenceCandidate == true || facts.nameIssue != null
+        return facts.kind?.isReferenceCandidate == true || facts.nameIssue != null
     }
 
     @RequiresReadLock

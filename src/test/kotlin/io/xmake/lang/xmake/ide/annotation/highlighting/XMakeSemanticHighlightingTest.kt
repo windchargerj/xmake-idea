@@ -229,6 +229,27 @@ class XMakeSemanticHighlightingTest : XMakeTestCase() {
         }
     }
 
+    fun testModuleMemberGainsCallHighlightOnlyAfterTypingParentheses() = code {
+        targetHook(body = """
+            import("core.base.json", {alias = "j"})
+            j.enco<caret>de
+        """)
+    }.editor {
+        val member = identifierAtCaret().textRange
+        highlighting {
+            caretDoesNotHave(
+                XMakeTextAttributes.XMAKE_LUA_TABLE_FIELD,
+                XMakeTextAttributes.XMAKE_LUA_FUNCTION_CALL,
+            )
+            noMessageAtCaretStartingWith("Unresolved ")
+        }
+
+        editor.caretModel.moveToOffset(member.endOffset)
+        myFixture.type("()")
+        editor.caretModel.moveToOffset(member.startOffset)
+        highlighting { caretHas(XMakeTextAttributes.XMAKE_LUA_FUNCTION_CALL) }
+    }
+
     fun testModuleFunctionHighlightingOnMember() {
         code {
             """

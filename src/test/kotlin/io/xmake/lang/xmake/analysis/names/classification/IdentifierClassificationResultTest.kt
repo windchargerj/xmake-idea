@@ -7,22 +7,21 @@ import io.xmake.lang.xmake.analysis.identifiers.IdentifierReferenceQuery
 class IdentifierClassificationResultTest : XMakeTestCase() {
 
     fun testAnUnresolvedCallGainsAClassificationOnlyWhenTheFunctionIsBound() {
-        val missing = IdentifierFacts.forElement(identifierAtCaret("gre<caret>et()"))
+        val use = identifierAtCaret("gre<caret>et()")
+        val missing = IdentifierFacts.forElement(use)
         assertEquals(NameResolutionIssue.UNRESOLVED_FUNCTION, missing.nameIssue)
-        assertNull(missing.classificationKind)
-        assertNull(missing.call)
+        assertNull(missing.kind)
+        assertTrue(IdentifierReferenceQuery.isReferenceCandidate(use))
 
         val bound = IdentifierFacts.forElement(identifierAtCaret("local function greet() end\ngre<caret>et()"))
         assertNull(bound.nameIssue)
-        assertEquals(LuaIdentifierKind.FUNCTION_CALL, bound.classificationKind)
-        assertTrue(requireNotNull(bound.call).isFromStablePsi)
+        assertEquals(LuaIdentifierKind.FUNCTION_CALL, bound.kind)
     }
 
     fun testRecoveredCallIsNeitherAnUnresolvedNameNorAStableReference() {
         val head = identifierAtCaret("local function greet() end\ngre<caret>et")
         val facts = IdentifierFacts.forElement(head)
-        assertFalse(requireNotNull(facts.call).isFromStablePsi)
-        assertNull(facts.classificationKind)
+        assertNull(facts.kind)
         assertNull(facts.nameIssue)
         assertFalse(IdentifierReferenceQuery.isReferenceCandidate(head))
     }

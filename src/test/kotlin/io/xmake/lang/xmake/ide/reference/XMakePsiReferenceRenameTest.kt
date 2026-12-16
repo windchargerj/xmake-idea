@@ -135,6 +135,25 @@ class XMakePsiReferenceRenameTest : XMakeTestCase() {
         assertFalse(myFixture.file.text.contains("missing_api"))
     }
 
+    fun testIncompleteModuleCallDoesNotAuthorizeRenamingTheMember() {
+        val reference = configureAndFindReference(
+            """
+            target("demo")
+                on_load(function (target)
+                    import("core.base.json", {alias = "j"})
+                    j.enco<caret>de
+                end)
+            target_end()
+            """.trimIndent()
+        )
+        assertNull(reference.resolve())
+        val originalText = myFixture.file.text
+        WriteCommandAction.runWriteCommandAction(project) {
+            reference.handleElementRename("renamedEncode")
+        }
+        assertEquals(originalText, myFixture.file.text)
+    }
+
     fun testUnresolvedMemberOfShadowedModuleCannotBeRenamed() {
         val reference = configureAndFindReference(
             """

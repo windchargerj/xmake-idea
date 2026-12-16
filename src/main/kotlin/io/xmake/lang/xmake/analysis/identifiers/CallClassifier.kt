@@ -1,15 +1,12 @@
 package io.xmake.lang.xmake.analysis.identifiers
 
 import com.intellij.util.concurrency.annotations.RequiresReadLock
-import io.xmake.lang.lua.analysis.calls.LuaCallSyntax
 import io.xmake.lang.lua.analysis.calls.LuaMemberAccessDetector
 import io.xmake.lang.lua.analysis.calls.isEditorRecoveryCallHead
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
 import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
-import io.xmake.lang.xmake.analysis.names.classification.CallClassification
 import io.xmake.lang.xmake.analysis.names.classification.CallKinds
-import io.xmake.lang.xmake.analysis.names.classification.CallSource
 import io.xmake.lang.xmake.analysis.names.classification.IdentifierKind
 import io.xmake.lang.xmake.analysis.names.classification.LuaIdentifierKind
 import io.xmake.lang.xmake.analysis.names.classification.XMakeCallKind
@@ -22,20 +19,19 @@ import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 internal object CallClassifier {
 
     @RequiresReadLock
-    fun classify(resolution: IdentifierResolution): CallClassification? {
-        val kind = when (resolution.callSyntax) {
-            LuaCallSyntax.PlainCall -> {
-                val call = resolution.plainCall ?: return null
-                resolution.unqualifiedKind(call.symbol)
-            }
-            is LuaCallSyntax.MemberCall -> resolution.memberCall?.kind()
-            LuaCallSyntax.ReceiverRoot, LuaCallSyntax.Qualifier -> return null
-            LuaCallSyntax.None -> {
-                val recovered = resolution.recoveredKind() ?: return null
-                return CallClassification(recovered, CallSource.EDITOR_RECOVERY)
-            }
+    fun classify(resolution: IdentifierResolution): IdentifierKind? {
+        resolution.plainCall?.let { return resolution.unqualifiedKind(it.symbol) }
+        return resolution.memberCall?.kind()
+    }
+
+    @RequiresReadLock
+    fun recognizesIncompleteCall(resolution: IdentifierResolution): Boolean {
+        val name = resolution.identifier
+        val access = LuaMemberAccessDetector.findIncompleteMemberAccess(name)
+        if (access != null) {
+            return QualifiedMemberCall.recovered(name, access, resolution.context).kind() != null
         }
-        return kind?.let { CallClassification(it) }
+        return name.isEditorRecoveryCallHead && resolution.unqualifiedKind(resolution.visibleSymbol) != null
     }
 
     private fun QualifiedMemberCall.kind(): XMakeCallKind? {
@@ -45,13 +41,6 @@ internal object CallClassifier {
             is MemberReceiver.Instance -> XMakeCallKind.INSTANCE_METHOD
             is MemberReceiver.Incompatible, MemberReceiver.Unknown -> null
         }
-    }
-
-    private fun IdentifierResolution.recoveredKind(): IdentifierKind? {
-        val access = LuaMemberAccessDetector.findIncompleteMemberAccess(identifier)
-        if (access != null) return QualifiedMemberCall.recovered(identifier, access, context).kind()
-        if (!identifier.isEditorRecoveryCallHead) return null
-        return unqualifiedKind(visibleSymbol)
     }
 
     private fun IdentifierResolution.unqualifiedKind(symbol: VisibleSymbol?): IdentifierKind? {

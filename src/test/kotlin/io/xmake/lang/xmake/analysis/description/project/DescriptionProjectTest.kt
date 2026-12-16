@@ -42,7 +42,7 @@ class DescriptionProjectTest : XMakeTestCase() {
             assertEquals(ownsScope, entry.isScopeEntryByName())
             assertTrue(calls.single { it.calleeName == "target" }.isScopeEntryByName())
             val facts = IdentifierFacts.forElement(requireNotNull(entry.calledFunction))
-            assertEquals(ownsScope, facts.classificationKind == ScopeCallKind.CONFIGURATION_DOMAIN_ENTRY)
+            assertEquals(ownsScope, facts.kind == ScopeCallKind.CONFIGURATION_DOMAIN_ENTRY)
             val key = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java).single { it.text == "title" }
             assertEquals(ownsScope, ScopeTable.keyAt(key)?.scopeKind == ConfigurationScopeKind.Custom("custom_scope"))
             assertEquals(if (ownsScope) 2 else 1, requireNotNull(DescriptionModel.forPlace(file)).files.size)

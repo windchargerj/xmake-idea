@@ -4,7 +4,6 @@ import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.arguments.resolveMemberApi
-import io.xmake.lang.xmake.analysis.identifiers.IdentifierFacts
 import io.xmake.lang.xmake.analysis.identifiers.IdentifierReferenceQuery
 import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
@@ -13,6 +12,7 @@ import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierResolution
 import io.xmake.lang.xmake.analysis.scopes.LookupContext
 import io.xmake.lang.xmake.ide.completion.candidates.XMakeCompletionCandidate
 import io.xmake.lang.xmake.ide.completion.candidates.XMakeModuleCompletionSource
+import io.xmake.lang.xmake.ide.highlighting.XMakeTextAttributes
 
 /**
  * Doc-backed module lookup coverage for xmake imports.
@@ -172,7 +172,7 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
                 local json = import("core.base.json")
                 local copy = json
                 copy.custom()
-                copy.encode()
+                copy.en<caret>code()
             """)
         }.editor {
             val local = identifiers("custom").single()
@@ -180,7 +180,7 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
             assertEquals("core.base.json.custom", (local.parent as LuaFunctionCall).resolveMemberApi()?.fullName)
             assertNull((missing.parent as LuaFunctionCall).resolveMemberApi())
             assertNull(IdentifierReferenceQuery.resolve(missing))
-            assertNull(IdentifierFacts.forElement(missing).call)
+            highlighting { caretDoesNotHave(XMakeTextAttributes.XMAKE_LUA_FUNCTION_CALL) }
         }
     }
 
