@@ -2,6 +2,13 @@ package io.xmake.lang
 
 import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
 import io.xmake.lang.xmake.language.XMakeFileType
+import java.lang.classfile.ClassFile
+import java.lang.classfile.ClassModel
+import java.lang.classfile.CodeModel
+import java.lang.classfile.constantpool.ClassEntry
+import java.lang.classfile.instruction.ConstantInstruction.LoadConstantInstruction
+import java.lang.classfile.instruction.InvokeInstruction
+import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
 import javax.xml.parsers.DocumentBuilderFactory
@@ -11,10 +18,7 @@ import kotlin.io.path.name
 import org.w3c.dom.Element
 import org.w3c.dom.NodeList
 
-/**
- * The shape of the language support, read the way the compiler and the platform read it: from the
- * import statements, the plugin descriptor and the package line of every source file.
- */
+/** Checks package dependencies, service access and plugin registrations. */
 class LanguageArchitectureTest : TestCase() {
 
     /** The model of xmake stands without the IDE: pure Kotlin values, no platform, no serialization. */
@@ -54,9 +58,6 @@ class LanguageArchitectureTest : TestCase() {
         assertTrue("editor features must share language analysis:\n" + violations.joinToString("\n"), violations.isEmpty())
     }
 
-    /** The plugin is stacked, each package importing only the packages below it: the icons stand
-     *  alone, the model of xmake stands without the code that reads files with it, the analysis
-     *  without the IDE, and the rest of the plugin stands above the support. */
     fun testEachPackageImportsOnlyThePackagesBelowIt() {
         val violations = sources.flatMap { source ->
             val rank = rankOf(source.packageName)
@@ -71,8 +72,7 @@ class LanguageArchitectureTest : TestCase() {
         )
     }
 
-    /** A package of the support outside every layer would stand above every layer, free to
-     *  import any of them. */
+    /** An unassigned package would bypass the import restrictions. */
     fun testEveryPackageOfTheSupportBelongsToALayer() {
         val outside = sources.map { it.packageName }
             .filter { it.startsWith("$LANGUAGE.") && layerOf(it) == null }
@@ -80,9 +80,7 @@ class LanguageArchitectureTest : TestCase() {
         assertTrue("packages outside every layer: $outside", outside.isEmpty())
     }
 
-    /** The packages of the language support are stacked: none imports, directly or through
-     *  others, a package that imports it. Packages that import one another can be read in no
-     *  order. The Lua support and the xmake support are held to this alike. */
+    /** Detect indirect cycles as well as pairs of packages that import each other. */
     fun testTheLanguagePackagesImportOneAnotherInNoGroup() {
         val packages = sources.map { it.packageName }.filter { it.startsWith("$LANGUAGE.") }.toSet()
         val importsOf = sources
@@ -114,26 +112,22 @@ class LanguageArchitectureTest : TestCase() {
     /** Inside the language support, callers reach the catalog through `xmakeCatalogSource` and the
      *  project analysis through `xmakeApi`; only `ProjectAnalysisParts` looks up the concrete index. */
     fun testTheLanguageSupportReachesTheCatalogAndApiThroughTheirAccessors() {
-        val allowed = "$SRC_MAIN/io/xmake/lang/intellij/project/ProjectAnalysisParts.kt"
-        val forbidden = listOf("service<ProjectApiIndex>()", "service<XMakeCatalogSource>()")
-        val violations = sources
-            .filter { it.inLanguage && it.location != allowed }
-            .flatMap { source ->
-                forbidden.filter(source.text::contains).map { lookup -> "${source.location}: $lookup" }
-            }
-
-        assertTrue(
-            "the language support must reach the catalog and API through their accessors alone:\n" +
-                violations.joinToString("\n"),
-            violations.isEmpty(),
+        val owners = mapOf(
+            "$XMAKE.analysis.catalog.ProjectApiIndex" to "$LANGUAGE.intellij.project.ProjectAnalysisParts.<init>",
+            "$CATALOG.XMakeCatalogSource" to "$XMAKE.language.ProjectCatalogSourceKt.getXmakeCatalogSource",
+            "$XMAKE.analysis.project.XMakeProjectSemantics" to "$XMAKE.analysis.project.XMakeProjectSemanticsKt.getXmakeApi",
         )
+        val lookups = serviceLookups(owners.keys)
+        // Require all three lookups so a broken scan cannot pass with an empty result.
+        assertEquals(owners.toList().toSet(), lookups)
     }
 
-    /** The platform loads the classes the descriptor names when it starts. A name without a class
-     *  fails there, where no other test meets it. */
     fun testTheDescriptorNamesClassesThatExist() {
         val missing = descriptorElements()
-            .flatMap { (descriptor, element) -> CLASS_ATTRIBUTES.filter(element::hasAttribute).map { descriptor to element.getAttribute(it) } }
+            .flatMap { (descriptor, element) ->
+                CLASS_ATTRIBUTES.filter(element::hasAttribute)
+                    .map { attribute -> descriptor to element.getAttribute(attribute) }
+            }
             .filter { (_, className) -> runCatching { Class.forName(className) }.isFailure }
             .map { (descriptor, className) -> "$descriptor: $className" }
 
@@ -144,7 +138,10 @@ class LanguageArchitectureTest : TestCase() {
     fun testTheXmakeLuaLanguageIsImplementedByTheLanguageSupport() {
         val outsiders = descriptorElements()
             .filter { (_, element) -> element.getAttribute("language") == XMAKE_LUA }
-            .map { (descriptor, element) -> descriptor to IMPLEMENTATION_ATTRIBUTES.first(element::hasAttribute).let(element::getAttribute) }
+            .map { (descriptor, element) ->
+                val attribute = IMPLEMENTATION_ATTRIBUTES.first(element::hasAttribute)
+                descriptor to element.getAttribute(attribute)
+            }
             .filter { (_, className) -> !className.startsWith("$LANGUAGE.") }
             .map { (descriptor, className) -> "$descriptor: $className" }
 
@@ -154,11 +151,7 @@ class LanguageArchitectureTest : TestCase() {
         )
     }
 
-    /** The XMake language is bound to the one name `xmake.lua`, whatever its case, and to
-     *  nothing else: no extension, no pattern, no detector. xmake looks that file up through the
-     *  file system, which finds it whatever its case where the case is ignored. And the analysis
-     *  reads every file of the language as one whole description scope, a role xmake gives by
-     *  loading a file as one, never by its name. */
+    /** A broader pattern would classify imported Lua modules as project descriptions. */
     fun testTheXmakeLanguageIsBoundToItsFileNameAlone() {
         val fileType = descriptorElements().map { it.second }
             .single { it.tagName == "fileType" && it.getAttribute("name") == XMAKE_LUA }
@@ -203,14 +196,12 @@ class LanguageArchitectureTest : TestCase() {
         )
     }
 
-    /** The layer a package belongs to, bottom first, or null when it belongs to none. The most
-     *  specific layer wins: the longest listed prefix that matches, so a sub-layer stands above
-     *  the package that holds it (`lua.psi.shape` above `lua.psi`). */
+    /** The longest matching prefix wins, e.g. lua.psi.shape takes precedence over lua.psi. */
     private fun layerOf(packageName: String): Int? =
         LAYERS.withIndex()
-            .filter { (_, layer) -> matchesLayer(packageName, layer) }
-            .maxByOrNull { (index, layer) -> layer.length }
-            ?.let { (index, _) -> index }
+            .filter { matchesLayer(packageName, it.value) }
+            .maxByOrNull { it.value.length }
+            ?.index
 
     private fun matchesLayer(packageName: String, layer: String): Boolean =
         packageName == layer || packageName.startsWith("$layer.")
@@ -236,7 +227,7 @@ class LanguageArchitectureTest : TestCase() {
         return null
     }
 
-    /** The groups of packages that reach one another through [importsOf], each sorted. */
+    /** Collect strongly connected components containing more than one package. */
     private fun cyclesOf(importsOf: Map<String, Set<String>>): List<List<String>> {
         val order = mutableMapOf<String, Int>()
         val lowest = mutableMapOf<String, Int>()
@@ -268,7 +259,7 @@ class LanguageArchitectureTest : TestCase() {
         return groups
     }
 
-    private class SourceFile(val path: Path, val text: String) {
+    private class SourceFile(val path: Path, text: String) {
         val location = locationOf(path)
         val packageName = PACKAGE.find(text)?.groupValues?.get(1) ?: ""
         val imports = IMPORT.findAll(text).map { it.groupValues[1] }.toList()
@@ -288,6 +279,49 @@ class LanguageArchitectureTest : TestCase() {
             }
         }
     }
+
+    private fun serviceLookups(services: Set<String>): Set<Pair<String, String>> {
+        // IntelliJ's PathClassLoader can leave CodeSource.location unset.
+        val anchor = XMakeFileType::class.java
+        val resource = requireNotNull(anchor.getResource("XMakeFileType.class")).toURI()
+        if (resource.scheme == "jar") {
+            return FileSystems.newFileSystem(resource, emptyMap<String, Any>()).use { jar ->
+                serviceLookups(jar.getPath("/"), services)
+            }
+        }
+
+        val root = anchor.name.split('.').fold(Path.of(resource)) { path, _ -> path.parent }
+        return serviceLookups(root, services)
+    }
+
+    private fun serviceLookups(root: Path, services: Set<String>): Set<Pair<String, String>> = buildSet {
+        val reader = ClassFile.of()
+        Files.walk(root.resolve(LANGUAGE.replace('.', '/'))).use { paths ->
+            paths.filter { it.name.endsWith(".class") }.forEach { path ->
+                addAll(serviceLookups(reader.parse(path), services))
+            }
+        }
+    }
+
+    private fun serviceLookups(type: ClassModel, services: Set<String>): Set<Pair<String, String>> = buildSet {
+        for (method in type.methods()) {
+            val code = method.code().orElse(null) ?: continue
+            if (code.none { it is InvokeInstruction && it.name().equalsString("getService") }) continue
+
+            val owner = type.thisClass().asInternalName().replace('/', '.')
+            val caller = "$owner.${method.methodName().stringValue()}"
+            for (service in code.serviceLiterals(services)) {
+                add(service to caller)
+            }
+        }
+    }
+
+    // Kotlin inlines service<T>() into a class literal and getService, even for inferred or aliased types.
+    private fun CodeModel.serviceLiterals(services: Set<String>): List<String> =
+        filterIsInstance<LoadConstantInstruction>()
+            .mapNotNull { it.constantEntry() as? ClassEntry }
+            .map { it.asInternalName().replace('/', '.') }
+            .filter { it in services }
 
     /** Every element of every descriptor, with the name of the descriptor's file. */
     private fun descriptorElements(): List<Pair<String, Element>> =
@@ -331,10 +365,7 @@ class LanguageArchitectureTest : TestCase() {
             "io.xmake.lang.xmake.language.source",
         )
 
-        /** The layers of the plugin, bottom first; a layer imports only the layers below it. The
-         *  icons name the plugin's pictures, so every layer may use them. The Lua support is
-         *  stacked the same way, from the dialect and the text up to the analysis and the editor.
-         *  The last is the platform's entry, the project service that composes the analysis. */
+        /** Lowest layer first. A layer can import its peers and lower layers. */
         val LAYERS = listOf(
             "io.xmake.icons",
             "$LUA.dialect",
