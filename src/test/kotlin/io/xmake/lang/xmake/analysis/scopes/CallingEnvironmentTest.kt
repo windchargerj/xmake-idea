@@ -2,6 +2,8 @@ package io.xmake.lang.xmake.analysis.scopes
 
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.lua.psi.LuaBlock
+import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticKind
 import io.xmake.lang.xmake.analysis.identifiers.IdentifierSemanticQuery
@@ -13,6 +15,44 @@ import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 
 class CallingEnvironmentTest : XMakeTestCase() {
+
+    fun testEachInvocationEvaluatesArgumentsInItsOwnScopeWhileTheEditorSeesBothCallers() {
+        val file = configureXMakeLua(
+            """
+            local function configure()
+                option(feature_name(), function()
+                    set_showmenu(true)
+                end)
+            end
+            target("app")
+            configure()
+            rule("custom")
+            configure()
+            """.trimIndent(),
+        )
+        val calls = PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java)
+        val argument = calls.single { it.calleeName == "feature_name" }
+        val callback = calls.single { it.calleeName == "set_showmenu" }
+        val body = requireNotNull(PsiTreeUtil.getParentOfType(argument, LuaBlock::class.java))
+        val bindings = file.descriptionBindings()
+        val target = ApiLookupView.configuration(ConfigurationScopeKind.TARGET)
+        val rule = ApiLookupView.configuration(ConfigurationScopeKind.RULE)
+        val option = ApiLookupView.configuration(ConfigurationScopeKind.OPTION)
+
+        for (entry in listOf(target, rule)) {
+            val views = XMakePsiDomainInterpreter.projectExecution(body, bindings, entry)
+            assertEquals(entry, views[argument])
+            assertEquals(option, views[callback])
+        }
+        assertEquals(setOf(target.primary, rule.primary), LookupContext.at(argument).possibleScopes.toSet())
+
+        // The file executes both calls to configure. Its body belongs to those invocations.
+        val root = requireNotNull(PsiTreeUtil.findChildOfType(file, LuaBlock::class.java))
+        val topLevel = XMakePsiDomainInterpreter.projectExecution(root, bindings, ApiLookupView.DESCRIPTION_GLOBAL_ROOT)
+        assertEquals(2, topLevel.keys.count { it.calleeName == "configure" })
+        assertFalse(argument in topLevel)
+        assertFalse(callback in topLevel)
+    }
 
     fun testArgumentsRunBeforeEnteringTheOptionAndTheCallbackRunsInsideIt() {
         val file = configureXMakeLua(
