@@ -19,15 +19,21 @@ internal object MemberReceiverTypeInference {
         context: ApiLookupView
     ): VisibleSymbol? {
         if (name.contains('.') || name.contains(':')) return null
-        return VisibleSymbolResolver.find(place, name, beforeOffset, context)?.withInferredValue(context)
+        return VisibleSymbolResolver.find(place, name, beforeOffset, context)
+            ?.withInferredValue(place, beforeOffset, context)
     }
 
     fun receiverSymbol(identifier: LuaIdentifier, context: ApiLookupView): VisibleSymbol? =
-        VisibleSymbolResolver.resolve(identifier, context)?.withInferredValue(context)
+        VisibleSymbolResolver.resolve(identifier, context)?.withInferredValue(identifier, identifier.textOffset, context)
 
-    private fun VisibleSymbol.withInferredValue(context: ApiLookupView): VisibleSymbol =
-        if (this is VisibleSymbol.LuaBinding) copy(value = IdentifierTypeInference.inferValue(declaration, context))
-        else this
+    private fun VisibleSymbol.withInferredValue(
+        place: PsiElement,
+        beforeOffset: Int,
+        context: ApiLookupView,
+    ): VisibleSymbol = when (this) {
+        is VisibleSymbol.LuaBinding -> copy(value = IdentifierTypeInference.valueAt(this, place, beforeOffset, context))
+        else -> this
+    }
 
     /** [receiverSymbol]'s type for a member call: a binding without an inferable type answers
      *  [XMakeType.Unknown], so a found receiver never reads as a missing one. */
