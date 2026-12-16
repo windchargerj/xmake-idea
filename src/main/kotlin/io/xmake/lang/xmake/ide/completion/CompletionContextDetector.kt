@@ -16,10 +16,10 @@ import io.xmake.lang.xmake.analysis.arguments.XMakeDocsSignatures
 import io.xmake.lang.xmake.analysis.calls.InstancePropertyCall
 import io.xmake.lang.xmake.analysis.context.ScopeTable
 import io.xmake.lang.xmake.analysis.context.TableFields
+import io.xmake.lang.xmake.analysis.imports.syntax.PsiScriptImportCallParser
 import io.xmake.lang.xmake.analysis.inference.receiver.MemberReceiverTypeInference
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.project.xmakeApi
-import io.xmake.lang.xmake.analysis.script.imports.PsiScriptImportCallParser
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.description.scope.ScopeTableKeys
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword

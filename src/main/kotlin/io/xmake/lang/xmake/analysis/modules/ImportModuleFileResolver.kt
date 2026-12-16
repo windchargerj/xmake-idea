@@ -4,7 +4,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
 import io.xmake.lang.xmake.analysis.location.storedFileOrNull
-import io.xmake.lang.xmake.modules.path.ModulePathUtils
+import io.xmake.lang.xmake.script.modules.ModulePathUtils
 
 object ImportModuleFileResolver {
     fun scriptDirectoryOf(anchor: PsiElement?): VirtualFile? =

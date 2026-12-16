@@ -4,9 +4,9 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.xmake.analysis.description.project.DescriptionFiles
+import io.xmake.lang.xmake.analysis.imports.syntax.PsiScriptImportCallParser
 import io.xmake.lang.xmake.analysis.modules.ImportModuleFileResolver
 import io.xmake.lang.xmake.analysis.modules.LocalModuleSearch
-import io.xmake.lang.xmake.analysis.script.imports.PsiScriptImportCallParser
 
 class ImportPathLookup internal constructor(
     private val extensionChildModulesProvider: (String) -> Collection<String>

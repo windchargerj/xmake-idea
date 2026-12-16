@@ -7,9 +7,9 @@ import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
-import io.xmake.lang.xmake.modules.path.ModulePathUtils
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
+import io.xmake.lang.xmake.script.modules.ModulePathUtils
 
 internal class ProjectApiModelIndex private constructor(private val models: List<ApiModel>) {
     private val entriesByName = models.groupBy(ApiModel::name)

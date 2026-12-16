@@ -1,4 +1,4 @@
-package io.xmake.lang.xmake.analysis.script.imports
+package io.xmake.lang.xmake.analysis.imports.syntax
 
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
@@ -6,7 +6,6 @@ import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.test.dsl.IdeCodeBuilder
 import io.xmake.lang.xmake.analysis.imports.lookup.bindingsInScope
 import io.xmake.lang.xmake.script.environment.ImportBinding
-import io.xmake.lang.xmake.script.modules.ModuleImportParseException
 import io.xmake.lang.xmake.script.modules.ModuleImportSpec
 import io.xmake.lang.xmake.script.modules.ModulePath
 

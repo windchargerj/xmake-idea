@@ -1,4 +1,4 @@
-package io.xmake.lang.xmake.analysis.script.imports
+package io.xmake.lang.xmake.analysis.imports.lookup
 
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.psi.PsiElement

@@ -1,4 +1,4 @@
-package io.xmake.lang.xmake.script.modules
+package io.xmake.lang.xmake.analysis.imports.syntax
 
 import junit.framework.TestCase
 

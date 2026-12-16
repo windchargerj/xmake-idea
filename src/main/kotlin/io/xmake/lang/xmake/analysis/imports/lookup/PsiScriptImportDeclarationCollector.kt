@@ -5,9 +5,8 @@ import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.psi.PsiElement
 import com.intellij.util.concurrency.ThreadingAssertions
 import com.intellij.util.concurrency.annotations.RequiresReadLock
-import io.xmake.lang.xmake.analysis.script.imports.PsiModuleImport
-import io.xmake.lang.xmake.analysis.script.imports.PsiScriptExecutionBoundary
-import io.xmake.lang.xmake.analysis.script.imports.PsiScriptImportCallParser
+import io.xmake.lang.xmake.analysis.imports.syntax.PsiModuleImport
+import io.xmake.lang.xmake.analysis.imports.syntax.PsiScriptImportCallParser
 
 internal object PsiScriptImportDeclarationCollector {
 

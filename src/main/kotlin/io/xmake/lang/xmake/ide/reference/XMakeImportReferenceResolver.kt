@@ -9,9 +9,9 @@ import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaString
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
 import io.xmake.lang.xmake.analysis.description.project.DescriptionFiles
+import io.xmake.lang.xmake.analysis.imports.syntax.PsiScriptImportCallParser
 import io.xmake.lang.xmake.analysis.modules.ImportModuleFileResolver
 import io.xmake.lang.xmake.analysis.modules.LocalModuleSearch
-import io.xmake.lang.xmake.analysis.script.imports.PsiScriptImportCallParser
 
 /** What xmake finds for the module path of an `import`, found the way the analysis reads the
  *  module. */

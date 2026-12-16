@@ -21,11 +21,11 @@ import io.xmake.lang.xmake.analysis.imports.lookup.PsiImportScanRootQuery
 import io.xmake.lang.xmake.analysis.imports.lookup.PsiScriptImportDeclarationCollector
 import io.xmake.lang.xmake.analysis.imports.lookup.ResolvedImportBinding
 import io.xmake.lang.xmake.analysis.imports.lookup.bindingsInScope
+import io.xmake.lang.xmake.analysis.imports.syntax.PsiImport
+import io.xmake.lang.xmake.analysis.imports.syntax.pointerToImportCall
 import io.xmake.lang.xmake.analysis.modules.ImportModuleFileResolver
 import io.xmake.lang.xmake.analysis.modules.ModuleExportResolver
 import io.xmake.lang.xmake.analysis.project.xmakeApi
-import io.xmake.lang.xmake.analysis.script.imports.PsiImport
-import io.xmake.lang.xmake.analysis.script.imports.pointerToImportCall
 import io.xmake.lang.xmake.language.XMakeFile
 import io.xmake.lang.xmake.script.modules.ModulePath
 import java.util.concurrent.ConcurrentHashMap

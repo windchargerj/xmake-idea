@@ -1,4 +1,4 @@
-package io.xmake.lang.xmake.script.modules
+package io.xmake.lang.xmake.analysis.imports.syntax
 
 /**
  * Failure while parsing an import/inherit module request.

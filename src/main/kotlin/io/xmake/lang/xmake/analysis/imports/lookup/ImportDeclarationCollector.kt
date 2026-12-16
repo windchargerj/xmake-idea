@@ -9,8 +9,8 @@ import io.xmake.lang.lua.analysis.calls.isDirectGlobalCall
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.xmake.analysis.description.hooks.AddImportsModulePaths
 import io.xmake.lang.xmake.analysis.description.hooks.AddImportsScope
-import io.xmake.lang.xmake.analysis.script.imports.PsiAddImport
-import io.xmake.lang.xmake.analysis.script.imports.PsiImport
+import io.xmake.lang.xmake.analysis.imports.syntax.PsiAddImport
+import io.xmake.lang.xmake.analysis.imports.syntax.PsiImport
 
 object ImportDeclarationCollector {
 

@@ -1,4 +1,4 @@
-package io.xmake.lang.xmake.modules.path
+package io.xmake.lang.xmake.script.modules
 
 /** Where a qualified name is cut: at its first or last dot, or at its colon. What stands
  *  before the separator is null where there is none worth naming. */

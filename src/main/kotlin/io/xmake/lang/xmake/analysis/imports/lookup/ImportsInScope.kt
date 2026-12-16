@@ -5,7 +5,7 @@ import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
 import com.intellij.util.concurrency.annotations.RequiresReadLock
-import io.xmake.lang.xmake.analysis.script.imports.PsiImport
+import io.xmake.lang.xmake.analysis.imports.syntax.PsiImport
 
 /** Imports visible at one script location. Only unqualified lookup includes return captures. */
 class ImportsInScope internal constructor(

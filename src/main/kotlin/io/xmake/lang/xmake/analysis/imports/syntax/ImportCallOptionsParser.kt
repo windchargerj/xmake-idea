@@ -1,4 +1,4 @@
-package io.xmake.lang.xmake.analysis.script.imports
+package io.xmake.lang.xmake.analysis.imports.syntax
 
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil

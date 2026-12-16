@@ -1,4 +1,4 @@
-package io.xmake.lang.xmake.analysis.script.imports
+package io.xmake.lang.xmake.analysis.imports.syntax
 
 import io.xmake.lang.xmake.script.modules.ModuleImportSpec
 import io.xmake.lang.xmake.script.modules.ModulePath

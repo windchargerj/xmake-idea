@@ -3,10 +3,10 @@ package io.xmake.lang.xmake.analysis.modules
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import io.xmake.lang.xmake.analysis.catalog.ProjectApiSemantics
-import io.xmake.lang.xmake.modules.path.splitByLastDot
 import io.xmake.lang.xmake.script.environment.ImportBinding
 import io.xmake.lang.xmake.script.modules.ImportedObjectKind
 import io.xmake.lang.xmake.script.modules.ModulePath
+import io.xmake.lang.xmake.script.modules.splitByLastDot
 
 internal class ModuleExportResolver(
     project: Project,

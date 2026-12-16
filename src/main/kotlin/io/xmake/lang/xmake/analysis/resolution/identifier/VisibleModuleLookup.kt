@@ -9,7 +9,7 @@ import io.xmake.lang.xmake.analysis.imports.lookup.path.ImportPathLookup
 import io.xmake.lang.xmake.analysis.project.ProjectModuleSemantics
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.language.XMakeFile
-import io.xmake.lang.xmake.modules.path.ModulePathUtils
+import io.xmake.lang.xmake.script.modules.ModulePathUtils
 
 internal class VisibleModuleLookup(
     index: () -> ProjectApiIndex,

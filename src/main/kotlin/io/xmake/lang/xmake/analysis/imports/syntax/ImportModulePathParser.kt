@@ -1,8 +1,7 @@
-package io.xmake.lang.xmake.analysis.script.imports
+package io.xmake.lang.xmake.analysis.imports.syntax
 
 import com.intellij.psi.PsiElement
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
-import io.xmake.lang.xmake.script.modules.ModuleImportParseException
 
 internal object ImportModulePathParser {
 

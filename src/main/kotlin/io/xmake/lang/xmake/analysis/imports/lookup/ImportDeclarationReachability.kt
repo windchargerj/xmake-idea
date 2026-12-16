@@ -3,10 +3,10 @@ package io.xmake.lang.xmake.analysis.imports.lookup
 import com.intellij.psi.PsiElement
 import io.xmake.lang.xmake.analysis.context.domainState
 import io.xmake.lang.xmake.analysis.context.enclosingConfigurationRegion
+import io.xmake.lang.xmake.analysis.imports.syntax.PsiAddImport
+import io.xmake.lang.xmake.analysis.imports.syntax.PsiImport
+import io.xmake.lang.xmake.analysis.imports.syntax.PsiModuleImport
 import io.xmake.lang.xmake.analysis.lookup.DomainRegion
-import io.xmake.lang.xmake.analysis.script.imports.PsiAddImport
-import io.xmake.lang.xmake.analysis.script.imports.PsiImport
-import io.xmake.lang.xmake.analysis.script.imports.PsiModuleImport
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.language.XMakeFile
 

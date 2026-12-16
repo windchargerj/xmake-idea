@@ -1,4 +1,4 @@
-package io.xmake.lang.xmake.analysis.script.imports
+package io.xmake.lang.xmake.analysis.imports.syntax
 
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.diagnostic.logger
@@ -7,7 +7,6 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.SmartPointerManager
 import io.xmake.lang.lua.analysis.calls.isDirectGlobalCall
 import io.xmake.lang.lua.psi.LuaFunctionCall
-import io.xmake.lang.xmake.script.modules.ModuleImportParseException
 import io.xmake.lang.xmake.script.modules.ModuleImportSpec
 
 internal object PsiScriptImportCallParser {

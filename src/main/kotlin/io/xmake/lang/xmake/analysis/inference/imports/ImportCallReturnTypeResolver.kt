@@ -4,9 +4,9 @@ import com.intellij.openapi.project.Project
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.xmake.analysis.catalog.ProjectApiSemantics
 import io.xmake.lang.xmake.analysis.description.project.DescriptionFiles
+import io.xmake.lang.xmake.analysis.imports.syntax.PsiScriptImportCallParser
 import io.xmake.lang.xmake.analysis.modules.ModuleExportResolver
 import io.xmake.lang.xmake.analysis.modules.ImportModuleFileResolver
-import io.xmake.lang.xmake.analysis.script.imports.PsiScriptImportCallParser
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.analysis.types.toXMakeType
 import io.xmake.lang.xmake.script.environment.ImportBinding

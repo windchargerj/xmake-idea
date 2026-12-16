@@ -1,8 +1,8 @@
 package io.xmake.lang.xmake.analysis.imports.lookup
 
-import io.xmake.lang.xmake.analysis.script.imports.PsiAddImport
-import io.xmake.lang.xmake.analysis.script.imports.PsiImport
-import io.xmake.lang.xmake.analysis.script.imports.PsiModuleImport
+import io.xmake.lang.xmake.analysis.imports.syntax.PsiAddImport
+import io.xmake.lang.xmake.analysis.imports.syntax.PsiImport
+import io.xmake.lang.xmake.analysis.imports.syntax.PsiModuleImport
 import io.xmake.lang.xmake.script.environment.ImportBinding
 import io.xmake.lang.xmake.script.modules.ModuleImportSpec
 

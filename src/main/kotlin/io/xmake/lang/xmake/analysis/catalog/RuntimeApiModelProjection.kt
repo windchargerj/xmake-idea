@@ -5,11 +5,11 @@ import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
-import io.xmake.lang.xmake.modules.path.splitByColon
-import io.xmake.lang.xmake.modules.path.splitByDot
-import io.xmake.lang.xmake.modules.path.splitByLastDot
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
+import io.xmake.lang.xmake.script.modules.splitByColon
+import io.xmake.lang.xmake.script.modules.splitByDot
+import io.xmake.lang.xmake.script.modules.splitByLastDot
 
 internal data class RuntimeApiModelGroups(
     val description: List<ApiModel>,
