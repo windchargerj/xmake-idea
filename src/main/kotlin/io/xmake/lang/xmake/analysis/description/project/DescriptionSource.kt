@@ -6,16 +6,13 @@ import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.PsiManager
 import io.xmake.lang.lua.analysis.LuaWrites
-import io.xmake.lang.lua.psi.LuaFunctionBody
-import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.xmake.language.XMakeFile
 import io.xmake.lang.xmake.language.XMakeFileType
 import io.xmake.shared.XMAKE_LUA_FILE_NAME
 
 /** Repeated loads share a source. An on-demand parse has no virtual file of its own. */
 internal class DescriptionSource private constructor(val virtualFile: VirtualFile, val psi: PsiFile) {
-    val functions by lazy { DescriptionFunctions(psi) }
+    val writes by lazy { LuaWrites.forFile(psi) }
 
     companion object {
         /** Prefer editor PSI so unsaved changes participate in analysis. */
@@ -31,20 +28,4 @@ internal class DescriptionSource private constructor(val virtualFile: VirtualFil
             return DescriptionSource(source, psi)
         }
     }
-}
-
-/** Repeated loads share function bodies and the lexical targets of assignments. */
-internal class DescriptionFunctions(psi: PsiFile) {
-    class LocalWrite(val binding: LuaIdentifier, val write: LuaIdentifier)
-
-    private val writes = LuaWrites.forFile(psi)
-
-    operator fun get(write: LuaIdentifier): LuaFunctionBody? = writes[write]?.body
-
-    fun localWritesOf(statement: LuaStatement): List<LocalWrite> =
-        writes[statement].mapNotNull { write ->
-            val target = write.bareName ?: return@mapNotNull null
-            if (write.declaresLocal) return@mapNotNull null
-            write.rootBinding?.let { LocalWrite(it, target) }
-        }
 }
