@@ -8,6 +8,7 @@ import io.xmake.lang.xmake.analysis.resolution.MemberReceiver
 import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierResolution
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
+import io.xmake.lang.xmake.catalog.api.ApiOrigin
 import io.xmake.lang.xmake.catalog.toTestCatalog
 import io.xmake.lang.xmake.language.xmakeCatalogSource
 import io.xmake.lang.xmake.script.modules.ModulePath
@@ -31,25 +32,41 @@ class ProjectAnalysisServiceTest : XMakeTestCase() {
     }
 
     fun testImportedAliasResolvesToTheSameModuleAcrossProjectQueries() {
+        val moduleFile = "core/base/json.lua"
         code {
+            file(moduleFile, luaModule("encode"))
             targetHook(
                 body = """
                     import("core.base.json", {alias = "codec"})
                     codec.encode({})
+                    codec.decode("{}")
                 """
             )
         }.editor {
-            val receiver = identifiers("codec").single()
             val scope = ApiLookupView.SCRIPT_GLOBAL_ROOT
             val path = ModulePath("core.base.json")
+            val source = projectFile(moduleFile).virtualFile
 
+            val receiver = identifiers("codec").first()
             val symbol = VisibleSymbolResolver.resolve(receiver, scope) as VisibleSymbol.ImportedModule
             assertEquals(path, symbol.modulePath)
-            val call = IdentifierResolution(identifiers("encode").single(), scope)
-            val module = requireNotNull(call.memberCall).receiver as MemberReceiver.Module
+            assertEquals(listOf("core.base.json.encode"), symbol.binding.apis.map { it.fullName })
+            val declaration = symbol.binding.memberDeclarations.single()
+            assertEquals("encode", declaration.name)
+            assertEquals(source, declaration.resolveDeclarationElement()?.containingFile?.virtualFile)
+
+            val encode = IdentifierResolution(identifiers("encode").single(), scope)
+            val resolved = requireNotNull(encode.resolve())
+            assertEquals("core.base.json.encode", resolved.api.fullName)
+            assertEquals(ApiOrigin.LUA_SOURCE, resolved.api.origin)
+            assertEquals(source, resolved.declaration?.resolveDeclarationElement()?.containingFile?.virtualFile)
+
+            assertTrue(project.xmakeAnalysis.catalog.importableModuleApis(path.value).any { it.name == "decode" })
+            val decode = IdentifierResolution(identifiers("decode").single(), scope)
+            val module = requireNotNull(decode.memberCall).receiver as MemberReceiver.Module
             assertEquals(path, module.path)
-            assertSame(symbol.binding, module.exactBinding)
-            assertEquals("core.base.json.encode", call.resolve()?.api?.fullName)
+            assertTrue(requireNotNull(module.exactBinding).isLocal)
+            assertNull(decode.resolve())
         }
     }
 
