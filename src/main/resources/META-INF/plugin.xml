@@ -136,6 +136,7 @@
         <psi.referenceContributor language="xmake.lua" implementation="io.xmake.lang.xmake.ide.reference.XMakeReferenceContributor"/>
         <psi.declarationProvider implementation="io.xmake.lang.xmake.ide.navigation.XMakeDeclarationProvider"/>
         <renamePsiElementProcessor implementation="io.xmake.lang.xmake.ide.reference.XMakeDeclaredNameRenameProcessor"/>
+        <renamePsiElementProcessor implementation="io.xmake.lang.xmake.ide.reference.XMakeAmbiguousFunctionRenameProcessor"/>
         <lookup.charFilter implementation="io.xmake.lang.xmake.ide.completion.lookup.XMakeCompletionCharFilter"/>
 
     </extensions>
