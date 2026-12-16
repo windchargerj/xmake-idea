@@ -15,6 +15,8 @@ internal class DescriptionLoadEvent(
     val file: DescriptionSource,
     /** A dynamic namespace on the include path makes the inherited namespace unknown. */
     val namespacePath: List<String>?,
+    /** A recursive include records the edge without entering the file again. */
+    val skippedByCycle: Boolean,
     /** Declaration indexing visits a call before its arguments and callbacks within this load. */
     val callsInPreorder: List<LuaFunctionCall>,
     private val writesAtEntry: Int,
@@ -46,10 +48,10 @@ internal class DescriptionExecutionTrace(
 
     /** All loads share one environment, including writes by the file containing the query. */
     fun globalWritesBefore(placeSource: VirtualFile?, offset: Int): Sequence<GlobalWriteEvent> {
-        // A single editor position represents every load. Later loads must not leak writes
-        // into earlier ones. Outside the trace the whole timeline is available.
+        // Only loads that entered the file can reach an editor position. Use the earliest
+        // such occurrence even when it made no calls or writes of its own.
         val reached = loads.asSequence()
-            .filter { it.virtualFile == placeSource }
+            .filter { it.virtualFile == placeSource && !it.skippedByCycle }
             .minOfOrNull { it.writeCountAt(offset) }
             ?: globalWrites.size
 

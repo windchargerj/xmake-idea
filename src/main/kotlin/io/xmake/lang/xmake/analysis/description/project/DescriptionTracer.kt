@@ -61,11 +61,12 @@ private class DescriptionTracer(private val placeFile: PsiFile) {
             DescriptionSource(source, psi)
         }
 
-        val execution = LoadExecution(file, namespacePath)
+        val skippedByCycle = !activeFiles.add(source)
+        val execution = LoadExecution(file, namespacePath, skippedByCycle)
         loads += execution.load
 
         // A cycle still records the include. A later sibling can expand the same file again.
-        if (!activeFiles.add(source)) return
+        if (skippedByCycle) return
         try {
             execution.run()
         } finally {
@@ -86,12 +87,13 @@ private class DescriptionTracer(private val placeFile: PsiFile) {
     private inner class LoadExecution(
         private val file: DescriptionSource,
         private val namespacePath: List<String>?,
+        skippedByCycle: Boolean,
     ) {
         private val callsInPreorder = mutableListOf<LuaFunctionCall>()
         private val timeline = mutableListOf<GlobalWriteCheckpoint>()
 
         // Register the load before its children. Publish the trace only after all loads return.
-        val load = DescriptionLoadEvent(file, namespacePath, callsInPreorder, globalWrites.size, timeline)
+        val load = DescriptionLoadEvent(file, namespacePath, skippedByCycle, callsInPreorder, globalWrites.size, timeline)
 
         private val functions by lazy { functionBodiesOf(file.psi) }
         private val activeFunctions = mutableSetOf<LuaFunctionBody>()

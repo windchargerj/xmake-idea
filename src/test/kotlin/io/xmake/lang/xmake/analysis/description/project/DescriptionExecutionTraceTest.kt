@@ -43,11 +43,31 @@ class DescriptionExecutionTraceTest : XMakeTestCase() {
         assertEquals(listOf(root.virtualFile, child.virtualFile), trace.files.map { it.virtualFile })
         val (main, sub) = trace.files
         assertEquals(listOf(main, sub, main, sub, main), trace.loads.map { it.file })
+        assertEquals(listOf(false, false, true, false, true), trace.loads.map { it.skippedByCycle })
         assertEquals(listOf(2, 1, 0, 1, 0), trace.loads.map { it.callsInPreorder.size })
         val seen = identifiersNamed(root, "shared").last()
         val writes = trace.globalWritesBefore(root.virtualFile, seen.textOffset)
         assertEquals(listOf(sub, main, sub), writes.map { it.file }.toList())
         assertSame(sub, DescriptionFiles.globalSourceBefore(seen, "shared"))
+    }
+
+    fun testRepeatedLoadsWithoutCallsOrWritesStillUseTheFirstEntry() {
+        val sub = myFixture.addFileToProject("sub/xmake.lua", "local seen = shared")
+        val root = configureXMakeLua(
+            """
+            shared = 1
+            includes("sub")
+            shared = 2
+            includes("sub")
+            """.trimIndent(),
+        )
+        val trace = requireNotNull(DescriptionFiles.executionTrace(root))
+        val loads = trace.loads.filter { it.virtualFile == sub.virtualFile }
+        assertEquals(2, loads.size)
+        assertTrue(loads.all { !it.skippedByCycle && it.callsInPreorder.isEmpty() })
+        val seen = identifiersNamed(sub, "shared").single()
+        assertEquals(listOf(1, 2), loads.map { it.writeCountAt(seen.textOffset) })
+        assertSame(identifiersNamed(root, "shared").first(), DescriptionFiles.globalDeclarationBefore(seen, "shared"))
     }
 
     fun testMultipleAssignmentPublishesOnlyTheEnvironmentTargetsAfterTheInitializer() {
