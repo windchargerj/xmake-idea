@@ -13,7 +13,7 @@ import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 import io.xmake.lang.lua.psi.LuaStatement
 
-/** Follow named calls first, then collect calls in source order, including retained callbacks. */
+/** Discover which function bodies can run, then read calls in source order for import lookup. */
 internal object PsiScriptExecutionBoundary {
 
     fun reachableCalls(root: PsiElement): List<LuaFunctionCall> {
@@ -31,27 +31,12 @@ internal object PsiScriptExecutionBoundary {
         fun reachableBodies(): Set<LuaFunctionBody> = buildSet {
             val rootCalls = CallCollector().collect(root)
             retainCallbacks(rootCalls)
-
-            val pending = ArrayDeque<PendingBody>()
-            for (call in rootCalls) {
-                ProgressManager.checkCanceled()
-                pending.enqueueCallees(call.textRange.startOffset, calledPath(call))
-            }
-            while (pending.isNotEmpty()) {
-                ProgressManager.checkCanceled()
-                val (body, executionOffset) = pending.removeLast()
-                if (!add(body)) continue
-
-                // A nested call sees declarations available when the outer call runs.
-                for (call in CallCollector().collect(body)) {
-                    pending.enqueueCallees(executionOffset, calledPath(call))
-                }
-            }
+            followNamedCalls(rootCalls)
         }
 
-        // Without a catalog, any direct function argument could be a hook, including custom hooks.
-        private fun MutableSet<LuaFunctionBody>.retainCallbacks(calls: List<LuaFunctionCall>) {
-            for (call in calls) {
+        // A direct function argument can be a custom hook. Keep its body for the source-order pass.
+        private fun MutableSet<LuaFunctionBody>.retainCallbacks(rootCalls: List<LuaFunctionCall>) {
+            for (call in rootCalls) {
                 ProgressManager.checkCanceled()
                 for (argument in call.arguments) {
                     val body = PsiTreeUtil.findChildOfType(argument, LuaFunctionBody::class.java) ?: continue
@@ -60,10 +45,30 @@ internal object PsiScriptExecutionBoundary {
             }
         }
 
+        private fun MutableSet<LuaFunctionBody>.followNamedCalls(rootCalls: List<LuaFunctionCall>) {
+            val pending = ArrayDeque<PendingBody>()
+            for (call in rootCalls) {
+                ProgressManager.checkCanceled()
+                pending.enqueueCallees(call, executionOffset = call.textRange.startOffset)
+            }
+
+            // Visit once, starting with the latest call. Recursion cannot reopen a body.
+            while (pending.isNotEmpty()) {
+                ProgressManager.checkCanceled()
+                val (body, executionOffset) = pending.removeLast()
+                if (!add(body)) continue
+
+                // A nested call sees declarations available when the outer call runs.
+                for (call in CallCollector().collect(body)) {
+                    pending.enqueueCallees(call, executionOffset)
+                }
+            }
+        }
+
         private data class PendingBody(val body: LuaFunctionBody, val executionOffset: Int)
 
-        private fun ArrayDeque<PendingBody>.enqueueCallees(executionOffset: Int, name: String?) {
-            if (name == null) return
+        private fun ArrayDeque<PendingBody>.enqueueCallees(call: LuaFunctionCall, executionOffset: Int) {
+            val name = calledPath(call) ?: return
             for (declaration in declarations[name].orEmpty()) {
                 if (declaration.statement.textOffset > executionOffset) continue
                 val body = PsiTreeUtil.findChildOfType(declaration.statement, LuaFunctionBody::class.java) ?: continue

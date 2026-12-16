@@ -5,8 +5,8 @@ import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.psi.PsiElement
 import com.intellij.util.concurrency.ThreadingAssertions
 import com.intellij.util.concurrency.annotations.RequiresReadLock
-import io.xmake.lang.xmake.analysis.script.imports.PsiScriptExecutionBoundary
 import io.xmake.lang.xmake.analysis.script.imports.PsiModuleImport
+import io.xmake.lang.xmake.analysis.script.imports.PsiScriptExecutionBoundary
 import io.xmake.lang.xmake.analysis.script.imports.PsiScriptImportCallParser
 
 internal object PsiScriptImportDeclarationCollector {
@@ -25,7 +25,7 @@ internal object PsiScriptImportDeclarationCollector {
         } catch (e: ProcessCanceledException) {
             throw e
         } catch (e: RuntimeException) {
-            LOG.warn("Reading the import declarations failed; the imports of this file answer none", e)
+            LOG.warn("Failed to collect import and inherit declarations in this scan root", e)
             emptyList()
         }
     }

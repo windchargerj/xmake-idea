@@ -42,18 +42,21 @@ internal class FileImportCache private constructor(
 
     fun importsAt(place: PsiElement? = null): ImportsInScope {
         val position = ImportLookupPosition(file, place)
-        val declarations = (scriptImportsAt(position) + addImports).distinctBy(::identityOf)
-        val visible = ImportDeclarationReachability.filter(declarations, position.useSite, position.offset)
+        val candidates = declarationsAt(position).distinctBy(::identityOf)
+        val visible = ImportDeclarationReachability.filter(candidates, position.useSite, position.offset)
         return ImportsInScope(project, visible, ::bindingsFor)
     }
 
-    private fun scriptImportsAt(position: ImportLookupPosition): List<PsiImport> {
+    // Keep scan order across overlapping roots. add_imports follows all script bindings.
+    private fun declarationsAt(position: ImportLookupPosition): List<PsiImport> = buildList {
         if (position.useSite == null || position.useSite is XMakeFile) {
-            return scriptImportsByRoot[position.scanRoot].orEmpty()
+            addAll(scriptImportsByRoot[position.scanRoot].orEmpty())
+        } else {
+            for ((root, imports) in scriptImportsByRoot) {
+                if (root.contains(position.offset)) addAll(imports)
+            }
         }
-        return scriptImportsByRoot
-            .filterKeys { it.contains(position.offset) }
-            .values.flatten()
+        addAll(addImports)
     }
 
     // A call can occur in both the file scan and a nested script scan.
@@ -110,21 +113,25 @@ internal class FileImportCache private constructor(
             }
 
         private fun collectForFile(project: Project, file: XMakeFile, lookup: ProjectApiSemantics): FileImportCache {
-            val importScanRoots = PsiImportScanRootQuery.scanEntries(file)
-                .distinctBy { (root, _) -> ImportScanRootKey.from(root) }
+            val roots = PsiImportScanRootQuery.scanEntries(file)
+            val scriptImports = linkedMapOf<ImportScanRootKey, List<PsiImport>>()
+            for ((root, element) in roots) {
+                scriptImports.getOrPut(ImportScanRootKey.from(root)) {
+                    PsiScriptImportDeclarationCollector.collect(element)
+                }
+            }
+            val addImports = ImportDeclarationCollector.collectAddImportDeclarations(file) { fullName ->
+                lookup.findByFullName(fullName) != null
+            }
             return FileImportCache(
                 project = project,
                 file = file,
-                scriptImportsByRoot = importScanRoots.associate { (root, element) ->
-                    ImportScanRootKey.from(root) to PsiScriptImportDeclarationCollector.collect(element)
-                },
-                addImports = ImportDeclarationCollector.collectAddImportDeclarations(file) { fullName ->
-                    lookup.findByFullName(fullName) != null
-                },
+                scriptImportsByRoot = scriptImports,
+                addImports = addImports,
                 exportResolver = ModuleExportResolver(
                     project = project,
                     lookup = lookup,
-                    scriptDirectory = importScanRoots.firstOrNull()
+                    scriptDirectory = roots.firstOrNull()
                         ?.let { (_, element) -> ImportModuleFileResolver.scriptDirectoryOf(element) },
                     moduleDirectories = DescriptionFiles.moduleDirectories(file),
                 ),

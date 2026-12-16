@@ -26,21 +26,24 @@ internal fun resolveImportNames(
     importedModulesByResolutionKey: Map<String, ModuleInScope>,
 ): Map<String, ImportNameResolution> {
     val sitesByName = linkedMapOf<String, MutableList<ImportBindingSite>>()
-    for (bound in bindings) {
-        val module = importedModulesByResolutionKey[bound.exports.resolutionKey] ?: continue
-        val bindingName = bound.binding.bindingName ?: continue
+    for ((binding, exports, importCallPointer) in bindings) {
+        val module = importedModulesByResolutionKey[exports.resolutionKey] ?: continue
+        val name = binding.bindingName ?: continue
         val site = ImportBindingSite(
             module = module,
-            isReturnCapture = bound.binding.isReturnCapture,
-            importCallPointer = bound.importCallPointer
+            isReturnCapture = binding.isReturnCapture,
+            importCallPointer = importCallPointer
         )
-        sitesByName.getOrPut(bindingName) { mutableListOf() }.add(site)
+        sitesByName.getOrPut(name) { mutableListOf() }.add(site)
     }
-    // A later binding replaces an earlier one. Report older candidates newest first.
-    return sitesByName.mapValuesNotNull { (_, candidates) ->
-        val primary = candidates.lastOrNull() ?: return@mapValuesNotNull null
-        val (shadowed, conflicts) = candidates.dropLast(1).asReversed()
-            .partition { it.module.resolutionKey == primary.module.resolutionKey }
+
+    // A later import rebinds the name (including _super). Keep the names in first-seen order.
+    return sitesByName.mapValuesNotNull { (_, sites) ->
+        val newestFirst = sites.asReversed()
+        val primary = newestFirst.firstOrNull() ?: return@mapValuesNotNull null
+        val (shadowed, conflicts) = newestFirst.drop(1).partition {
+            it.module.resolutionKey == primary.module.resolutionKey
+        }
         ImportNameResolution(primary, shadowed, conflicts)
     }
 }
