@@ -28,12 +28,10 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
 
         val calls = addDepsCalls(file)
         assertEquals(2, calls.size)
-        assertEquals(
-            DeclarationKey("target", listOf("p"), "lib"),
-            XMakeDeclarations.keyForReference(stringsWithin(calls[0]).single()),
-        )
-        assertNull(XMakeDeclarations.keyForReference(stringsWithin(calls[1]).single()))
-        assertTrue(DeclarationKey("target", listOf("p"), "lib") in XMakeDeclarations.keys(file, "target"))
+        val included = DeclarationKey("target", listOf("p"), "lib")
+        assertResolvesTo(stringsWithin(calls[0]).single(), included)
+        assertUnresolved(stringsWithin(calls[1]).single())
+        assertTrue(included in XMakeDeclarations.keys(file, "target"))
     }
 
     fun testRootQualifiedDeclarationAndReferenceResolveToEachOther() {
@@ -50,7 +48,7 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
         val expected = DeclarationKey("target", listOf("a"), "lib")
 
         assertEquals(expected, XMakeDeclarations.keyForDeclaration(declaration))
-        assertEquals(expected, XMakeDeclarations.keyForReference(stringsWithin(addDepsCalls(file).single()).single()))
+        assertResolvesTo(stringsWithin(addDepsCalls(file).single()).single(), expected)
         assertEquals("a::base", XMakeDeclarations.renamedContent(declaration, "base"))
         assertEquals("a::base", XMakeDeclarations.renamedContent("a::lib", "base"))
         assertTrue("lib" in XMakeDeclarations.shortNames(file, "target"))
@@ -73,7 +71,7 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
 
         val declaration = targetDeclaration(file, "c::lib")
         assertEquals(expected, XMakeDeclarations.keyForDeclaration(declaration))
-        assertEquals(expected, XMakeDeclarations.keyForReference(stringsWithin(addDepsCalls(file).single()).single()))
+        assertResolvesTo(stringsWithin(addDepsCalls(file).single()).single(), expected)
     }
 
     fun testNamesDoNotSearchParentOrChildNamespaces() {
@@ -101,7 +99,7 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
         assertEquals(3, references.size)
         for (reference in references) {
             assertTrue(reference.text, XMakeDeclarations.isReferenceString(reference))
-            assertNull(reference.text, XMakeDeclarations.keyForReference(reference))
+            assertUnresolved(reference)
         }
     }
 
@@ -123,10 +121,10 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
         )
 
         assertTrue(DeclarationKey("target", listOf("p", "a"), "lib") in XMakeDeclarations.keys(file))
-        assertEquals(
-            listOf(DeclarationKey("target", listOf("a"), "lib"), DeclarationKey("target", listOf("b"), "lib")),
-            stringsWithin(addDepsCalls(file).single()).map(XMakeDeclarations::keyForReference),
-        )
+        val references = stringsWithin(addDepsCalls(file).single())
+        assertEquals(2, references.size)
+        assertResolvesTo(references[0], DeclarationKey("target", listOf("a"), "lib"))
+        assertResolvesTo(references[1], DeclarationKey("target", listOf("b"), "lib"))
     }
 
     fun testGlobalNameTakesPriorityOverTheCurrentNamespace() {
@@ -145,12 +143,10 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
         )
 
         val keys = XMakeDeclarations.keys(file, "target")
-        assertTrue(DeclarationKey("target", emptyList(), "lib") in keys)
+        val global = DeclarationKey("target", emptyList(), "lib")
+        assertTrue(global in keys)
         assertTrue(DeclarationKey("target", listOf("p"), "lib") in keys)
-        assertEquals(
-            DeclarationKey("target", emptyList(), "lib"),
-            XMakeDeclarations.keyForReference(stringsWithin(addDepsCalls(file).single()).single()),
-        )
+        assertResolvesTo(stringsWithin(addDepsCalls(file).single()).single(), global)
     }
 
     fun testTableArrayNamesCountButConfigurationFieldsDoNot() {
@@ -172,24 +168,18 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
 
         val arrayName = stringsWithin(calls[0]).single()
         assertTrue(XMakeDeclarations.isReferenceString(arrayName))
-        assertEquals(
-            DeclarationKey("target", emptyList(), "lib"),
-            XMakeDeclarations.keyForReference(arrayName),
-        )
+        assertResolvesTo(arrayName, DeclarationKey("target", emptyList(), "lib"))
 
         val configurationOnly = stringsWithin(calls[1]).single()
         assertFalse(XMakeDeclarations.isReferenceString(configurationOnly))
-        assertNull(XMakeDeclarations.keyForReference(configurationOnly))
+        assertUnresolved(configurationOnly)
 
         val mixed = stringsWithin(calls[2])
         assertEquals(2, mixed.size)
         assertTrue(XMakeDeclarations.isReferenceString(mixed[0]))
-        assertEquals(
-            DeclarationKey("target", emptyList(), "a"),
-            XMakeDeclarations.keyForReference(mixed[0]),
-        )
+        assertResolvesTo(mixed[0], DeclarationKey("target", emptyList(), "a"))
         assertFalse(XMakeDeclarations.isReferenceString(mixed[1]))
-        assertNull(XMakeDeclarations.keyForReference(mixed[1]))
+        assertUnresolved(mixed[1])
     }
 
     fun testOtherNameApisAcceptArrayTablesAndRequireConfsUsesOnlyItsFirstPosition() {
@@ -211,20 +201,14 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
         val optionCall = callNamed(file, "add_options").single()
         val optionName = stringsWithin(optionCall).single()
         assertTrue(XMakeDeclarations.isReferenceString(optionName))
-        assertEquals(
-            DeclarationKey("option", emptyList(), "fast"),
-            XMakeDeclarations.keyForReference(optionName),
-        )
+        assertResolvesTo(optionName, DeclarationKey("option", emptyList(), "fast"))
 
         val requireConfs = stringsWithin(callNamed(file, "add_requireconfs").single())
         assertEquals(2, requireConfs.size)
         assertTrue(XMakeDeclarations.isReferenceString(requireConfs[0]))
-        assertEquals(
-            DeclarationKey("package", emptyList(), "pkg"),
-            XMakeDeclarations.keyForReference(requireConfs[0]),
-        )
+        assertResolvesTo(requireConfs[0], DeclarationKey("package", emptyList(), "pkg"))
         assertFalse(XMakeDeclarations.isReferenceString(requireConfs[1]))
-        assertNull(XMakeDeclarations.keyForReference(requireConfs[1]))
+        assertUnresolved(requireConfs[1])
     }
 
     fun testDeadBranchesAndIncludesInUncalledFunctionsDoNotContribute() {
@@ -247,7 +231,7 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
         assertEquals(listOf("alive"), XMakeDeclarations.shortNames(file, "target"))
         val deadReference = stringsWithin(addDepsCalls(file).single()).single()
         assertFalse(XMakeDeclarations.isReferenceString(deadReference))
-        assertNull(XMakeDeclarations.keyForReference(deadReference))
+        assertUnresolved(deadReference)
     }
 
     fun testMalformedQualifiedNamesDoNotBecomeObjectKeys() {
@@ -264,10 +248,10 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
         val reference = stringsWithin(addDepsCalls(file).single()).single()
 
         assertNull(XMakeDeclarations.keyForDeclaration(declaration))
-        assertNull(XMakeDeclarations.keyForReference(reference))
+        assertUnresolved(reference)
     }
 
-    fun testManyRenamePreviewsStayBoundedAndPreserveCaptureWarnings() {
+    fun testManyRenamePreviewsPreserveCaptureWarnings() {
         val file = configureXMakeLua(
             """
             target("lib")
@@ -284,8 +268,39 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
             assertEquals(if (index == 0) listOf("name-0") else emptyList(), impact.captured)
         }
 
-        assertTrue(ProjectDeclarationIndex.forPlace(file).renameImpactCacheSize <= 128)
         assertEquals(listOf("name-0"), XMakeDeclarations.renameImpact(file, key, "name-0").captured)
+    }
+
+    fun testRenameImpactCacheReusesPreviewsByDeclarationAndNewName() {
+        val lib = DeclarationKey("target", emptyList(), "lib")
+        val app = DeclarationKey("target", emptyList(), "app")
+        val computations = mutableListOf<Pair<DeclarationKey, String>>()
+        val cache = RenameImpactCache { key, newName ->
+            computations += key to newName
+            RenameImpact(listOf(key.name), listOf(newName), emptyList())
+        }
+
+        repeat(3) {
+            assertEquals(RenameImpact(listOf("lib"), listOf("base"), emptyList()), cache.impactFor(lib, "base"))
+        }
+        cache.impactFor(app, "base")
+        cache.impactFor(app, "main")
+        assertEquals(listOf(lib to "base", app to "base", app to "main"), computations)
+    }
+
+    fun testRenameImpactCacheRecomputesColdPreviewsBeyondCapacity() {
+        val key = DeclarationKey("target", emptyList(), "lib")
+        var computations = 0
+        val cache = RenameImpactCache { _, _ ->
+            computations++
+            RenameImpact(emptyList(), emptyList(), emptyList())
+        }
+        val names = List(RenameImpactCache.MAX_ENTRIES + 1) { "name-$it" }
+        names.forEach { cache.impactFor(key, it) }
+        assertEquals(names.size, computations)
+
+        names.forEach { cache.impactFor(key, it) }
+        assertTrue("At least one cold preview must be recomputed", computations > names.size)
     }
 
     fun testRepeatedIncludeKeepsOneObjectKey() {
@@ -329,7 +344,7 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
         val reference = stringsWithin(sharedCall).single()
         val impact = XMakeDeclarations.renameImpact(file, DeclarationKey("option", listOf("p"), "lib"), "base")
 
-        assertNull(XMakeDeclarations.keyForReference(reference))
+        assertNull(XMakeDeclarations.navigationTarget(reference.project, reference))
         assertTrue("the same reference under two namespaces must stay ambiguous", "lib" in impact.ambiguous)
         val expected = listOf(DeclarationKey("option", listOf("p"), "lib"), DeclarationKey("option", listOf("q"), "lib"))
         assertEquals(expected, XMakeDeclarations.keys(file))
@@ -337,6 +352,18 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
         assertEquals(2, references.size)
         assertEquals(expected.toSet(), references.map { it.key }.toSet())
         for (resolved in references) assertSame(reference, resolved.string)
+    }
+
+    private fun assertResolvesTo(reference: LuaString, expected: DeclarationKey) {
+        val declaration = XMakeDeclarations.declarationSitesOf(reference, expected).first().string
+        assertSame(reference.text, declaration, XMakeDeclarations.navigationTarget(reference.project, reference))
+        val resolved = XMakeDeclarations.resolvedReferences(declaration).single { it.string === reference }
+        assertEquals(reference.text, expected, resolved.key)
+    }
+
+    private fun assertUnresolved(reference: LuaString) {
+        assertNull(reference.text, XMakeDeclarations.navigationTarget(reference.project, reference))
+        assertTrue(reference.text, XMakeDeclarations.resolvedReferences(reference).none { it.string === reference })
     }
 
     private fun addDepsCalls(file: XMakeFile): List<LuaFunctionCall> = callNamed(file, "add_deps")

@@ -10,7 +10,7 @@ import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.Declar
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.ResolvedReference
 
 /** Repeated loads share the same PSI but may give each string a different namespace. */
-internal class ProjectDeclarationIndex internal constructor(
+internal class ProjectDeclarationIndex(
     loads: List<DescriptionLoadEvent>,
     val declarationSites: List<DeclarationSite>,
     pendingReferences: List<PendingReference>,
@@ -32,29 +32,30 @@ internal class ProjectDeclarationIndex internal constructor(
         val resolvedKey: DeclarationKey? = alternatives.commonTarget { it.resolvedKey }
     }
 
-    val firstByKey: Map<DeclarationKey, DeclarationSite> = declarationSites.firstDeclarationByKey()
-    val declarationKeys: Set<DeclarationKey> = firstByKey.keys
+    private val firstDeclarationByKey = buildMap {
+        for (site in declarationSites) putIfAbsent(site.key, site)
+    }
+    val declarationKeys: Set<DeclarationKey> = firstDeclarationByKey.keys
 
-    // add_deps can name a target declared in a later load. Only navigation needs its first site.
-    val references: List<ReferenceOccurrence> = pendingReferences.map { it.resolve(declarationKeys) }
-    val scopedReferences: List<ScopedReference> = references.flatMap { it.alternatives }
-    val resolvedReferences: List<ResolvedReference> = references.mapNotNull { reference ->
+    // add_deps can name a target declared in a later load.
+    private val occurrences = pendingReferences.map { it.resolve(declarationKeys) }
+    val resolvedReferences: List<ResolvedReference> = occurrences.mapNotNull { reference ->
         val target = reference.resolvedKey ?: return@mapNotNull null
         ResolvedReference(target, reference.string, reference.source)
     }.distinct()
 
     private val loadedSources = loads.mapTo(HashSet()) { it.virtualFile }
     private val declarationsByString = StringSites(declarationSites, DeclarationSite::string, DeclarationSite::source)
-    private val referencesByString = StringSites(references, ReferenceOccurrence::string, ReferenceOccurrence::source)
-    private val renameImpacts = RenameImpactCache(declarationKeys, references)
+    private val referencesByString = StringSites(occurrences, ReferenceOccurrence::string, ReferenceOccurrence::source)
+    private val renameImpacts = RenameImpactCache { key, newName ->
+        DeclarationRenameAnalysis.compute(declarationKeys, occurrences, key, newName)
+    }
 
     fun declarationSitesOf(key: DeclarationKey): List<DeclarationSite> =
         declarationSites.filter { it.key == key }
 
-    fun declarationSitesFor(string: LuaString): List<DeclarationSite> = declarationsByString[string]
-
     fun declarationKeyFor(string: LuaString): DeclarationKey? {
-        val sites = declarationSitesFor(string)
+        val sites = declarationsByString[string]
         if (sites.isNotEmpty()) return sites.commonTarget { it.key }
 
         // In a loaded file the trace already excluded unreachable declarations.
@@ -63,26 +64,21 @@ internal class ProjectDeclarationIndex internal constructor(
         return DeclarationIndexer.localDeclarationKeyFor(string)
     }
 
-    fun referenceOccurrencesFor(string: LuaString): List<ReferenceOccurrence> = referencesByString[string]
-
     fun isReferenceString(string: LuaString): Boolean =
-        referenceOccurrencesFor(string).isNotEmpty() || DeclarationIndexer.localLookupsFor(string) != null
+        referencesByString[string].isNotEmpty() || DeclarationIndexer.localLookupsFor(string) != null
 
-    fun resolvedKeyFor(string: LuaString): DeclarationKey? {
-        val occurrences = referenceOccurrencesFor(string)
-        if (occurrences.isNotEmpty()) return occurrences.commonTarget { it.resolvedKey }
-
-        val lookups = DeclarationIndexer.localLookupsFor(string) ?: return null
-        return lookups.commonTarget { it.resolveIn(declarationKeys) }
+    fun resolvedSiteFor(string: LuaString): DeclarationSite? {
+        val references = referencesByString[string]
+        val target = if (references.isNotEmpty()) {
+            references.commonTarget { it.resolvedKey }
+        } else {
+            DeclarationIndexer.localLookupsFor(string)?.commonTarget { it.resolveIn(declarationKeys) }
+        }
+        return target?.let(firstDeclarationByKey::get)
     }
-
-    fun resolvedSiteFor(string: LuaString): DeclarationSite? =
-        resolvedKeyFor(string)?.let(firstByKey::get)
 
     fun renameImpact(key: DeclarationKey, newName: String): RenameImpact =
         renameImpacts.impactFor(key, newName)
-
-    internal val renameImpactCacheSize: Int get() = renameImpacts.size
 
     companion object {
         private val EMPTY = ProjectDeclarationIndex(emptyList(), emptyList(), emptyList())
@@ -91,11 +87,6 @@ internal class ProjectDeclarationIndex internal constructor(
             DescriptionModel.forPlace(place)?.declarations ?: EMPTY
     }
 }
-
-internal fun List<DeclarationSite>.firstDeclarationByKey(): Map<DeclarationKey, DeclarationSite> =
-    buildMap {
-        for (site in this@firstDeclarationByKey) putIfAbsent(site.key, site)
-    }
 
 /** A plain Lua include may be parsed on demand. Match its source range only if PSI lookup misses. */
 private class StringSites<T>(

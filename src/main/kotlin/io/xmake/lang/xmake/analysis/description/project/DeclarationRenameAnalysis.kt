@@ -3,7 +3,6 @@ package io.xmake.lang.xmake.analysis.description.project
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.VirtualFile
-import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
 import io.xmake.lang.xmake.analysis.description.project.ProjectDeclarationIndex.ReferenceOccurrence
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationKey
 
@@ -34,9 +33,7 @@ internal object DeclarationRenameAnalysis {
         for (occurrences in byLocation.values) {
             ProgressManager.checkCanceled()
             val alternatives = occurrences.flatMap { it.alternatives }.distinctBy { it.lookup }
-            if (alternatives.isEmpty()) continue
-            val string = occurrences.first().string
-            val content = LuaStaticStringLiterals.exactUnescapedStaticContentText(string) ?: continue
+            val content = alternatives.firstOrNull()?.lookup?.content ?: continue
             val before = alternatives.commonTarget { it.resolvedKey }
 
             if (before == key) {
@@ -58,27 +55,21 @@ internal object DeclarationRenameAnalysis {
         return RenameImpact(captured.toList(), invalidated.toList(), ambiguous.toList())
     }
 
-    private data class ReferenceLocation(val source: VirtualFile?, val range: TextRange)
+    private data class ReferenceLocation(val source: VirtualFile, val range: TextRange)
 }
 
 /** A bounded LRU for results from one immutable index snapshot. */
 internal class RenameImpactCache(
-    private val declarationKeys: Set<DeclarationKey>,
-    private val references: List<ReferenceOccurrence>,
+    private val compute: (key: DeclarationKey, newName: String) -> RenameImpact,
 ) {
 
-    private class Cache : LinkedHashMap<Request, RenameImpact>(16, 0.75f, true) {
+    private val impacts = object : LinkedHashMap<Request, RenameImpact>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Request, RenameImpact>): Boolean =
             size > MAX_ENTRIES
     }
 
-    private val cache = Cache()
-    val size: Int get() = cache.size
-
-    fun impactFor(key: DeclarationKey, newName: String): RenameImpact = synchronized(cache) {
-        cache.getOrPut(Request(key, newName)) {
-            DeclarationRenameAnalysis.compute(declarationKeys, references, key, newName)
-        }
+    fun impactFor(key: DeclarationKey, newName: String): RenameImpact = synchronized(impacts) {
+        impacts.getOrPut(Request(key, newName)) { compute(key, newName) }
     }
 
     private data class Request(
@@ -86,8 +77,8 @@ internal class RenameImpactCache(
         val newName: String,
     )
 
-    private companion object {
-        /** One editor rename asks a handful of names; 128 is comfortably above real use. */
+    companion object {
+        /** Maximum number of recent rename previews retained per project snapshot. */
         const val MAX_ENTRIES = 128
     }
 }

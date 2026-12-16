@@ -79,15 +79,11 @@ internal object XMakeDeclarations {
     internal fun keyForDeclaration(string: LuaString): DeclarationKey? =
         ProjectDeclarationIndex.forPlace(string).declarationKeyFor(string)
 
-    /** The object an `add_deps("core")`/`add_deps("a::core")`-like reference resolves to. */
-    internal fun keyForReference(string: LuaString): DeclarationKey? =
-        ProjectDeclarationIndex.forPlace(string).resolvedKeyFor(string)
-
-    /** Every resolved reference string of the description files paired with its object. */
+    /** Rename needs every distinct target a reference has across loads, even when navigation is ambiguous. */
     internal fun resolvedReferences(place: PsiElement): List<ResolvedReference> =
         ProjectDeclarationIndex.forPlace(place).resolvedReferences
 
-    /** The complete rename impact for [key] -> [newName], computed once by the shared index. */
+    /** The shared index caches recent rename previews for this project snapshot. */
     internal fun renameImpact(place: PsiElement, key: DeclarationKey, newName: String): RenameImpact =
         ProjectDeclarationIndex.forPlace(place).renameImpact(key, newName)
 
@@ -114,7 +110,7 @@ internal object XMakeDeclarations {
     internal fun isReferenceString(string: LuaString): Boolean =
         ProjectDeclarationIndex.forPlace(string).isReferenceString(string)
 
-    /** Resolves a reference string to the declaration name element it refers to. */
+    /** Navigate to the first declaration only when all loads and callers agree on the target. */
     internal fun navigationTarget(project: Project, string: LuaString): PsiElement? {
         val site = ProjectDeclarationIndex.forPlace(string).resolvedSiteFor(string) ?: return null
         return elementForSite(project, site)
