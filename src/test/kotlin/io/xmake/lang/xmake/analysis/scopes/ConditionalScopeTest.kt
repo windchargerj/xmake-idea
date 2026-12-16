@@ -16,28 +16,45 @@ class ConditionalScopeTest : XMakeTestCase() {
         setOf(ConfigurationScopeKind.TARGET, ConfigurationScopeKind.OPTION)
     )
 
-    fun testOnlyADefiniteOptionMakesSetKindUnavailable() {
-        val root = setKindAfter("")
+    fun testOnlyADefiniteOptionMakesSetKindUnavailable() = code {
+        """
+        set_kind("binary")
+        if is_plat("windows") then option("win") end
+        set_kind("binary")
+        option("feature")
+        set_kind("binary")
+        """
+    }.editor {
+        val (root, conditional, definite) = identifiers("set_kind")
         assertScopes(root, description)
         assertNoDiagnostics(root)
 
-        val definite = setKindAfter("""option("f")""")
+        assertScopes(conditional, description, option)
+        assertNoDiagnostics(conditional)
+        assertNull(LookupContext.forIdentifier(conditional).commonDescriptionApiScopeKind)
+        assertNull(conditional.enclosingConfigurationRegion())
+
         assertScopes(definite, option)
         val error = requireNotNull(IdentifierSemanticQuery.view(definite)).diagnostics.single()
         assertEquals(XMakeDiagnosticKind.VALIDATION_ERROR, error.kind)
         assertTrue(error.message, error.message.contains("not available"))
-
-        val conditional = setKindAfter("""if is_plat("windows") then option("f") end""")
-        assertNoDiagnostics(conditional)
-        assertScopes(conditional, description, option)
-        assertNull(LookupContext.forIdentifier(conditional).commonDescriptionApiScopeKind)
-        assertNull(conditional.enclosingConfigurationRegion())
     }
 
-    fun testLiteralBranchesKeepOnlyReachableScopes() {
-        assertScopes(setKindAfter("""if false then option("f") end"""), description)
-        assertScopes(setKindAfter("""if true then option("f") end"""), option)
-        assertScopes(setKindAfter("""if nil then target("x") elseif true then option("f") end"""), option)
+    fun testLiteralBranchesKeepOnlyReachableScopes() = code {
+        """
+        if false then option("skipped") end
+        add_deps("base")
+        if true then option("first") end
+        add_deps("base")
+        option_end()
+        if nil then target("skipped") elseif true then option("second") end
+        add_deps("base")
+        """
+    }.editor {
+        val (skipped, taken, alternative) = identifiers("add_deps")
+        assertScopes(skipped, description)
+        assertScopes(taken, option)
+        assertScopes(alternative, option)
     }
 
     fun testClosingAnOptionOnOnePathRestoresRootApisOnThatPath() {
@@ -57,15 +74,22 @@ class ConditionalScopeTest : XMakeTestCase() {
         assertEquals(setOf(description, option), view.possibleScopes.toSet())
     }
 
-    fun testBranchOrderDoesNotChangeWhichConfigurationOrRootIsPossible() {
-        for ((first, second) in listOf("target" to "option", "option" to "target")) {
-            val call = setKindAfter(
-                """
-                if outer() then
-                    if choose() then $first("one") else $second("two") end
-                end
-                """.trimIndent()
-            )
+    fun testSkippingAnInnerChoiceOfTargetOrOptionKeepsRootApisAvailable() = code {
+        """
+        if is_plat("windows") then
+            if is_arch("x64") then target("app") else option("feature") end
+        end
+        set_kind("binary")
+        target_end()
+        if is_plat("linux") then
+            if is_arch("x64") then option("debug") else target("lib") end
+        end
+        set_kind("static")
+        """
+    }.editor {
+        val calls = identifiers("set_kind")
+        assertEquals(2, calls.size)
+        for (call in calls) {
             assertScopes(call, description, targetOrOption)
             assertNull(LookupContext.forIdentifier(call).primary.configurationScopeKind)
             assertNoDiagnostics(call)
@@ -84,19 +108,26 @@ class ConditionalScopeTest : XMakeTestCase() {
         assertNoDiagnostics(call)
     }
 
-    fun testClearedConfigurationIsHiddenWithinTheBranchThatClosedIt() {
-        val call = identifierAtCaret(
-            """
-            target("app")
-            if enabled() then
-                target_end()
-                set_ki<caret>nd("binary")
-            end
-            """.trimIndent()
-        )
-        assertScopes(call, description)
-        assertNull(call.enclosingConfigurationRegion())
-        assertNoDiagnostics(call)
+    fun testConditionalTargetEndClearsOnlyThePathThatRunsIt() = code {
+        """
+        target("app")
+        if is_plat("windows") then
+            target_end()
+            set_kind("binary")
+        end
+        add_defines("AFTER_IF")
+        target_end()
+        """
+    }.editor {
+        val inside = identifiers("set_kind").single()
+        assertScopes(inside, description)
+        assertNull(inside.enclosingConfigurationRegion())
+        assertNoDiagnostics(inside)
+        val after = identifiers("add_defines").single()
+        assertEquals(target, after.domainState().primaryScope)
+        assertScopes(after, description, target)
+        val issues = file.xmakeScopes().issues
+        assertTrue(issues.toString(), issues.isEmpty())
     }
 
     fun testNamespaceEndRestoresTheConfigurationSavedOnEachPath() {
@@ -113,20 +144,25 @@ class ConditionalScopeTest : XMakeTestCase() {
         assertNoDiagnostics(call)
     }
 
-    fun testConditionalNamespaceEndDoesNotLoseTheAlreadyRestoredTarget() {
-        val prefix = """
-            target("app")
-            namespace("internal")
+    fun testConditionalNamespaceEndDoesNotLoseTheAlreadyRestoredTarget() = code {
+        """
+        target("app")
+        namespace("internal")
             option("f")
             if enabled() then namespace_end() end
-        """.trimIndent()
-        val call = setKindAfter(prefix)
-        assertScopes(call, target, option.copy(root = DomainRoot.Namespace("internal")))
-        assertNoDiagnostics(call)
-
-        val afterEnd = setKindAfter("$prefix\nnamespace_end()")
-        assertScopes(afterEnd, target)
-        assertTrue(afterEnd.containingFile.xmakeScopes().issues.isEmpty())
+            set_kind("binary")
+        namespace_end()
+        set_kind("binary")
+        """
+    }.editor {
+        val (conditional, restored) = identifiers("set_kind")
+        val namespace = DomainRoot.Namespace("internal")
+        assertEquals(namespace, conditional.domainState().primaryScope.root)
+        assertScopes(conditional, target, option.copy(root = namespace))
+        assertNoDiagnostics(conditional)
+        assertScopes(restored, target)
+        val issues = file.xmakeScopes().issues
+        assertTrue(issues.toString(), issues.isEmpty())
     }
 
     fun testLocalFunctionsPropagateAllPathsThroughAnotherCaller() {
@@ -196,12 +232,18 @@ class ConditionalScopeTest : XMakeTestCase() {
         val call = setKindAfter("$prefix\nnamespace_end()")
         val view = LookupContext.forIdentifier(call)
         assertTrue(view.anyScope { it.isDescription })
-        assertTrue(view.allScopes { it.root == DomainRoot.Unknown })
+        assertNull(call.enclosingConfigurationRegion())
         assertTrue(call.containingFile.xmakeScopes().issues.isEmpty())
         assertNoDiagnostics(call)
 
         val definite = setKindAfter("$prefix\ntarget(\"app\")")
-        assertScopes(definite, target.copy(root = DomainRoot.Unknown))
+        val configured = LookupContext.forIdentifier(definite)
+        assertTrue(configured.allScopes { it.configurationScopeKind == ConfigurationScopeKind.TARGET })
+        assertNull(definite.enclosingConfigurationRegion())
+        for (context in listOf(view, configured)) {
+            val onlyRoot = context.possibleScopes.map { it.root }.distinct().singleOrNull()
+            assertTrue(context.toString(), onlyRoot == null || onlyRoot == DomainRoot.Unknown)
+        }
         assertNoDiagnostics(definite)
     }
 

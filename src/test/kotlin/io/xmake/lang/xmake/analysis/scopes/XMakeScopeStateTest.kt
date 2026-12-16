@@ -1,13 +1,11 @@
 package io.xmake.lang.xmake.analysis.scopes
 
-import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierResolution
 import io.xmake.lang.xmake.analysis.scopes.model.DomainRoot
-import io.xmake.lang.xmake.analysis.scopes.model.DomainState
 import io.xmake.lang.xmake.analysis.scopes.model.ExecutionScope
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
@@ -61,77 +59,35 @@ class XMakeScopeStateTest : XMakeTestCase() {
         assertNoUnmatchedIssues()
     }
 
-    fun testEofInsideNamespaceKeepsSavedAndCurrentConfigurationsAsNestedRegions() {
-        configureXMakeLua(
-            """
-            target("a")
-            namespace("b")
-            target("c")
-            """.trimIndent()
-        )
-
-        val text = myFixture.file.text
-        val namespaceStart = text.indexOf("namespace(\"b\")")
-        val targetCStart = text.indexOf("target(\"c\")")
-        val regions = myFixture.file.xmakeScopes().regions
-
-        val savedTarget = regions.single { it.domain == DomainKind.CONFIGURATION && it.root == DomainRoot.Global }
-        assertEquals(0, savedTarget.rangeStartOffset)
-        assertEquals(text.length, savedTarget.rangeEndOffset)
-
-        val namespace = regions.single {
-            it.domain == DomainKind.DESCRIPTION && it.root == DomainRoot.Namespace("b")
-        }
-        assertEquals(namespaceStart, namespace.rangeStartOffset)
-        assertEquals(text.length, namespace.rangeEndOffset)
-
-        val currentTarget = regions.single {
-            it.domain == DomainKind.CONFIGURATION && it.root == DomainRoot.Namespace("b")
-        }
-        assertEquals(targetCStart, currentTarget.rangeStartOffset)
-        assertEquals(text.length, currentTarget.rangeEndOffset)
-
-        val targetA = identifiersNamed("target").first()
-        assertEquals(DomainKind.CONFIGURATION, targetA.domainState().primaryScope.domain)
-        assertEquals(DomainRoot.Global, targetA.domainState().primaryScope.root)
-
-        val namespaceCall = identifiersNamed("namespace").single()
-        assertEquals(DomainKind.DESCRIPTION, namespaceCall.domainState().primaryScope.domain)
-        assertEquals(DomainRoot.Namespace("b"), namespaceCall.domainState().primaryScope.root)
-
-        val targetC = identifiersNamed("target").last()
-        assertEquals(DomainKind.CONFIGURATION, targetC.domainState().primaryScope.domain)
-        assertEquals(DomainRoot.Namespace("b"), targetC.domainState().primaryScope.root)
-        assertNoUnmatchedIssues()
-    }
-
-    fun testEofInsideNestedNamespacesProjectsEverySavedLayer() {
-        configureXMakeLua(
-            """
-            target("a")
-            namespace("outer")
+    fun testEveryNamespaceAndItsSavedTargetExtendToTheUnclosedEndOfFile() = code {
+        """
+        target("a")
+        namespace("outer")
             target("c")
             namespace("inner")
-            target("d")
-            """.trimIndent()
+                target("d")
+        """
+    }.editor {
+        val outer = DomainRoot.Namespace("outer")
+        val inner = DomainRoot.Namespace("inner", outer)
+        val target = ExecutionScope.Configuration(setOf(ConfigurationScopeKind.TARGET))
+        val expected = listOf(
+            target,
+            ExecutionScope.Description(outer),
+            target.copy(root = outer),
+            ExecutionScope.Description(inner),
+            target.copy(root = inner),
         )
-
-        val regions = myFixture.file.xmakeScopes().regions
-        val outerRoot = DomainRoot.Namespace("outer")
-        val innerRoot = DomainRoot.Namespace("inner", outerRoot)
-        val states = identifiersNamed("target").map { stateScope(it.domainState()) }
-        val namespaceStates = identifiersNamed("namespace").map { stateScope(it.domainState()) }
-
-        assertEquals(DomainKind.CONFIGURATION to DomainRoot.Global, states[0])
-        assertEquals(DomainKind.CONFIGURATION to outerRoot, states[1])
-        assertEquals(DomainKind.CONFIGURATION to innerRoot, states[2])
-        assertEquals(DomainKind.DESCRIPTION to outerRoot, namespaceStates[0])
-        assertEquals(DomainKind.DESCRIPTION to innerRoot, namespaceStates[1])
-
-        assertEquals(0, regions.single { it.domain == DomainKind.CONFIGURATION && it.root == DomainRoot.Global }.rangeStartOffset)
-        assertEquals(myFixture.file.textLength, regions.single { it.domain == DomainKind.CONFIGURATION && it.root == DomainRoot.Global }.rangeEndOffset)
-        assertEquals(myFixture.file.textLength, regions.single { it.domain == DomainKind.DESCRIPTION && it.root == innerRoot }.rangeEndOffset)
-        assertNoUnmatchedIssues()
+        val openings = identifiers("target", "namespace")
+        assertEquals(expected, openings.map { it.domainState().primaryScope })
+        for (opening in openings) {
+            val region = opening.domainState().region
+            assertEquals(opening.textOffset, region.rangeStartOffset)
+            assertEquals(file.textLength, region.rangeEndOffset)
+        }
+        assertEquals(target.copy(root = inner), file.domainStateAt(file.textLength).primaryScope)
+        val issues = file.xmakeScopes().issues
+        assertTrue(issues.toString(), issues.isEmpty())
     }
 
     fun testUnclosedNamespaceInPlainFunctionStaysInsideTheBody() {
@@ -256,7 +212,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
         assertEquals(ConfigurationScopeKind.TARGET, state.primaryScope.configurationScopeKind)
         assertEquals(0, state.region.rangeStartOffset)
         assertEquals(file.textLength, state.region.rangeEndOffset)
-        val issues = domainModelOf(file).issues
+        val issues = file.xmakeScopes().issues
         assertTrue(issues.toString(), issues.isEmpty())
     }
 
@@ -274,28 +230,6 @@ class XMakeScopeStateTest : XMakeTestCase() {
         assertEquals(DomainKind.CONFIGURATION, state.primaryScope.domain)
         assertEquals(ConfigurationScopeKind.TARGET, state.primaryScope.configurationScopeKind)
         assertNoUnmatchedIssues()
-    }
-
-    fun testMismatchedEndClearsCurrentScopeLikeXmake() {
-        val identifier = identifierAtCaret(
-            """
-            target("demo")
-                option_end()
-                set_k<caret>ind("binary")
-            target_end()
-            """.trimIndent()
-        )
-
-        val issues = domainModelOf(myFixture.file).issues
-        assertTrue(
-            "expected an issue for the mismatched option_end, got ${issues.map { it.message }}",
-            issues.any { it.message.contains("Unmatched 'option_end'") },
-        )
-
-        // option_end cleared the target before set_kind.
-        val state = identifier.domainState()
-        assertEquals(DomainKind.DESCRIPTION, state.primaryScope.domain)
-        assertEquals(DomainRoot.Global, state.primaryScope.root)
     }
 
     fun testLocalFunctionCalledInCallbackTakesCallbackScope() {
@@ -337,43 +271,6 @@ class XMakeScopeStateTest : XMakeTestCase() {
         assertNoUnmatchedIssues()
     }
 
-    fun testTargetRemainsPossibleAfterAConditionalEnd() {
-        val identifier = identifierAtCaret(
-            """
-            target("demo")
-                set_kind("static")
-                if helper() then
-                    target_end()
-                end
-                add_defi<caret>nes("STILL_IN_TARGET")
-            target_end()
-            """.trimIndent()
-        )
-
-        val state = identifier.domainState()
-        assertEquals(DomainKind.CONFIGURATION, state.primaryScope.domain)
-        assertEquals(ConfigurationScopeKind.TARGET, state.primaryScope.configurationScopeKind)
-        assertNoUnmatchedIssues()
-    }
-
-    fun testMaybeBranchOpenedScopeRemainsPossibleAfterBranch() {
-        val identifier = identifierAtCaret(
-            """
-            if is_arch("arm") then
-                target("conditional")
-                    set_kind("binary")
-            end
-                add_defi<caret>nes("ARM_ONLY")
-            target_end()
-            """.trimIndent()
-        )
-
-        val state = identifier.domainState()
-        assertEquals(DomainKind.CONFIGURATION, state.primaryScope.domain)
-        assertEquals(ConfigurationScopeKind.TARGET, state.primaryScope.configurationScopeKind)
-        assertNoUnmatchedIssues()
-    }
-
     fun testLoopThatMayBeSkippedKeepsTheEnclosingTargetPossible() {
         val identifier = identifierAtCaret(
             """
@@ -387,54 +284,38 @@ class XMakeScopeStateTest : XMakeTestCase() {
             """.trimIndent()
         )
 
+        val target = ExecutionScope.Configuration(setOf(ConfigurationScopeKind.TARGET))
         val state = identifier.domainState()
-        assertEquals(DomainKind.CONFIGURATION, state.primaryScope.domain)
-        assertEquals(ConfigurationScopeKind.TARGET, state.primaryScope.configurationScopeKind)
+        assertEquals(target, state.primaryScope)
+        assertEquals(setOf(ExecutionScope.Description(), target), state.lookupView.possibleScopes.toSet())
         assertNoUnmatchedIssues()
     }
 
-    fun testMaybeBranchShowsItsOwnPossibleScopeInsideItself() {
-        val inside = identifierAtCaret(
-            """
-            if helper() then
-                target("maybe")
-                    set_k<caret>ind("binary")
-                target_end()
-            end
-            """.trimIndent()
-        )
-
-        val insideState = inside.domainState()
-        assertEquals(DomainKind.CONFIGURATION, insideState.primaryScope.domain)
-        assertEquals(ConfigurationScopeKind.TARGET, insideState.primaryScope.configurationScopeKind)
-        assertNoUnmatchedIssues()
-    }
-
-    fun testOpenBranchRegionStopsBeforeElseifAndResumesAfterIf() {
-        configureXMakeLua(
-            """
-            if first() then
-                target("conditional")
-                inside()
-            elseif second() then
-                sibling()
-            else
-                fallback()
-            end
-            after_if()
-            target_end()
-            """.trimIndent()
-        )
-
-        val model = domainModelOf(myFixture.file)
-        for (name in listOf("inside", "after_if")) {
-            assertEquals(ConfigurationScopeKind.TARGET, model.stateAt(findIdentifier(name).textOffset).primaryScope.configurationScopeKind)
-        }
+    fun testOpenBranchRegionStopsBeforeElseifAndResumesAfterIf() = code {
+        """
+        if first() then
+            target("conditional")
+            set_kind("binary")
+        elseif second() then
+            sibling()
+        else
+            fallback()
+        end
+        add_defines("AFTER_IF")
+        target_end()
+        """
+    }.editor {
+        val target = ExecutionScope.Configuration(setOf(ConfigurationScopeKind.TARGET))
+        val inside = identifiers("set_kind").single()
+        assertEquals(listOf(target), inside.domainState().lookupView.possibleScopes)
         for (name in listOf("second", "sibling", "fallback")) {
-            val offset = findIdentifier(name).textOffset
-            assertEquals(DomainKind.DESCRIPTION, model.stateAt(offset).primaryScope.domain)
-            assertNull(model.enclosingConfigurationRegion(offset))
+            val call = identifiers(name).single()
+            assertEquals(name, ExecutionScope.Description(), call.domainState().primaryScope)
+            assertNull(call.enclosingConfigurationRegion())
         }
+        val after = identifiers("add_defines").single().domainState()
+        assertEquals(target, after.primaryScope)
+        assertEquals(setOf(ExecutionScope.Description(), target), after.lookupView.possibleScopes.toSet())
         assertNoUnmatchedIssues()
     }
 
@@ -452,7 +333,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
             else
                 inherited()
             end
-            restored()
+            after_if()
             target_end()
             namespace_end()
             """.trimIndent()
@@ -460,54 +341,63 @@ class XMakeScopeStateTest : XMakeTestCase() {
 
         val outer = DomainRoot.Namespace("outer")
         val cleared = findIdentifier("cleared").domainState()
-        assertEquals(DomainKind.DESCRIPTION to outer, stateScope(cleared))
-        val temporary = findIdentifier("temporary").domainState()
-        assertEquals(ConfigurationScopeKind.OPTION, temporary.primaryScope.configurationScopeKind)
-        assertEquals(DomainRoot.Namespace("temporary", outer), temporary.primaryScope.root)
-        for (name in listOf("inherited", "restored")) {
-            val state = findIdentifier(name).domainState()
-            assertEquals(ConfigurationScopeKind.TARGET, state.primaryScope.configurationScopeKind)
-            assertEquals(outer, state.primaryScope.root)
-        }
+        assertEquals(ExecutionScope.Description(outer), cleared.primaryScope)
+        val temporary = ExecutionScope.Configuration(
+            setOf(ConfigurationScopeKind.OPTION),
+            DomainRoot.Namespace("temporary", outer),
+        )
+        val original = ExecutionScope.Configuration(setOf(ConfigurationScopeKind.TARGET), outer)
+        assertEquals(temporary, findIdentifier("temporary").domainState().primaryScope)
+        assertEquals(original, findIdentifier("inherited").domainState().primaryScope)
+        val after = findIdentifier("after_if").domainState()
+        assertEquals(original, after.primaryScope)
+        assertEquals(setOf(original, temporary), after.lookupView.possibleScopes.toSet())
         assertNoUnmatchedIssues()
     }
 
-    fun testDifferentPossibleConfigurationsHaveNoUniqueKindInEitherBranchOrder() {
-        for ((first, second) in listOf("target" to "option", "option" to "target")) {
-            configureXMakeLua(
-                """
-                if choose() then
-                    $first("one")
-                    add_deps("shared")
-                else
-                    $second("two")
-                    add_deps("shared")
-                end
-                add_deps("shared")
-                target_end()
-                cleared()
-                """.trimIndent()
-            )
+    fun testAddDepsResolvesInEachBranchButIsAmbiguousAfterTheJoin() = code {
+        """
+        if is_plat("windows") then
+            target("one")
+            add_deps("shared")
+        else
+            option("two")
+            add_deps("shared")
+        end
+        add_deps("shared")
+        target_end()
+        set_project("demo")
+        if is_plat("linux") then
+            option("three")
+            add_deps("shared")
+        else
+            target("four")
+            add_deps("shared")
+        end
+        add_deps("shared")
+        target_end()
+        set_version("1.0")
+        """
+    }.editor {
+        val target = ConfigurationScopeKind.TARGET
+        val option = ConfigurationScopeKind.OPTION
+        val calls = identifiers("add_deps")
+        assertEquals(6, calls.size)
+        fun resolve(call: LuaIdentifier) = IdentifierResolution(call, LookupContext.forIdentifier(call)).resolve()?.api
 
-            val calls = identifiersNamed("add_deps")
-            val resolvedApis = calls.map { callee ->
-                val view = LookupContext.forIdentifier(callee)
-                IdentifierResolution(callee, view).resolve()?.api
-            }
-            val target = ConfigurationScopeKind.TARGET
-            val option = ConfigurationScopeKind.OPTION
-            val expectedKinds = if (first == "target") listOf(target, option, null) else listOf(option, target, null)
-            assertEquals(expectedKinds, resolvedApis.map { it?.configurationScopeKind })
-            assertNull(resolvedApis.last())
-
-            val merged = calls.last().domainState()
-            assertEquals(DomainKind.CONFIGURATION, merged.primaryScope.domain)
-            assertNull(merged.primaryScope.configurationScopeKind)
-            val configuration = merged.lookupView.primary as ExecutionScope.Configuration
-            assertEquals(setOf(target, option), configuration.possibleKinds)
-            assertEquals(DomainKind.DESCRIPTION, findIdentifier("cleared").domainState().primaryScope.domain)
-            assertNoUnmatchedIssues()
+        val orders = listOf(listOf(target, option), listOf(option, target))
+        for ((branchCalls, expected) in calls.chunked(3).zip(orders)) {
+            val (first, second, after) = branchCalls
+            assertEquals(expected, listOf(first, second).map { resolve(it)?.configurationScopeKind })
+            assertNull(resolve(after))
+            val merged = after.domainState().primaryScope
+            assertEquals(ExecutionScope.Configuration(setOf(target, option)), merged)
+            assertNull(merged.configurationScopeKind)
         }
+        for (name in listOf("set_project", "set_version")) {
+            assertEquals(ExecutionScope.Description(), identifiers(name).single().domainState().primaryScope)
+        }
+        assertNoUnmatchedIssues()
     }
 
     fun testExhaustiveBranchesBothClosingOuterScopeLeaveItClosed() {
@@ -545,7 +435,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
             namespace_end()
             """.trimIndent()
         )
-        val model = domainModelOf(file)
+        val model = file.xmakeScopes()
         val inherited = findIdentifier("inherited").domainState()
         assertEquals(DomainRoot.Namespace("inner"), inherited.primaryScope.root)
         assertEquals(ConfigurationScopeKind.OPTION, inherited.primaryScope.configurationScopeKind)
@@ -575,21 +465,11 @@ class XMakeScopeStateTest : XMakeTestCase() {
             outside()
             """.trimIndent()
         )
-        assertEquals(DomainRoot.Namespace("outer"), findIdentifier("after_if").domainState().primaryScope.root)
+        val after = findIdentifier("after_if").domainState().lookupView
+        assertEquals(DomainRoot.Namespace("outer"), after.primary.root)
+        val roots = after.possibleScopes.map { it.root }.toSet()
+        assertEquals(setOf(DomainRoot.Global, DomainRoot.Namespace("outer")), roots)
         assertEquals(DomainRoot.Global, findIdentifier("outside").domainState().primaryScope.root)
-        assertNoUnmatchedIssues()
-    }
-
-    fun testSkippableNamespaceEndDoesNotCloseTheNamespaceAtTheJoin() {
-        configureXMakeLua(
-            """
-            namespace("outer")
-            if choose() then namespace_end() end
-            after_if()
-            namespace_end()
-            """.trimIndent()
-        )
-        assertEquals(DomainRoot.Namespace("outer"), findIdentifier("after_if").domainState().primaryScope.root)
         assertNoUnmatchedIssues()
     }
 
@@ -607,7 +487,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val issues = domainModelOf(myFixture.file).issues
+        val issues = myFixture.file.xmakeScopes().issues
         assertEquals(1, issues.size)
         assertEquals(findIdentifier("rule_end").textOffset, issues.single().location?.rangeStartOffset)
     }
@@ -621,13 +501,8 @@ class XMakeScopeStateTest : XMakeTestCase() {
             .filter { it.text == name }
             .sortedBy { it.textOffset }
 
-    private fun stateScope(state: DomainState): Pair<DomainKind, DomainRoot> = state.primaryScope.domain to state.primaryScope.root
-
-    private fun domainModelOf(file: PsiFile): FileScope =
-        file.xmakeScopes()
-
     private fun assertNoUnmatchedIssues() {
-        val issues = domainModelOf(myFixture.file).issues
+        val issues = myFixture.file.xmakeScopes().issues
         assertTrue(
             "expected no scope pairing issues, got ${issues.map(DescriptionScopeIssue::message)}",
             issues.none { it.message.contains("Unmatched") },

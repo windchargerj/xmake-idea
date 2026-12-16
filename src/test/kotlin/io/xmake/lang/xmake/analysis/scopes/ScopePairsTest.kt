@@ -6,34 +6,26 @@ import io.xmake.lang.XMakeTestCase
 /** Which opening call a closing call belongs to, read from the model of the scopes. */
 class ScopePairsTest : XMakeTestCase() {
 
-    private val text = """
-        target("core")
-            set_kind("binary")
-        target_end()
-    """.trimIndent()
+    fun testOnlyTheOpeningAndClosingNamesAndTheirEdgesSelectThePair() {
+        val source = """
+            target("core")
+                set_kind("binary")
+            target_end()
+        """.trimIndent()
+        val file = configureXMakeLua(source)
+        val opening = source.rangeOf("target")
+        val closing = source.rangeOf("target_end")
+        val expected = ScopePair(opening, closing)
 
-    fun testTheCaretOnAnOpeningNamePairsItWithItsClosingName() {
-        assertEquals(ScopePair(rangeOf("target"), rangeOf("target_end")), ScopePairs.at(file, offsetOf("target") + 2))
-    }
-
-    fun testTheCaretOnAClosingNamePairsItWithItsOpeningName() {
-        assertEquals(ScopePair(rangeOf("target"), rangeOf("target_end")), ScopePairs.at(file, offsetOf("target_end") + 4))
-    }
-
-    fun testTheCaretJustBehindANameStillCounts() {
-        assertEquals(ScopePair(rangeOf("target"), rangeOf("target_end")), ScopePairs.at(file, rangeOf("target").endOffset))
-        assertEquals(ScopePair(rangeOf("target"), rangeOf("target_end")), ScopePairs.at(file, rangeOf("target_end").endOffset))
-    }
-
-    fun testTheCaretJustBeforeANameStillCounts() {
-        assertEquals(ScopePair(rangeOf("target"), rangeOf("target_end")), ScopePairs.at(file, offsetOf("target_end")))
-    }
-
-    fun testTheCaretInsideTheBodyNamesNoPair() {
-        assertNull(ScopePairs.at(file, offsetOf("set_kind") + 2))
-        assertNull(ScopePairs.at(file, offsetOf("binary")))
-        assertNull(ScopePairs.at(file, rangeOf("target").endOffset + 1))
-        assertNull(ScopePairs.at(file, text.length))
+        for (name in listOf(opening, closing)) {
+            for (offset in name.startOffset..name.endOffset) {
+                assertEquals("caret at $offset", expected, ScopePairs.at(file, offset))
+            }
+        }
+        assertNull(ScopePairs.at(file, opening.endOffset + 1))
+        assertNull(ScopePairs.at(file, source.indexOf("set_kind") + 2))
+        assertNull(ScopePairs.at(file, source.indexOf("binary")))
+        assertNull(ScopePairs.at(file, source.length))
     }
 
     fun testOnlyTheCallAtTheCaretSelectsAPair() {
@@ -110,12 +102,6 @@ class ScopePairsTest : XMakeTestCase() {
             ScopePairs.at(file, nest.indexOf("namespace_end") + 2),
         )
     }
-
-    private val file by lazy { configureXMakeLua(text) }
-
-    private fun rangeOf(name: String): TextRange = text.rangeOf(name)
-
-    private fun offsetOf(name: String): Int = text.indexOf(name)
 
     private fun String.rangeOf(name: String): TextRange {
         val start = indexOf(name)

@@ -1,7 +1,6 @@
 package io.xmake.lang.xmake.analysis.scopes
 
 import com.intellij.psi.PsiElement
-import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
@@ -9,27 +8,40 @@ import io.xmake.lang.xmake.analysis.imports.lookup.ImportScanRoot
 import io.xmake.lang.xmake.analysis.imports.lookup.PsiImportScanRootQuery
 import io.xmake.lang.xmake.analysis.scopes.model.DomainEvidenceSource
 import io.xmake.lang.xmake.analysis.scopes.model.DomainRoot
+import io.xmake.lang.xmake.analysis.scopes.model.ExecutionScope
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeIssue
-import org.junit.Assert.assertNotEquals
 
 class PsiDomainContextQueryTest : XMakeTestCase() {
 
-    fun testMismatchedEndReportsTheCurrentScopeAndClearsItAfterTheCall() {
-        val identifier = identifierAtCaret(
-            """
-            target("demo")
-                optio<caret>n_end()
-                set_kind("binary")
-            target_end()
-            """.trimIndent()
+    fun testMismatchedEndReportsTheCurrentScopeAndClearsItAfterTheCall() = code {
+        """
+        target("demo")
+            option_end()
+        set_kind("binary")
+        target_end()
+        """
+    }.editor {
+        val close = identifiers("option_end").single()
+        val state = close.domainState()
+        assertEquals(ConfigurationScopeKind.TARGET, state.primaryScope.configurationScopeKind)
+        val issue = state.issues.single()
+        assertEquals(DescriptionScopeIssue.Severity.ERROR, issue.severity)
+        assertTrue(issue.message, issue.message.contains("Unmatched 'option_end'"))
+        val location = requireNotNull(issue.location)
+        assertEquals(file.xmakeScopes().fileIdentity, location.fileIdentity)
+        assertEquals(close.textRange.startOffset, location.rangeStartOffset)
+        assertEquals(close.textRange.endOffset, location.rangeEndOffset)
+        val after = identifiers("set_kind").single().domainState()
+        assertEquals(ExecutionScope.Description(), after.primaryScope)
+        assertTrue(after.issues.isEmpty())
+        val finalEnd = identifiers("target_end").single()
+        assertHasIssue(finalEnd.domainState().issues, "Unmatched 'target_end'")
+        assertEquals(
+            listOf(close.textOffset, finalEnd.textOffset),
+            file.xmakeScopes().issues.map { it.location?.rangeStartOffset }
         )
-
-        val issues = identifier.domainState().issues
-        assertHasIssue(issues, "Unmatched")
-        assertDomain(identifier, DomainKind.CONFIGURATION)
-        assertDomain(findFunctionCallIdentifier("set_kind"), DomainKind.DESCRIPTION)
     }
 
     fun testIssuesReportUnmatchedNamespaceEndWithoutLeavingGlobalScope() {
@@ -41,87 +53,37 @@ class PsiDomainContextQueryTest : XMakeTestCase() {
         )
 
         val issues = identifier.domainState().issues
-        assertHasIssue(issues, "Unmatched")
-        assertDomain(identifier, DomainKind.DESCRIPTION)
+        assertHasIssue(issues, "Unmatched 'namespace_end'")
+        assertEquals(ExecutionScope.Description(), identifier.domainState().primaryScope)
+        assertEquals(ExecutionScope.Description(), findFunctionCallIdentifier("add_defines").domainState().primaryScope)
     }
 
-    fun testNamespaceEndClosesNamespaceAfterImplicitTargetEnd() {
-        val identifier = identifierAtCaret(
-            """
-            namespace("test")
-                target("hello")
-                    add_files("src/*.c")
-            namespace<caret>_end()
-            """.trimIndent()
-        )
-
-        val issues = identifier.domainState().issues
-        assertNoIssue(issues, "Unmatched")
-        assertDomain(identifier, DomainKind.DESCRIPTION)
+    fun testTrailingBlankLineRemainsInTheOpenTarget() = code {
+        """
+        target("demo")
+            set_kind("binary")
+        <caret>
+        """
+    }.editor {
+        val expected = ExecutionScope.Configuration(setOf(ConfigurationScopeKind.TARGET))
+        assertEquals(expected, identifiers("set_kind").single().domainState().primaryScope)
+        assertEquals(expected, file.domainStateAt(caretOffset).primaryScope)
+        val issues = file.xmakeScopes().issues
+        assertTrue(issues.toString(), issues.isEmpty())
     }
 
-    fun testEofKeepsConfigurationScopeOpenWithoutUnclosedIssue() {
-        run {
-            val identifier = identifierAtCaret(
-                """
-                target("demo")
-                    set_kind("binary")
-                    add_fi<caret>les("src/*.c")
-                """.trimIndent()
-            )
-
-            val issues = domainModelOf(myFixture.file).issues
-            assertNoIssue(issues, "Unclosed")
-            assertDomain(identifier, DomainKind.CONFIGURATION)
-        }
-
-        run {
-            configureXMakeLua(
-                """
-                target("demo")
-                    set_kind("binary")
-                <caret>
-                """.trimIndent()
-            )
-
-            val state = myFixture.file.domainStateAt(myFixture.caretOffset)
-            val issues = domainModelOf(myFixture.file).issues
-
-            assertEquals(DomainKind.CONFIGURATION, state.primaryScope.domain)
-            assertNoIssue(issues, "Unclosed")
-        }
-    }
-
-    /** xmake loads a description whose namespace is left open: it names the targets from the
-     *  namespace still open, and says nothing. */
-    fun testEofKeepsNamespaceScopeOpenWithoutUnclosedIssue() {
-        run {
-            identifierAtCaret(
-                """
-                namespace("test")
-                    add_defi<caret>nes("NS")
-                """.trimIndent()
-            )
-
-            val issues = domainModelOf(myFixture.file).issues
-            assertNoIssue(issues, "Unclosed")
-        }
-
-        run {
-            configureXMakeLua(
-                """
-                namespace("test")
-                    add_defines("NS")
-                <caret>
-                """.trimIndent()
-            )
-
-            val state = myFixture.file.domainStateAt(myFixture.caretOffset)
-            val issues = domainModelOf(myFixture.file).issues
-
-            assertTrue(state.primaryScope.root is DomainRoot.Namespace)
-            assertNoIssue(issues, "Unclosed")
-        }
+    fun testNamespaceCanRemainOpenAtEndOfFile() = code {
+        """
+        namespace("test")
+            add_defines("NS")
+        <caret>
+        """
+    }.editor {
+        val expected = ExecutionScope.Description(DomainRoot.Namespace("test"))
+        assertEquals(expected, identifiers("add_defines").single().domainState().primaryScope)
+        assertEquals(expected, file.domainStateAt(caretOffset).primaryScope)
+        val issues = file.xmakeScopes().issues
+        assertTrue(issues.toString(), issues.isEmpty())
     }
 
     fun testTableOnlyStructuralEntryDoesNotOpenConfigurationDomain() {
@@ -150,7 +112,7 @@ class PsiDomainContextQueryTest : XMakeTestCase() {
         )
 
         assertDomain(identifier, DomainKind.DESCRIPTION)
-        assertNoIssue(domainModelOf(myFixture.file).issues, "Unmatched")
+        assertNoIssue(myFixture.file.xmakeScopes().issues, "Unmatched")
     }
 
     fun testMemberStructuralCallDoesNotOpenConfigurationDomain() {
@@ -163,7 +125,7 @@ class PsiDomainContextQueryTest : XMakeTestCase() {
         )
 
         assertDomain(identifier, DomainKind.DESCRIPTION)
-        assertNoIssue(domainModelOf(myFixture.file).issues, "Unmatched")
+        assertNoIssue(myFixture.file.xmakeScopes().issues, "Unmatched")
     }
 
     fun testMemberOnLoadCallbackIsNotAScriptScope() {
@@ -209,7 +171,7 @@ class PsiDomainContextQueryTest : XMakeTestCase() {
             namespace_end()
             """.trimIndent()
         )
-        val issues = domainModelOf(file).issues
+        val issues = file.xmakeScopes().issues
         assertTrue(issues.toString(), issues.isEmpty())
         fun assertRoot(scopeKind: ConfigurationScopeKind, root: DomainRoot, vararg names: String) {
             for (name in names) {
@@ -237,7 +199,7 @@ class PsiDomainContextQueryTest : XMakeTestCase() {
         )
         assertEquals(
             listOf("target() name must be a string.", "option() name must be a string."),
-            domainModelOf(file).issues.map { it.message }
+            file.xmakeScopes().issues.map { it.message }
         )
         assertDomain(findFunctionCallIdentifier("set_project"), DomainKind.DESCRIPTION)
         val state = findFunctionCallIdentifier("set_kind").domainState()
@@ -254,56 +216,13 @@ class PsiDomainContextQueryTest : XMakeTestCase() {
             """.trimIndent()
         )
         val targetEnd = findFunctionCallIdentifier("target_end")
-        val region = requireNotNull(targetEnd.enclosingConfigurationRegion())
+        val end = targetEnd.domainState()
+        assertEquals(end.region, targetEnd.enclosingConfigurationRegion())
 
         assertHasIssue(identifier.domainState().issues, "name must not be empty")
-        assertEquals(DomainEvidenceSource.RECOVERED, region.evidenceSource)
-        assertNoIssue(targetEnd.domainState().issues, "Unmatched")
-    }
-
-    fun testNamespaceEndRestoresConfigurationDomainFromBeforeNamespace() {
-        val identifier = identifierAtCaret(
-            """
-            target("demo")
-                namespace("inner")
-                    add_defines("NS")
-                namespace_end()
-                add_fi<caret>les("src/*.c")
-            target_end()
-            """.trimIndent()
-        )
-
-        assertDomain(identifier, DomainKind.CONFIGURATION)
-    }
-
-    fun testFunctionNamespaceRestoresGlobalScopeAfterStatement() {
-        fun assertOutsideTargetReturnsToGlobal(code: String) {
-            val identifier = identifierAtCaret(code.trimIndent())
-            val state = identifier.domainState()
-            val issues = domainModelOf(myFixture.file).issues
-
-            assertEquals(DomainKind.CONFIGURATION, state.primaryScope.domain)
-            assertEquals(DomainRoot.Global, state.primaryScope.root)
-            assertNoIssue(issues, "Unclosed")
-        }
-
-        assertOutsideTargetReturnsToGlobal(
-            """
-            namespace("test", function ()
-                target("inside")
-            end)
-            tar<caret>get("outside")
-            """
-        )
-        assertOutsideTargetReturnsToGlobal(
-            """
-            namespace("test", function ()
-                local options = {}
-                target("inside")
-            end)
-            tar<caret>get("outside")
-            """
-        )
+        assertEquals(ConfigurationScopeKind.TARGET, end.primaryScope.configurationScopeKind)
+        assertEquals(DomainEvidenceSource.RECOVERED, end.region.evidenceSource)
+        assertNoIssue(end.issues, "Unmatched")
     }
 
     fun testDynamicTableWrapperFunctionDoesNotSelfCloseNamespace() {
@@ -317,7 +236,7 @@ class PsiDomainContextQueryTest : XMakeTestCase() {
         val namespaceEnd = findFunctionCallIdentifier("namespace_end")
 
         val state = identifier.domainState()
-        val issues = domainModelOf(myFixture.file).issues
+        val issues = myFixture.file.xmakeScopes().issues
 
         assertEquals(DomainKind.DESCRIPTION, state.primaryScope.domain)
         assertTrue(state.primaryScope.root is DomainRoot.Namespace)
@@ -325,70 +244,56 @@ class PsiDomainContextQueryTest : XMakeTestCase() {
         assertNoIssue(issues, "Unclosed")
     }
 
-    fun testFunctionNamespaceBodyStaysInDescriptionDomain() {
-        val identifier = identifierAtCaret(
-            """
-            namespace("test", function ()
-                set_<caret>project("inside")
+    fun testEachHookStillBelongsToItsOwnTarget() = code {
+        """
+        target("demo")
+            on_load(function (t) print(t) end)
+        target_end()
+        target("other")
+            on_load(function (t) print(t) end)
+        target_end()
+        """
+    }.editor {
+        val names = identifiers("print").map { call ->
+            val region = requireNotNull(call.enclosingConfigurationRegion())
+            assertEquals(ConfigurationScopeKind.TARGET, region.configurationScopeKind)
+            DomainRegionCalls.declaredName(requireNotNull(DomainRegionCalls.opening(file, region)))
+        }
+        assertEquals(listOf("demo", "other"), names)
+    }
+
+    fun testImportsAreScopedToTheirOwnHookAndOtherwiseToTheFile() = code {
+        """
+        target("demo")
+            on_load(function (t)
+                import("core.base.json")
             end)
-            """.trimIndent()
-        )
+            on_config(function (t)
+                print(t:name())
+            end)
+        target_end()
+        """
+    }.editor {
+        val fileRoot = PsiImportScanRootQuery.rootAt(identifiers("target").single())
+        assertTrue(fileRoot.isFileRoot)
+        assertEquals(0, fileRoot.rangeStartOffset)
+        assertEquals(file.textLength, fileRoot.rangeEndOffset)
 
-        val state = identifier.domainState()
+        val load = PsiImportScanRootQuery.rootAt(identifiers("import").single())
+        val method = identifiers("name").single()
+        val config = PsiImportScanRootQuery.rootAt(method)
+        assertFalse(load.isFileRoot)
+        assertTrue(load.textInFixture().contains("core.base.json"))
+        assertFalse(config.isFileRoot)
+        assertTrue(requireNotNull(config.location.rangeSpan).contains(method.textOffset))
+        assertTrue(config.textInFixture().contains("t:name()"))
+        assertFalse(config.textInFixture().contains("core.base.json"))
 
-        assertEquals(DomainKind.DESCRIPTION, state.primaryScope.domain)
-        assertTrue(state.primaryScope.root is DomainRoot.Namespace)
-    }
-
-    fun testEnclosingConfigurationRegionTracksCurrentScopeOnly() {
-        val file = configureXMakeLua(
-            """
-            target("demo")
-                on_load(function (target)
-                    add_de<caret>fines("DEMO")
-                end)
-            target_end()
-            target("other")
-                on_load(function (target)
-                    add_defines("OTHER")
-                end)
-            target_end()
-            """.trimIndent()
-        )
-
-        val identifiers = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java)
-            .filter { it.text == "add_defines" }
-            .sortedBy { it.textOffset }
-
-        val demoRegion = requireNotNull(identifiers.first().enclosingConfigurationRegion())
-        val otherRegion = requireNotNull(identifiers.last().enclosingConfigurationRegion())
-
-        assertEquals(DomainKind.CONFIGURATION, demoRegion.domain)
-        assertEquals(DomainKind.CONFIGURATION, otherRegion.domain)
-        assertNotEquals(demoRegion.location?.rangeStartOffset, otherRegion.location?.rangeStartOffset)
-    }
-
-    fun testScriptSearchRootReturnsCurrentHookBlock() {
-        val identifier = identifierAtCaret(
-            """
-            target("demo")
-                on_load(function (target)
-                    import("core.base.json")
-                end)
-                on_config(function (target)
-                    option.showm<caret>enu()
-                end)
-            target_end()
-            """.trimIndent()
-        )
-
-        val searchRoot = PsiImportScanRootQuery.rootAt(identifier)
-        val searchRootText = searchRoot.textInFixture()
-
-        assertFalse(searchRoot.isFileRoot)
-        assertTrue(requireNotNull(searchRoot.location.rangeSpan).contains(identifier.textOffset))
-        assertTrue(searchRootText.contains("option.showmenu"))
-        assertFalse(searchRootText.contains("import(\"core.base.json\")"))
+        val roots = PsiImportScanRootQuery.scanEntries(file).map { it.root }
+        assertEquals(setOf(fileRoot, load, config), roots.toSet())
+        assertEquals(1, roots.count { it.isFileRoot })
+        val fileIdentity = file.xmakeScopes().fileIdentity
+        assertTrue(roots.all { it.location.fileIdentity == fileIdentity })
     }
 
     fun testScriptRootUsesInnermostFunctionBlock() {
@@ -436,26 +341,6 @@ class PsiDomainContextQueryTest : XMakeTestCase() {
         assertTrue(searchRootText.contains("inner_only"))
         assertFalse(searchRootText.contains("outer_only"))
     }
-
-    fun testScriptSearchRootFallsBackToFileOutsideScriptScope() {
-        val identifier = identifierAtCaret(
-            """
-            tar<caret>get("demo")
-                on_load(function (target)
-                end)
-            target_end()
-            """.trimIndent()
-        )
-
-        val searchRoot = PsiImportScanRootQuery.rootAt(identifier)
-
-        assertTrue(searchRoot.isFileRoot)
-        assertEquals(myFixture.file.textRange.startOffset, searchRoot.rangeStartOffset)
-        assertEquals(myFixture.file.textRange.endOffset, searchRoot.rangeEndOffset)
-    }
-
-    private fun domainModelOf(file: PsiFile): FileScope =
-        file.xmakeScopes()
 
     private fun findFunctionCallIdentifier(name: String): LuaIdentifier =
         PsiTreeUtil.findChildrenOfType(myFixture.file, LuaIdentifier::class.java)

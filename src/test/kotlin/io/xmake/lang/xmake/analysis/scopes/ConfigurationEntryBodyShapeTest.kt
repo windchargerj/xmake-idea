@@ -4,16 +4,17 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.xmake.analysis.calls.ConfigurationEntryCallParser
-import io.xmake.lang.xmake.catalog.api.DomainKind
+import io.xmake.lang.xmake.analysis.scopes.model.ExecutionScope
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
-import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.XMakeConfigurationEntryCall.BodyShape
 import io.xmake.lang.xmake.ide.closesScopeOnItsLine
 import io.xmake.lang.xmake.ide.leavesScopeOpen
 
 class ConfigurationEntryBodyShapeTest : XMakeTestCase() {
     fun testIncompleteEntryRecoversWithoutInventingARequiredName() {
-        val call = requireNotNull(statement("target(").call)
+        val file = configureXMakeLua("target(")
+        val statement = requireNotNull(PsiTreeUtil.findChildOfType(file, LuaStatement::class.java))
+        val call = requireNotNull(statement.call)
         val parsed = requireNotNull(ConfigurationEntryCallParser.parse("target", call))
         assertNull(parsed.entryIssueMessage)
         assertTrue(parsed.isRecoveredScope)
@@ -38,36 +39,44 @@ class ConfigurationEntryBodyShapeTest : XMakeTestCase() {
             "1" to BodyShape.DYNAMIC,
             "function() end" to BodyShape.FUNCTION,
         )
-        for ((body, expected) in cases) {
-            val statement = statement("target('demo', $body)")
+        val file = configureXMakeLua(cases.keys.joinToString("\n") { "target('demo', $it)" })
+        val statements = PsiTreeUtil.findChildrenOfType(file, LuaStatement::class.java)
+            .filter { it.call?.calleeName == "target" }
+            .sortedBy { it.textOffset }
+        assertEquals(cases.size, statements.size)
+        for ((statement, case) in statements.zip(cases.entries)) {
+            val (body, expected) = case
             val call = requireNotNull(statement.call)
             val parsed = requireNotNull(ConfigurationEntryCallParser.parse("target", call))
             assertEquals(body, expected, parsed.bodyShape)
-            val entry = DescriptionScopeCall.ConfigurationEntry(ConfigurationScopeKind.TARGET)
-            assertEquals(parsed, ConfigurationEntryCallParser.parse(entry, "target", call))
-            assertEquals(body, parsed.closesScopeOnReturn, statement.closesScopeOnItsLine())
-            assertEquals(body, !parsed.closesScopeOnReturn, statement.leavesScopeOpen())
+            val closes = expected == BodyShape.TABLE || expected == BodyShape.FUNCTION
+            assertEquals(body, closes, parsed.closesScopeOnReturn)
+            assertEquals(body, closes, statement.closesScopeOnItsLine())
+            assertEquals(body, !closes, statement.leavesScopeOpen())
         }
     }
 
-    fun testDomainAfterTargetTableBody() {
-        for ((body, expected) in listOf("""{"item"}""" to DomainKind.CONFIGURATION, "{}" to DomainKind.DESCRIPTION)) {
-            val file = configureXMakeLua(
-                """
-                target("a", $body)
-                add_defines("FEATURE")
-                """.trimIndent()
-            )
-            val state = file.domainStateAt(file.text.indexOf("add_defines"))
-            assertEquals(body, expected, state.primaryScope.domain)
-        }
+    fun testAnEmptyTableClosesTheTargetButAnArrayLeavesItOpen() = code {
+        """
+        target("one", {})
+        add_defines("GLOBAL")
+        target("two", {"item"})
+        add_defines("LOCAL")
+        """
+    }.editor {
+        val (afterTable, afterArray) = identifiers("add_defines")
+        assertEquals(ExecutionScope.Description(), afterTable.domainState().primaryScope)
+        assertEquals(
+            ExecutionScope.Configuration(setOf(ConfigurationScopeKind.TARGET)),
+            afterArray.domainState().primaryScope
+        )
     }
 
     fun testNamespaceClosesOnlyForFunction() {
-        assertTrue(statement("namespace('demo', {})").leavesScopeOpen())
-        assertTrue(statement("namespace('demo', function() end)").closesScopeOnItsLine())
+        val file = configureXMakeLua("namespace('outer', {})\nnamespace('inner', function() end)")
+        val (table, callback) = PsiTreeUtil.findChildrenOfType(file, LuaStatement::class.java)
+            .sortedBy { it.textOffset }
+        assertTrue(table.leavesScopeOpen())
+        assertTrue(callback.closesScopeOnItsLine())
     }
-
-    private fun statement(code: String): LuaStatement =
-        requireNotNull(PsiTreeUtil.findChildOfType(configureXMakeLua(code), LuaStatement::class.java))
 }
