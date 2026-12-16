@@ -3,6 +3,7 @@ package io.xmake.lang.xmake.analysis.modules
 import com.intellij.openapi.project.Project
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.api.XMakeInstallLayoutFact
+import io.xmake.lang.xmake.catalog.api.XMakeRuntimeEnvironment
 import io.xmake.lang.xmake.language.xmakeCatalogSource
 import java.io.File
 
@@ -115,48 +116,39 @@ internal object XMakeModuleSearchEnvironment {
         if (project.isDisposed) return false
         val source = project.xmakeCatalogSource
         val environment = (source.apiCatalog() as? CatalogSnapshot.Ready)?.value?.environment
-        val normalized = ModuleSearchFilesystemPaths.normalizePath(path)
-        if (environment?.descriptionFiles.orEmpty().any { it.normalizedPath().equals(normalized, ignoreCase = isWindows) }) {
+        return isOutsideDescriptions(path, environment, allowHostFallback = source.allowHostFallback, ignoreCase = isWindows)
+    }
+
+    internal fun isOutsideDescriptions(
+        path: String,
+        environment: XMakeRuntimeEnvironment?,
+        allowHostFallback: Boolean,
+        ignoreCase: Boolean,
+    ): Boolean {
+        val normalizedPath = ModuleSearchFilesystemPaths.normalizePath(path)
+        if (environment?.descriptionFiles.orEmpty().any { it.normalizedPath().equals(normalizedPath, ignoreCase) }) {
             return false
         }
-        val installation = installation(environment?.installation, source.allowHostFallback)
-        if (isUnderProgramDirectories(normalized, installation.programDirectory())) return true
-        val globalModules = installation.globalDirectory()
-            ?.let { ModuleSearchFilesystemPaths.pathOf(it, MODULES_DIRECTORY_NAME) }
-        if (globalModules != null && isUnderDirectory(normalized, globalModules)) return true
-        return environment?.installation?.moduleDirectories.orEmpty().any { directory ->
-            directory.isNotBlank() && isUnderDirectory(normalized, ModuleSearchFilesystemPaths.normalizePath(directory))
+
+        fun isUnder(directory: String): Boolean =
+            normalizedPath.startsWith(directory.trimEnd('/') + "/", ignoreCase)
+
+        val layout = environment?.installation
+        val installation = installation(layout, allowHostFallback)
+        installation.programDirectory()?.let { program ->
+            for (name in SCRIPT_AND_SCOPE_DIRECTORIES) {
+                if (isUnder(ModuleSearchFilesystemPaths.pathOf(program, name))) return true
+            }
+        }
+        installation.globalDirectory()?.let { global ->
+            if (isUnder(ModuleSearchFilesystemPaths.pathOf(global, MODULES_DIRECTORY_NAME))) return true
+        }
+        return layout?.moduleDirectories.orEmpty().any { directory ->
+            directory.isNotBlank() && isUnder(ModuleSearchFilesystemPaths.normalizePath(directory))
         }
     }
 
-    private fun isUnderProgramDirectories(normalizedPath: String, programDirectory: String?): Boolean =
-        SCRIPT_AND_SCOPE_DIRECTORIES.any { name ->
-            val directory = programDirectory?.let { ModuleSearchFilesystemPaths.pathOf(it, name) } ?: return@any false
-            isUnderDirectory(normalizedPath, directory)
-        }
-
-    private fun isUnderDirectory(normalizedPath: String, normalizedDirectory: String): Boolean {
-        val prefix = normalizedDirectory.trimEnd('/') + "/"
-        return normalizedPath.startsWith(prefix, ignoreCase = isWindows)
-    }
-
-    internal fun isOutsideDescriptionsIgnoringCase(path: String, programDirectory: String?): Boolean {
-        val directory = programDirectory ?: return false
-        val normalized = ModuleSearchFilesystemPaths.normalizePath(path)
-        return SCRIPT_AND_SCOPE_DIRECTORIES.any { name ->
-            normalized.startsWith(ModuleSearchFilesystemPaths.pathOf(directory, name) + "/", ignoreCase = true)
-        }
-    }
-
-    internal fun isOutsideDescriptionsMatchingCase(path: String, programDirectory: String?): Boolean {
-        val directory = programDirectory ?: return false
-        val normalized = ModuleSearchFilesystemPaths.normalizePath(path)
-        return SCRIPT_AND_SCOPE_DIRECTORIES.any { name ->
-            normalized.startsWith(ModuleSearchFilesystemPaths.pathOf(directory, name) + "/", ignoreCase = false)
-        }
-    }
-
-    private val SCRIPT_AND_SCOPE_DIRECTORIES = listOf("modules", "core", "platforms", "languages")
+    private val SCRIPT_AND_SCOPE_DIRECTORIES = listOf(MODULES_DIRECTORY_NAME, "core", "platforms", "languages")
 
     /** The first directory of the PATH that holds an `xmake`. */
     internal fun findXMakeInPath(env: (String) -> String?): String? {

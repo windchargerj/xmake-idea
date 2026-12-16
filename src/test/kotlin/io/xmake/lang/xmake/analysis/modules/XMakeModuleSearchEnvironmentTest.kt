@@ -1,5 +1,7 @@
 package io.xmake.lang.xmake.analysis.modules
 
+import io.xmake.lang.xmake.catalog.api.XMakeInstallLayoutFact
+import io.xmake.lang.xmake.catalog.api.XMakeRuntimeEnvironment
 import java.io.File
 import java.nio.file.Files
 import junit.framework.TestCase
@@ -87,34 +89,87 @@ class XMakeModuleSearchEnvironmentTest : TestCase() {
         }
     }
 
-    /** xmake runs the files under its installation's `modules` and `core` as scripts, and
-     *  loads those under `platforms` and `languages` as one scope each; the rest are
-     *  descriptions. */
-    fun testTheInstallationFilesOutsideDescriptionsLieUnderFourDirectories() {
-        val programDirectory = "C:\\Tools\\xmake"
+    private val configuredEnvironment = XMakeRuntimeEnvironment(
+        installation = XMakeInstallLayoutFact(
+            programDirectory = "Tools\\xmake",
+            globalDirectory = "Home/.xmake",
+            moduleDirectories = listOf("Vendor/modules/"),
+        ),
+    )
 
+    private fun isOutsideDescriptions(
+        path: String,
+        ignoreCase: Boolean,
+        environment: XMakeRuntimeEnvironment? = configuredEnvironment,
+    ): Boolean = XMakeModuleSearchEnvironment.isOutsideDescriptions(
+        path, environment, allowHostFallback = false, ignoreCase = ignoreCase,
+    )
+
+    fun testScriptAndModuleDirectoriesExcludeFilesUnderEitherCasePolicy() {
         listOf(
-            "C:/Tools/xmake/modules/package/tools/xmake.lua",
-            "C:\\Tools\\xmake\\core\\base\\xmake.lua",
-            "c:/tools/XMAKE/modules/x.lua",
-            "C:/Tools/xmake/platforms/android/xmake.lua",
-            "C:/Tools/xmake/languages/c++/xmake.lua",
+            "Tools/xmake/modules/package/tools/xmake.lua",
+            "Tools\\xmake\\core\\base\\xmake.lua",
+            "Tools/xmake/platforms/android/xmake.lua",
+            "Tools/xmake/languages/c++/xmake.lua",
+            "Home/.xmake/modules/x.lua",
+            "Vendor/modules/x.lua",
         ).forEach { path ->
-            assertTrue(path, XMakeModuleSearchEnvironment.isOutsideDescriptionsIgnoringCase(path, programDirectory))
+            assertTrue(path, isOutsideDescriptions(path, ignoreCase = true))
+            assertTrue(path, isOutsideDescriptions(path, ignoreCase = false))
         }
+    }
 
+    fun testDirectoryMatchingRespectsFileSystemCaseSensitivity() {
         listOf(
-            "C:/Tools/xmake/rules/mode/xmake.lua",
-            "C:/Tools/xmake/toolchains/clang/xmake.lua",
-            "C:/Tools/xmake/modules-extra/xmake.lua",
-            "C:/Tools/xmake/platforms-extra/x.lua",
+            "tools/XMAKE/modules/x.lua",
+            "Tools/xmake/Platforms/android/xmake.lua",
+            "Home/.xmake/MODULES/x.lua",
+            "vendor/modules/x.lua",
         ).forEach { path ->
-            assertFalse(path, XMakeModuleSearchEnvironment.isOutsideDescriptionsIgnoringCase(path, programDirectory))
+            assertTrue(path, isOutsideDescriptions(path, ignoreCase = true))
+            assertFalse(path, isOutsideDescriptions(path, ignoreCase = false))
         }
+    }
 
-        assertFalse(
-            XMakeModuleSearchEnvironment.isOutsideDescriptionsMatchingCase("C:/Tools/xmake/modules/x.lua", null),
+    fun testDriveLetterCaseFollowsTheSamePolicyAsDirectoryNames() {
+        val environment = XMakeRuntimeEnvironment(
+            installation = XMakeInstallLayoutFact(programDirectory = "C:\\Tools\\xmake"),
         )
+        val path = "c:/Tools/xmake/modules/x.lua"
+        assertTrue(isOutsideDescriptions(path, ignoreCase = true, environment = environment))
+        assertFalse(isOutsideDescriptions(path, ignoreCase = false, environment = environment))
+    }
+
+    fun testOtherDirectoriesAndSimilarPrefixesRemainEligibleForDescriptionChecks() {
+        listOf(
+            "Tools/xmake/rules/mode/xmake.lua",
+            "Tools/xmake/toolchains/clang/xmake.lua",
+            "Tools/xmake/modules-extra/xmake.lua",
+            "Tools/xmake/platforms-extra/x.lua",
+            "Tools/xmake-old/modules/x.lua",
+            "Home/.xmake/modules-extra/x.lua",
+            "Vendor/modules-extra/x.lua",
+        ).forEach { path ->
+            assertFalse(path, isOutsideDescriptions(path, ignoreCase = true))
+            assertFalse(path, isOutsideDescriptions(path, ignoreCase = false))
+        }
+    }
+
+    fun testReportedDescriptionsOverrideDirectoryRulesOnlyForTheReportedFile() {
+        for (directory in listOf("Tools/xmake/modules", "Home/.xmake/modules", "Vendor/modules")) {
+            val reported = configuredEnvironment.copy(descriptionFiles = listOf("$directory/./xmake.lua"))
+            val path = "$directory/xmake.lua"
+            assertFalse(path, isOutsideDescriptions(path, ignoreCase = false, environment = reported))
+            assertFalse(path, isOutsideDescriptions("$directory/XMake.lua", ignoreCase = true, environment = reported))
+            assertTrue(path, isOutsideDescriptions("$directory/XMake.lua", ignoreCase = false, environment = reported))
+            assertTrue(path, isOutsideDescriptions("$directory/xmake.lua.bak", ignoreCase = true, environment = reported))
+        }
+    }
+
+    fun testWithoutAnInstallationThePathAloneDoesNotExcludeDescriptions() {
+        val path = "Tools/xmake/modules/x.lua"
+        assertFalse(isOutsideDescriptions(path, ignoreCase = false, environment = null))
+        assertFalse(isOutsideDescriptions(path, ignoreCase = true, environment = null))
     }
 
     /** `global.directory()` puts `.xmake` under `XMAKE_GLOBALDIR`. */
