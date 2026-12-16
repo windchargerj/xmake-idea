@@ -26,7 +26,7 @@ class XMakeNamesTest : XMakeTestCase() {
                 return analysis.imports.findInheritedApi(file, name, place)
             }
         }
-        val lookup = XMakeNames(analysis.catalog, countingImports, analysis.modules)
+        val lookup = XMakeNames(analysis.catalog, countingImports)
         val file = identifier.containingFile as XMakeFile
         assertNull(lookup.findUnqualifiedApi("missing_name", ApiLookupView.SCRIPT_GLOBAL_ROOT, file, identifier))
         assertTrue("Repeated inheritance lookup for a missing name", inheritedLookups <= 1)

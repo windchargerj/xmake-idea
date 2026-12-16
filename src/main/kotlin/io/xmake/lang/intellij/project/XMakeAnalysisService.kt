@@ -17,11 +17,10 @@ import io.xmake.lang.xmake.analysis.resolution.identifier.VisibleModuleLookup
 
 /** Project analysis shares the catalog and a single import lookup. */
 internal class XMakeAnalysisService(project: Project) : XMakeProjectAnalysis {
-    private val importLookup = ImportLookup(project)
     override val catalog: ProjectApiCatalog = ProjectApiIndex(project)
-    override val imports: ProjectImports = ImportMemberResolver(catalog, importLookup)
-    override val modules: ProjectModules = VisibleModuleLookup(catalog, importLookup)
-    override val names: ProjectNames = XMakeNames(catalog, imports, modules)
+    override val imports: ProjectImports = ImportMemberResolver(catalog, ImportLookup(project))
+    override val names: ProjectNames = XMakeNames(catalog, imports)
+    override val modules: ProjectModules = VisibleModuleLookup(catalog)
 
     override fun descriptionBindings(file: PsiFile): DescriptionBindings =
         DescriptionModel.forPlace(file)?.bindingsFor(file) ?: DescriptionBindings.EMPTY

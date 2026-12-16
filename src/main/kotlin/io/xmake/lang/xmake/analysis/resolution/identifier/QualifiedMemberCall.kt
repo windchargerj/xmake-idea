@@ -11,30 +11,25 @@ import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.resolution.MemberAccess
 import io.xmake.lang.xmake.analysis.resolution.MemberReceiver
 import io.xmake.lang.xmake.analysis.resolution.memberReceiver
-import io.xmake.lang.xmake.analysis.resolution.receiverValue
 import io.xmake.lang.xmake.analysis.resolution.toMemberAccess
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.types.XMakeType
-import io.xmake.lang.xmake.language.XMakeFile
+import io.xmake.lang.xmake.script.modules.ImportedObjectKind
 
 /** A member call remains a member call even if its receiver or its API is unknown. */
 internal class QualifiedMemberCall private constructor(
     private val identifier: LuaIdentifier,
     private val context: ApiLookupView,
-    private val receiverPath: String?,
-    private val receiverSymbol: VisibleSymbol?,
+    path: String?,
+    root: VisibleSymbol?,
     access: MemberAccess,
 ) {
     private val analysis = identifier.project.xmakeAnalysis
-    val receiver: MemberReceiver = resolveReceiver(access)
 
-    private fun resolveReceiver(access: MemberAccess): MemberReceiver {
-        if (receiverPath == null) return MemberReceiver.Unknown
-        val value = receiverSymbol?.receiverValue(receiverPath)
-        if (value != null) return value.memberReceiver(receiverPath, access)
-        if (access != MemberAccess.DOT) return MemberReceiver.Unknown
-        val file = identifier.containingFile as? XMakeFile
-        return analysis.modules.resolveReceiver(receiverPath, context, file, identifier) ?: MemberReceiver.Unknown
+    val receiver = if (path == null || root == null) {
+        MemberReceiver.Unknown
+    } else {
+        root.memberReceiver(path, access, analysis.catalog, context)
     }
 
     val resolvedApi: ResolvedApi? by lazy(LazyThreadSafetyMode.NONE) {
@@ -52,20 +47,23 @@ internal class QualifiedMemberCall private constructor(
 
     /** A missing API is conclusive only for a receiver whose members we know. */
     fun isUnresolved(): Boolean {
-        if (receiverPath == null || resolvedApi != null) return false
-        return when (val type = receiverSymbol?.inferredType) {
-            is XMakeType.Module -> !type.hasUnknownMembers
-            null, XMakeType.Unknown -> hasVisibleModulePrefix(receiverPath)
-            else -> true
+        if (resolvedApi != null) return false
+        val value = when (receiver) {
+            MemberReceiver.Unknown -> return false
+            is MemberReceiver.Instance -> return true
+            is MemberReceiver.Module -> receiver.value
+            is MemberReceiver.Incompatible -> receiver.value
         }
-    }
-
-    private fun hasVisibleModulePrefix(path: String): Boolean {
-        if (receiverSymbol is VisibleSymbol.LuaBinding) return false
-        val file = identifier.containingFile as? XMakeFile ?: return false
-        return path.split('.').runningFold("") { prefix, segment ->
-            if (prefix.isEmpty()) segment else "$prefix.$segment"
-        }.drop(1).any { analysis.modules.isVisible(it, context, file, identifier) }
+        return when (val type = value.type) {
+            is XMakeType.Module -> !type.hasUnknownMembers
+            is XMakeType.Instance, XMakeType.Function -> true
+            XMakeType.Unknown -> {
+                // Installed directories can expose a catalog tree despite having no Lua type.
+                val binding = value.importedModule ?: return false
+                binding.kind == ImportedObjectKind.DIRECTORY && !binding.isLocal &&
+                    analysis.catalog.hasExtensionModuleOrChildren(binding.modulePath.value)
+            }
+        }
     }
 
     companion object {
@@ -75,16 +73,19 @@ internal class QualifiedMemberCall private constructor(
             context: ApiLookupView,
         ): QualifiedMemberCall {
             val receiver = syntax.receiver
-            val symbol = receiver?.let { MemberReceiverTypeInference.receiverSymbol(it.root, context) }
-            return QualifiedMemberCall(name, context, receiver?.path, symbol, syntax.separator.toMemberAccess())
+            val root = receiver?.let { MemberReceiverTypeInference.receiverSymbol(it.root, context) }
+            return QualifiedMemberCall(name, context, receiver?.path, root, syntax.separator.toMemberAccess())
         }
 
         fun recovered(name: LuaIdentifier, access: LuaIncompleteMemberAccess, context: ApiLookupView): QualifiedMemberCall {
             // In a.b.c the recovered PSI immediately before the separator may be b, not the binding a.
             val path = access.receiverPath
             val root = access.receiver?.takeIf { it.name == path }
-            val symbol = root?.let { MemberReceiverTypeInference.receiverSymbol(it, context) }
-                ?: MemberReceiverTypeInference.receiverSymbol(name, path.substringBefore('.'), access.receiverEndOffset, context)
+            val symbol = if (root != null) {
+                MemberReceiverTypeInference.receiverSymbol(root, context)
+            } else {
+                MemberReceiverTypeInference.receiverSymbol(name, path.substringBefore('.'), access.receiverEndOffset, context)
+            }
             return QualifiedMemberCall(name, context, path, symbol, access.separator.toMemberAccess())
         }
     }

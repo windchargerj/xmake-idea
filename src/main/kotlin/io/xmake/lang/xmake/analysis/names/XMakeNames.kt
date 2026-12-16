@@ -7,7 +7,6 @@ import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
 import io.xmake.lang.xmake.analysis.lookup.ApiContextualAvailability
 import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
 import io.xmake.lang.xmake.analysis.project.ProjectImports
-import io.xmake.lang.xmake.analysis.project.ProjectModules
 import io.xmake.lang.xmake.analysis.project.ProjectNames
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.catalog.api.ApiModel
@@ -21,7 +20,6 @@ internal val ApiModel.isUnqualifiedApi: Boolean
 internal class XMakeNames(
     private val catalog: ProjectApiCatalog,
     private val imports: ProjectImports,
-    private val modules: ProjectModules,
 ) : ProjectNames {
     override fun resolve(
         name: String,
@@ -37,9 +35,8 @@ internal class XMakeNames(
             imports.findInheritedApi(file, name, place)?.let { return VisibleSymbol.InheritedApi(name, it) }
         }
 
-        val path = modules.resolvePath(name, context, file, place)
-        if (path != null && (catalog.isBuiltinModulePath(path, context) || catalog.isExtensionModulePath(path))) {
-            return VisibleSymbol.BuiltinModule(ModulePath(path))
+        if (catalog.isBuiltinModulePath(name, context)) {
+            return VisibleSymbol.BuiltinModule(ModulePath(name))
         }
 
         val anchor = file ?: place

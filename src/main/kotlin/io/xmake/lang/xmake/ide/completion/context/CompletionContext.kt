@@ -17,15 +17,8 @@ data class InstanceProperty(val scope: String, val action: String)
 
 /** The kind of completion applicable at the caret, including any context-specific choices. */
 internal sealed interface CompletionContext {
-    /** Keep the written receiver path for lookup when inference found no binding. */
     sealed interface MemberAccess : CompletionContext {
-        data class Module(
-            val receiverPath: String,
-            val receiver: MemberReceiver.Module? = null,
-        ) : MemberAccess {
-            val modulePath: String get() = receiver?.path?.value ?: receiverPath
-        }
-
+        data class Module(val receiver: MemberReceiver.Module) : MemberAccess
         data class Instance(val type: InstanceType) : MemberAccess
     }
 

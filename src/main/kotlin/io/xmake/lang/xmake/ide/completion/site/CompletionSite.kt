@@ -18,8 +18,8 @@ internal class CompletionSite private constructor(parameters: CompletionParamete
     val offset = parameters.offset
     val originalFile = parameters.originalFile
 
-    // Import options such as rootdir belong to the call around the completion placeholder.
-    val importPathPosition = parameters.position
+    // The completion copy includes the placeholder, even when the original PSI is incomplete.
+    val completionPosition = parameters.position
 
     // At EOF the only leaf at the caret may be the dummy identifier in the copy.
     val position = parameters.originalPosition ?: parameters.position
@@ -28,9 +28,6 @@ internal class CompletionSite private constructor(parameters: CompletionParamete
     }
 
     val originalXMakeFile by lazy(LazyThreadSafetyMode.NONE) { originalFile.asXMakeFile() }
-    val moduleLookupFile by lazy(LazyThreadSafetyMode.NONE) {
-        originalXMakeFile ?: position.containingFile?.asXMakeFile()
-    }
 
     private fun PsiFile.asXMakeFile(): XMakeFile? =
         this as? XMakeFile ?: virtualFile?.let { PsiManager.getInstance(project).findFile(it) as? XMakeFile }
@@ -42,8 +39,29 @@ internal class CompletionSite private constructor(parameters: CompletionParamete
     val memberAccess by lazy(LazyThreadSafetyMode.NONE) {
         typedMemberAccess ?: MemberAccessSyntaxDetector.fromPsi(position)
     }
-    val memberPrefix get() = CompletionMemberAccessUnderCaret.memberPrefix(typedMemberAccess, editor)
-    val receiverAnchor get() = CompletionMemberAccessUnderCaret.lookupAnchor(typedMemberAccess, position, originalXMakeFile)
+
+    // A trailing dot can leave the suffix of saved.base.json. outside the recovered hook.
+    // Resolve the binding and list its members in the scope of the same root identifier.
+    val receiverPosition by lazy(LazyThreadSafetyMode.NONE) {
+        val syntax = memberAccess ?: return@lazy position
+        val start = syntax.receiverRange?.startOffset ?: return@lazy position
+        val original = originalXMakeFile?.findElementAt(start)
+        if (original is LuaIdentifier && original.text == syntax.bindingName) return@lazy original
+        val copy = completionPosition.containingFile?.findElementAt(start)
+        copy?.takeIf { it is LuaIdentifier && it.text == syntax.bindingName } ?: original ?: position
+    }
+
+    val memberView by lazy(LazyThreadSafetyMode.NONE) { LookupContext.at(receiverPosition).forCompletion() }
+
+    /** Match only the text after the separator, excluding the completion placeholder. */
+    val memberPrefix: String
+        get() {
+            val range = typedMemberAccess?.receiverRange ?: return ""
+            val document = editor.document
+            val start = (range.endOffset + 1).coerceAtMost(document.textLength)
+            val end = editor.caretModel.offset.coerceAtLeast(start)
+            return document.charsSequence.subSequence(start, end).toString().substringBefore("IntellijIdeaRulezzz")
+        }
 
     // A separator can follow an expression that we cannot recover as a named receiver.
     val hasMemberSeparator: Boolean

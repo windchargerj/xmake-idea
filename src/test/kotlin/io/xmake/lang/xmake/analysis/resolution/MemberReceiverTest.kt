@@ -13,7 +13,7 @@ class MemberReceiverTest : TestCase() {
         val value = InferredValue(XMakeType.Module(ModulePath("core.base"), hasUnknownMembers = true))
         val receiver = value.memberReceiver("base.json", MemberAccess.DOT) as MemberReceiver.Module
         assertEquals("core.base.json", receiver.path.value)
-        assertTrue(receiver.hasUnknownMembers)
+        assertEquals(value, receiver.value)
     }
 
     fun testUnknownAndIncompatibleAccessRemainDistinct() {

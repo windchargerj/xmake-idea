@@ -14,19 +14,19 @@ import io.xmake.lang.xmake.ide.completion.site.CompletionSite
 class CompletionMemberAccessAnalyzerTest : XMakeTestCase() {
 
     fun testTreatsImportedAliasAsValidModule() {
-        assertTrue(
-            isValidModuleAtCaret(
-                moduleName = "j",
-                code = """
-                target("demo")
-                    on_load(function (target)
-                        import("core.base.json", {alias = "j"})
-                        j.<caret>
-                    end)
-                target_end()
-                """
-            )
+        val result = detectMemberContext(
+            """
+            target("demo")
+                on_load(function (target)
+                    import("core.base.json", {alias = "j"})
+                    j.<caret>
+                end)
+            target_end()
+            """.trimIndent()
         )
+
+        val module = assertInstanceOf(result, CompletionContext.MemberAccess.Module::class.java)
+        assertEquals("core.base.json", module.receiver.path.value)
     }
 
     fun testLocalBindingShadowsImportedAliasForMemberAccess() {
@@ -42,7 +42,7 @@ class CompletionMemberAccessAnalyzerTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertFalse(result is CompletionContext.MemberAccess.Module && result.modulePath == "core.base.json")
+        assertNull(result)
     }
 
     fun testDetectsInstanceMethodContextFromVerifiedHookParameter() {
@@ -88,15 +88,6 @@ class CompletionMemberAccessAnalyzerTest : XMakeTestCase() {
         )
 
         assertNull(result)
-    }
-
-    private fun isValidModuleAtCaret(moduleName: String, code: String): Boolean {
-        var result = false
-        this.code { code }.editor {
-            val parameters = completionParameters()
-            result = CompletionMemberAccessAnalyzer.isVisibleModule(requireNotNull(CompletionSite.from(parameters)), moduleName)
-        }
-        return result
     }
 
     private fun detectMemberContext(code: String): CompletionContext.MemberAccess? {

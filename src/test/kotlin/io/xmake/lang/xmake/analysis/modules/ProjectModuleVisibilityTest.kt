@@ -2,6 +2,7 @@ package io.xmake.lang.xmake.analysis.modules
 
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
+import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.arguments.resolveMemberApi
 import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
 import io.xmake.lang.xmake.analysis.identifiers.CallClassifier
@@ -9,7 +10,6 @@ import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.resolution.MemberReceiver
 import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierResolution
 import io.xmake.lang.xmake.analysis.scopes.LookupContext
-import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 
 /**
  * Doc-backed module lookup coverage for xmake imports.
@@ -20,57 +20,33 @@ import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
  */
 class ProjectModuleVisibilityTest : XMakeTestCase() {
 
-    fun testDoesNotTreatUnimportedExtensionModuleAsVisible() {
-        code {
-            """
-            target("demo")
-                on_load(function (target)
-                    json.encode({})
-                end)
-            target_end()
-            """.trimIndent()
-        }.editor {
-            val modules = project.xmakeAnalysis.modules
-
-            assertFalse(modules.isVisible("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            assertFalse(modules.isVisiblePath("core.base", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+    fun testDoesNotTreatUnimportedExtensionModuleAsVisible() = code {
+        targetHook(body = """
+            json.encode({})
+            core.base.probe()
+        """)
+    }.editor {
+        for (name in listOf("encode", "probe")) {
+            assertFalse(receiverOf(identifiers(name).single()) is MemberReceiver.Module)
         }
     }
 
-    fun testTreatsImportedExtensionModuleShortNameAsVisible() {
-        code {
-            """
-            target("demo")
-                on_load(function (target)
-                    import("core.base.json")
-                    json.encode({})
-                end)
-            target_end()
-            """.trimIndent()
-        }.editor {
-            val modules = project.xmakeAnalysis.modules
-
-            assertEquals("core.base.json", modules.resolvePath("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            assertTrue(modules.isVisible("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-        }
+    fun testTreatsImportedExtensionModuleShortNameAsVisible() = code {
+        targetHook(body = """
+            import("core.base.json")
+            json.encode({})
+        """)
+    }.editor {
+        assertEquals("core.base.json", moduleOf(identifiers("encode").single()).path.value)
     }
 
-    fun testTreatsImportedAliasAsVisible() {
-        code {
-            """
-            target("demo")
-                on_load(function (target)
-                    import("core.base.json", {alias = "j"})
-                    j.encode({})
-                end)
-            target_end()
-            """.trimIndent()
-        }.editor {
-            val modules = project.xmakeAnalysis.modules
-
-            assertEquals("core.base.json", modules.resolvePath("j", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            assertTrue(modules.isVisible("j", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-        }
+    fun testTreatsImportedAliasAsVisible() = code {
+        targetHook(body = """
+            import("core.base.json", {alias = "j"})
+            j.encode({})
+        """)
+    }.editor {
+        assertEquals("core.base.json", moduleOf(identifiers("encode").single()).path.value)
     }
 
     fun testTreatsAnInheritedModuleAsVisibleUnderSuperOnly() {
@@ -79,121 +55,82 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
             """inherit("core.base.json")""",
         ).forEach { importStatement ->
             code {
-                """
-                target("demo")
-                    on_load(function (target)
-                        $importStatement
-                        _super.encode({})
-                    end)
-                target_end()
-                """.trimIndent()
+                targetHook(body = """
+                    $importStatement
+                    _super.encode({})
+                    json.decode("{}")
+                """)
             }.editor {
-                val modules = project.xmakeAnalysis.modules
-
-                assertEquals("core.base.json", modules.resolvePath("_super", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-                assertTrue(modules.isVisible("_super", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-                assertNull(modules.resolvePath("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-                assertFalse(modules.isVisible("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-                assertTrue(modules.completionMembers("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile).functions.isEmpty())
+                assertEquals("core.base.json", moduleOf(identifiers("encode").single()).path.value)
+                assertFalse(receiverOf(identifiers("decode").single()) is MemberReceiver.Module)
+            }
+            code { targetHook(body = "$importStatement\njson.<caret>") }.completion {
+                hides("encode", "decode")
             }
         }
     }
 
-    fun testTreatsImportedRootModuleSubpathAsVisible() {
-        code {
-            """
-            target("demo")
-                on_load(function (target)
-                    import("core")
-                    core.base.json.encode({})
-                end)
-            target_end()
-            """.trimIndent()
-        }.editor {
-            val modules = project.xmakeAnalysis.modules
-
-            assertEquals(
-                "core.base.json",
-                modules.resolvePath("core.base.json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile)
-            )
-            assertTrue(modules.isVisiblePath("core.base", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-        }
+    fun testTreatsImportedRootModuleSubpathAsVisible() = code {
+        targetHook(body = """
+            import("core")
+            core.base.json.encode({})
+            core.base.probe()
+        """)
+    }.editor {
+        assertEquals("core.base.json", moduleOf(identifiers("encode").single()).path.value)
+        val probe = identifiers("probe").single()
+        val base = moduleOf(probe)
+        assertEquals("core.base", base.path.value)
+        val members = project.xmakeAnalysis.modules.completionMembers(base, LookupContext.forIdentifier(probe))
+        assertContainsElements(members.children, "json")
     }
 
-    fun testTreatsImportedLocalModuleAsVisibleAndUsesLocalFunctions() {
-        code {
-            file("modules/hello1.lua", luaModule("greet"))
-
-            """
-            target("demo")
-                on_load(function (target)
-                    import("modules.hello1")
-                    hello1.greet()
-                end)
-            target_end()
-            """.trimIndent()
-        }.editor {
-            val modules = project.xmakeAnalysis.modules
-
-            assertEquals("modules.hello1", modules.resolvePath("hello1", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            assertTrue(modules.isVisible("hello1", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            assertEquals(
-                listOf("greet"),
-                modules.completionMembers("hello1", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile).functions.map { it.name },
-            )
-        }
+    fun testTreatsImportedLocalModuleAsVisibleAndUsesLocalFunctions() = code {
+        file("modules/hello1.lua", luaModule("greet"))
+        targetHook(body = """
+            import("modules.hello1")
+            hello1.greet()
+        """)
+    }.editor {
+        val call = identifiers("greet").single()
+        val module = moduleOf(call)
+        assertEquals("modules.hello1", module.path.value)
+        val members = project.xmakeAnalysis.modules.completionMembers(module, LookupContext.forIdentifier(call))
+        assertEquals(listOf("greet"), members.functions.map { it.name })
     }
 
-    fun testTreatsRootDirImportedLocalModuleAsVisible() {
-        code {
-            file("modules/hello3.lua", luaModule("greet"))
-
-            """
-            target("demo")
-                on_load(function (target)
-                    import("hello3", {rootdir = "modules"})
-                    hello3.greet()
-                end)
-            target_end()
-            """.trimIndent()
-        }.editor {
-            val modules = project.xmakeAnalysis.modules
-
-            assertEquals("hello3", modules.resolvePath("hello3", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            assertTrue(modules.isVisible("hello3", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-        }
+    fun testTreatsRootDirImportedLocalModuleAsVisible() = code {
+        file("modules/hello3.lua", luaModule("greet"))
+        targetHook(body = """
+            import("hello3", {rootdir = "modules"})
+            hello3.greet()
+        """)
+    }.editor {
+        assertEquals("hello3", moduleOf(identifiers("greet").single()).path.value)
     }
 
     fun testAliasRootDirImportDoesNotExposeOriginalModulePathAsVisible() {
+        val statement = """import("hello4", {rootdir = "modules", alias = "h"})"""
         code {
-            file("modules/hello4.lua", luaModule("greet"))
-
-            """
-            target("demo")
-                on_load(function (target)
-                    import("hello4", {rootdir = "modules", alias = "h"})
-                    h.greet()
-                end)
-            target_end()
-            """.trimIndent()
+            file("modules/hello4.lua", luaModule("greet", "farewell"))
+            targetHook(body = """
+                $statement
+                h.greet()
+                hello4.greet()
+            """)
         }.editor {
-            val modules = project.xmakeAnalysis.modules
-
-            assertEquals("hello4", modules.resolvePath("h", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            assertNull(modules.resolvePath("hello4", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            assertFalse(modules.isVisible("hello4", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            val context = ApiLookupView.SCRIPT_GLOBAL_ROOT
-            val direct = modules.completionMembers("hello4", context, xmakeFile)
-            assertTrue(direct.children.isEmpty())
-            assertTrue(direct.functions.isEmpty())
-
-            val binding = requireNotNull(project.xmakeAnalysis.imports.findReceiverBindingFacts(xmakeFile, "h"))
-            val receiver = requireNotNull(modules.resolveReceiver("h", context, xmakeFile, null))
-            val inferred = modules.completionMembers(receiver, context)
-            assertEquals(listOf("greet"), inferred.functions.map { it.name })
-            assertEquals(binding.apis, inferred.functions)
-            assertEquals(inferred.functions, modules.completionMembers("h", context, xmakeFile).functions)
+            val (aliased, original) = identifiers("greet")
+            assertFalse(receiverOf(original) is MemberReceiver.Module)
+            val module = moduleOf(aliased)
+            assertEquals("hello4", module.path.value)
+            val analysis = project.xmakeAnalysis
+            val binding = requireNotNull(analysis.imports.findReceiverBindingFacts(xmakeFile, "h", aliased))
+            val members = analysis.modules.completionMembers(module, LookupContext.forIdentifier(aliased))
+            assertEquals(setOf("greet", "farewell"), members.functions.map { it.name }.toSet())
+            assertEquals(binding.apis, members.functions)
         }
+        code { targetHook(body = "$statement\nhello4.<caret>") }.completion { hides("greet", "farewell") }
+        code { targetHook(body = "$statement\nh.<caret>") }.completion { shows("greet", "farewell") }
     }
 
     fun testSamePathKeepsTheBoundRootAcrossAssignmentsAndRebinding() {
@@ -260,9 +197,11 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
             val context = LookupContext.forIdentifier(call)
             val analysis = project.xmakeAnalysis
             assertTrue(analysis.catalog.importableModuleApis("core.base.json").any { it.name == "encode" })
-            assertTrue(analysis.modules.isVisible("codec", context, xmakeFile, call))
-            assertTrue(analysis.modules.completionMembers("codec", context, xmakeFile, call).functions.isEmpty())
-            assertNull(IdentifierResolution(call, context).resolve())
+            val resolution = IdentifierResolution(call, context)
+            val module = requireNotNull(resolution.memberCall).receiver as MemberReceiver.Module
+            assertEquals("core.base.json", module.path.value)
+            assertTrue(analysis.modules.completionMembers(module, context).functions.isEmpty())
+            assertNull(resolution.resolve())
         }
     }
 
@@ -283,4 +222,9 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
             }
         }
     }
+
+    private fun moduleOf(call: LuaIdentifier) = receiverOf(call) as MemberReceiver.Module
+
+    private fun receiverOf(call: LuaIdentifier): MemberReceiver =
+        requireNotNull(IdentifierResolution(call, LookupContext.forIdentifier(call)).memberCall).receiver
 }

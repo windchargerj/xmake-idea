@@ -2,12 +2,12 @@ package io.xmake.lang.xmake.ide.completion.candidates
 
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
-import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.resolution.MemberReceiver
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.ide.completion.api.ApiCompletionInsertKind
 import io.xmake.lang.xmake.ide.completion.api.toApiCompletionEntry
-import io.xmake.lang.xmake.ide.completion.context.CompletionContext
 import io.xmake.lang.xmake.language.XMakeFile
 
 internal object XMakeModuleCompletionSource {
@@ -29,18 +29,11 @@ internal object XMakeModuleCompletionSource {
 
     fun nestedModuleCompletions(
         project: Project,
-        module: CompletionContext.MemberAccess.Module,
+        receiver: MemberReceiver.Module,
         apiContext: ApiLookupView,
-        file: XMakeFile?,
-        place: PsiElement? = null,
     ): List<XMakeCompletionCandidate> {
-        val modulePath = module.modulePath
-        val modules = project.xmakeAnalysis.modules
-        val members = if (module.receiver != null) {
-            modules.completionMembers(module.receiver, apiContext)
-        } else {
-            modules.completionMembers(module.receiverPath, apiContext, file, place)
-        }
+        val modulePath = receiver.path.value
+        val members = project.xmakeAnalysis.modules.completionMembers(receiver, apiContext)
         return members.children.map { XMakeCompletionCandidate.Module(it, modulePath) } +
             members.functions.asMembers(project, modulePath)
     }

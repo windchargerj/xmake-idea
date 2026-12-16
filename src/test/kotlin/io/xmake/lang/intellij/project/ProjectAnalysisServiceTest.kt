@@ -5,6 +5,8 @@ import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
 import io.xmake.lang.xmake.analysis.project.XMakeProjectAnalysis
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.resolution.MemberReceiver
+import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierResolution
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.toTestCatalog
@@ -44,7 +46,10 @@ class ProjectAnalysisServiceTest : XMakeTestCase() {
             val path = ModulePath("core.base.json")
 
             assertEquals(path, analysis.imports.findReceiverBindingFacts(xmakeFile, "codec", receiver)?.modulePath)
-            assertEquals(path.value, analysis.modules.resolvePath("codec", scope, xmakeFile, receiver))
+            val call = IdentifierResolution(identifiers("encode").single(), scope)
+            val module = requireNotNull(call.memberCall).receiver as MemberReceiver.Module
+            assertEquals(path, module.path)
+            assertTrue(analysis.modules.completionMembers(module, scope).functions.any { it.name == "encode" })
             val symbol = project.xmakeAnalysis.names.resolve("codec", scope, xmakeFile, receiver)
             assertEquals(path, (symbol as? VisibleSymbol.ImportedModule)?.modulePath)
         }

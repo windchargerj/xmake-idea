@@ -103,7 +103,7 @@ private class CompletionRequest(
 
         when (context.role) {
             ArgumentRole.MODULE_PATH -> {
-                add(XMakeModuleCompletionSource.importPathCompletions(project, context.prefix, site.importPathPosition))
+                add(XMakeModuleCompletionSource.importPathCompletions(project, context.prefix, site.completionPosition))
                 return
             }
             ArgumentRole.POLICY_NAME -> {
@@ -139,10 +139,10 @@ private class CompletionRequest(
     private fun addMembers(memberAccess: CompletionContext.MemberAccess) {
         val candidates = when (memberAccess) {
             is CompletionContext.MemberAccess.Module -> XMakeModuleCompletionSource.nestedModuleCompletions(
-                project, memberAccess, site.completionView, site.originalXMakeFile, site.receiverAnchor,
+                project, memberAccess.receiver, site.memberView,
             )
             is CompletionContext.MemberAccess.Instance -> XMakeApiCompletionSource.instanceMethodCompletions(
-                project, memberAccess.type, XMakeApiCompletionSource.instanceCompletionView(site.completionView),
+                project, memberAccess.type, XMakeApiCompletionSource.instanceCompletionView(site.memberView),
             )
         }
         result.withPrefixMatcher(PlainPrefixMatcher(site.memberPrefix)).addCandidates(candidates)

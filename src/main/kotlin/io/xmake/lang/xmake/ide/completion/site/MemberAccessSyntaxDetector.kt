@@ -16,11 +16,8 @@ internal data class MemberAccessSyntax(
     val separator: MemberAccess,
     val receiverRange: TextRange? = null,
 ) {
-    // Only the first segment can be an alias. Preserve the rest when expanding it.
+    // Only the first segment can be an alias.
     val bindingName = receiverPath.substringBefore('.')
-    val qualifierSegments = receiverPath.split('.').drop(1)
-
-    fun expandBinding(modulePath: String): String = modulePath + receiverPath.removePrefix(bindingName)
 }
 
 internal object MemberAccessSyntaxDetector {
