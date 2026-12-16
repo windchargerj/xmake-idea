@@ -1,41 +1,30 @@
 package io.xmake.lang.xmake.ide.documentation
 
+import com.intellij.codeInsight.lookup.LookupElement
 import com.intellij.codeInsight.lookup.LookupElementBuilder
 import com.intellij.platform.backend.documentation.DocumentationResult
 import com.intellij.platform.backend.documentation.LookupElementDocumentationTargetProvider
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
-import io.xmake.lang.xmake.ide.completion.api.ApiCompletionEntry
-import io.xmake.lang.xmake.ide.completion.api.ApiCompletionInsertKind
-import io.xmake.lang.xmake.ide.completion.api.toApiCompletionEntry
-import io.xmake.lang.xmake.ide.completion.candidates.XMakeCompletionCandidate
-import io.xmake.lang.xmake.ide.completion.lookup.XMakeLookupElementFactory
 import io.xmake.project.language.XMakeApiParamSignature
 
 /** The documentation shown for an API offered in the completion lookup. */
 class XMakeLookupDocumentationTargetsProviderTest : XMakeTestCase() {
 
-    private val provider = XMakeLookupDocumentationTargetsProvider()
+    fun testAnOptionLookupItemHasDocumentationOnlyInItsOwnScope() {
+        configureXMakeLua("""option("fast", function () set_<caret>""")
+        val item = lookupItem("set_showmenu")
+        val docs = requireNotNull(documentationFor(item))
 
-    fun testAnApiOnOfferIsDocumentedForTheScopeTheLookupIsIn() {
-        val file = configureXMakeLua("""option("fast", function () set_show""" )
+        assertEquals("option.set_showmenu", docs.computePresentation().presentableText)
+        assertTrue(docs.computeDocumentation() is DocumentationResult.Documentation)
 
-        val target = provider.documentationTarget(file, offered("set_showmenu"), file.textLength)
-
-        assertEquals("option.set_showmenu", target!!.computePresentation().presentableText)
-        assertTrue(target.computeDocumentation() is DocumentationResult.Documentation)
-    }
-
-    fun testAnApiTheScopeRefusesHasNoDocumentation() {
-        val file = configureXMakeLua("""target("demo", function () set_show""")
-
-        assertNull(provider.documentationTarget(file, offered("set_showmenu"), file.textLength))
+        configureXMakeLua("""target("demo", function () set_show<caret>""")
+        assertNull(documentationFor(item))
     }
 
     fun testAnItemThatIsNotAnApiHasNoDocumentation() {
-        val file = configureXMakeLua("")
-
-        assertNull(provider.documentationTarget(file, LookupElementBuilder.create("demo"), 0))
+        configureXMakeLua("")
+        assertNull(documentationFor(LookupElementBuilder.create("demo")))
     }
 
     fun testAnItemOfTheRealLookupIsDocumentedThroughThePlatform() {
@@ -46,37 +35,17 @@ class XMakeLookupDocumentationTargetsProviderTest : XMakeTestCase() {
             end)
             """.trimIndent()
         )
-        myFixture.completeBasic()
-        val offeredItem = requireNotNull(myFixture.lookupElements?.single { it.lookupString == "add_files" })
-
-        val target = LookupElementDocumentationTargetProvider.EP_NAME.extensionList
-            .firstNotNullOfOrNull { it.documentationTarget(myFixture.file, offeredItem, myFixture.caretOffset) }
-
-        assertEquals("target.add_files", target!!.computePresentation().presentableText)
+        val target = requireNotNull(documentationFor(lookupItem("add_files")))
+        assertEquals("target.add_files", target.computePresentation().presentableText)
     }
 
     /** `add` is a method of every instance; the lookup documents the one it offered, not the
      *  first API of that name the catalog lists. */
     fun testAnApiOnOfferIsDocumentedAsTheOneOfferedNotItsNamesake() {
-        val file = configureXMakeLua(
-            """
-            target("demo")
-                on_load(function (target)
-                    target:add("x")
-                end)
-            target_end()
-            """.trimIndent()
-        )
-
-        val offered = project.xmakeAnalysis.catalog.findByName("add").single { it.fullName == "target:add" }
-        val offset = file.text.indexOf("add(")
-        val target = provider.documentationTarget(
-            file,
-            XMakeLookupElementFactory.completion(XMakeCompletionCandidate.Api(offered.toApiCompletionEntry())),
-            offset,
-        )
-
-        assertEquals("target:add", target!!.computePresentation().presentableText)
+        code { targetHook(body = "target:<caret>") }.editor {
+            val target = requireNotNull(documentationFor(lookupItem("add")))
+            assertEquals("target:add", target.computePresentation().presentableText)
+        }
     }
 
     /** The page of a selected lookup item names the parameters the running xmake reflects,
@@ -91,37 +60,19 @@ class XMakeLookupDocumentationTargetsProviderTest : XMakeTestCase() {
                 )
             },
         )
-        val file = configureXMakeLua(
-            """
-            target("demo")
-                on_load(function (target)
-                    target:fileconfig("src/a.c")
-                end)
-            target_end()
-            """.trimIndent()
-        )
-
-        val offered = project.xmakeAnalysis.catalog.findByName("fileconfig").single { it.fullName == "target:fileconfig" }
-        val offset = file.text.indexOf("fileconfig(")
-        val target = provider.documentationTarget(
-            file,
-            XMakeLookupElementFactory.completion(XMakeCompletionCandidate.Api(offered.toApiCompletionEntry())),
-            offset,
-        ) as XMakeApiDocumentationTarget
-
-        assertTrue(
-            target.buildHtml(),
-            target.buildHtml().startsWith("<div class='definition'><p><code>fileconfig(sourcefile, opt)</code></p></div>"),
-        )
+        code { targetHook(body = "target:<caret>") }.editor {
+            val target = documentationFor(lookupItem("fileconfig"))
+            val html = (target as XMakeApiDocumentationTarget).buildHtml()
+            assertTrue(html, html.startsWith("<div class='definition'><p><code>fileconfig(sourcefile, opt)</code></p></div>"))
+        }
     }
 
-    /** The API of the option scope that carries [name]. */
-    private fun offered(name: String): LookupElementBuilder {
-        val api = project.xmakeAnalysis.catalog.apiDeclarationModels().single { it.name == name && it.displayText == "option" }
-        return XMakeLookupElementFactory.completion(
-            XMakeCompletionCandidate.Api(
-                ApiCompletionEntry(api, insertKind = ApiCompletionInsertKind.CALL_WITH_PARENTHESES)
-            )
-        )
+    private fun lookupItem(name: String): LookupElement {
+        val items = requireNotNull(myFixture.completeBasic()) { "Expected a lookup offering $name" }
+        return items.single { it.lookupString == name }
     }
+
+    private fun documentationFor(item: LookupElement) =
+        LookupElementDocumentationTargetProvider.EP_NAME.extensionList
+            .firstNotNullOfOrNull { it.documentationTarget(myFixture.file, item, myFixture.caretOffset) }
 }
