@@ -2,7 +2,6 @@ package io.xmake.lang.lua.grammar;
 
 import io.xmake.lang.lua.dialect.LuaDialect;
 import io.xmake.lang.lua.dialect.LuaSyntax;
-import org.antlr.v4.runtime.BufferedTokenStream;
 import org.antlr.v4.runtime.Parser;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.TokenStream;
@@ -21,64 +20,22 @@ public abstract class LuaParserBase extends Parser {
      *  What follows the word decides between a declaration and a use of it as a name, as in
      *  Lua's own parser (lparser.c, statement): only `<`, a name, `*` or `function` can. */
     protected boolean StartsGlobalDeclaration() {
-        return syntax.getGlobalDeclarations() && IsWord(1, "global");
+        return syntax.getGlobalDeclarations() && IsGlobalKeyword();
     }
 
     protected boolean IsGlobalKeyword() {
-        return IsWord(1, "global");
+        Token token = getCurrentToken();
+        return token.getType() == LuaLexer.NAME && "global".equals(token.getText());
     }
 
     /** Whether a name may stand here: not `global` under an engine that reserves the word. */
     protected boolean IsName() {
         return _input.LT(1).getType() == LuaLexer.NAME
-            && (syntax.getGlobalIsName() || !syntax.getGlobalDeclarations() || !IsWord(1, "global"));
+            && (syntax.getGlobalIsName() || !syntax.getGlobalDeclarations() || !IsGlobalKeyword());
     }
 
-    private boolean IsWord(int index, String word) {
-        Token token = _input.LT(index);
-        return token.getType() == LuaLexer.NAME && word.equals(token.getText());
-    }
-
-    /**
-     * Whether the name at the lookahead begins a prefix expression that is no call. The
-     * arguments follow the name's own {@code [index]} and {@code .field} suffixes, as in
-     * {@code t.f(x)} and {@code t[i](x)}, so the lookahead passes them before it looks.
-     */
-    protected boolean StartsNoCall() {
-        BufferedTokenStream stream = (BufferedTokenStream) _input;
-        if (stream.LT(1).getType() != LuaLexer.NAME) return false;
-        int index = 2;
-        while (true) {
-            Token token = stream.LT(index);
-            switch (token.getType()) {
-                case LuaLexer.DOT -> {
-                    if (stream.LT(index + 1).getType() != LuaLexer.NAME) return true;
-                    index += 2;
-                }
-                case LuaLexer.OB -> {
-                    index = tokenAfterClosingBracket(stream, index + 1);
-                    if (index < 0) return true;
-                }
-                default -> {
-                    return !startsCall(token.getType());
-                }
-            }
-        }
-    }
-
-    /** The index of the token after the `]` closing the bracket opened just before [from];
-     *  -1 when the input ends first. */
-    private static int tokenAfterClosingBracket(BufferedTokenStream stream, int from) {
-        int depth = 1;
-        for (int index = from; ; index++) {
-            int type = stream.LT(index).getType();
-            if (type == Token.EOF) return -1;
-            if (type == LuaLexer.OB) depth++;
-            else if (type == LuaLexer.CB && --depth == 0) return index + 1;
-        }
-    }
-
-    private static boolean startsCall(int tokenType) {
+    protected boolean StartsCall() {
+        int tokenType = callSuffixType(_input);
         return tokenType == LuaLexer.OP
                 || tokenType == LuaLexer.OCU
                 || tokenType == LuaLexer.COL
@@ -90,10 +47,66 @@ public abstract class LuaParserBase extends Parser {
                 || tokenType == LuaLexer.UNTERMINATED_LONGSTRING;
     }
 
+    /** Recovery needs an actual opening parenthesis. A bare colon can still be a method being typed. */
+    public static boolean startsParenthesizedCall(TokenStream input) {
+        return input.LA(1) == LuaLexer.NAME && callSuffixType(input) == LuaLexer.OP;
+    }
+
+    /** Look past the name's fields and indices to the first call suffix, as in t[i].f(x).
+     * Walk the stream once: repeated LA(k) would rescan every preceding hidden token. */
+    private static int callSuffixType(TokenStream input) {
+        int next = input.LA(2);
+        if (next != LuaLexer.DOT && next != LuaLexer.OB && next != LuaLexer.COL) return next;
+
+        int marker = input.mark();
+        int start = input.index();
+        try {
+            input.consume(); // name
+            while (true) {
+                switch (input.LA(1)) {
+                    case LuaLexer.DOT -> {
+                        input.consume();
+                        if (input.LA(1) != LuaLexer.NAME) return Token.INVALID_TYPE;
+                        input.consume();
+                    }
+                    case LuaLexer.OB -> {
+                        input.consume();
+                        int depth = 1;
+                        while (depth > 0) {
+                            int type = input.LA(1);
+                            if (type == Token.EOF) return Token.INVALID_TYPE;
+                            if (type == LuaLexer.OB) depth++;
+                            if (type == LuaLexer.CB) depth--;
+                            input.consume();
+                        }
+                    }
+                    case LuaLexer.COL -> {
+                        return input.LA(2) == LuaLexer.NAME && input.LA(3) == LuaLexer.OP
+                                ? LuaLexer.OP : LuaLexer.COL;
+                    }
+                    default -> { return input.LA(1); }
+                }
+            }
+        } finally {
+            input.seek(start);
+            input.release(marker);
+        }
+    }
+
+    public static final String MISSING_CLOSING_PAREN = "Expected ')'";
+
+    /** Called before matching EOF. Nested argument lists share that token, and a
+     * trailing comma already has its own argument error. */
+    protected void reportUnclosedArguments() {
+        if (!isMatchedEOF() && _input.LA(-1) != LuaLexer.COMMA && !_errHandler.inErrorRecoveryMode(this)) {
+            notifyErrorListeners(MISSING_CLOSING_PAREN);
+        }
+    }
+
     protected void reportInvalidExpressionStatement() {
         Token lastExpressionToken = _input.LT(-1);
         notifyErrorListeners(
-            lastExpressionToken,
+            lastExpressionToken != null ? lastExpressionToken : getCurrentToken(),
             "expected '=' or call arguments",
             null
         );

@@ -120,7 +120,7 @@ var
 
 // prefixexp ::= var | functioncall | '(' exp ')'
 prefixexp
-    : { this.StartsNoCall() && this.IsName() }? NAME ( '[' exp ']' | '.' { this.IsName() }? NAME )*
+    : { this.IsName() && !this.StartsCall() }? NAME ( '[' exp ']' | '.' { this.IsName() }? NAME )*
     | functioncall ( '[' exp ']' | '.' { this.IsName() }? NAME )*
     | '(' exp ')' ( '[' exp ']' | '.' { this.IsName() }? NAME )*
     ;
@@ -131,7 +131,7 @@ functioncall
     ;
 
 args
-    : '(' explist? ')'
+    : '(' explist? (')' | {this.reportUnclosedArguments();} EOF)
     | tableconstructor
     | string
     ;

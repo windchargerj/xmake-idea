@@ -3,6 +3,7 @@ package io.xmake.lang.lua.parser
 import com.intellij.openapi.progress.ProgressManager
 import io.xmake.lang.lua.grammar.LuaLexer
 import io.xmake.lang.lua.grammar.LuaParser
+import io.xmake.lang.lua.grammar.LuaParserBase
 import org.antlr.v4.runtime.NoViableAltException
 import org.antlr.v4.runtime.Parser
 import org.antlr.v4.runtime.ParserRuleContext
@@ -25,31 +26,40 @@ class LuaParserATNSimulator(
 
     private val recoveryTarget: RecoveryTarget? = computeRecoveryTarget(atn)
 
+    private val prefixDecision = atn.ruleToStartState[LuaParser.RULE_prefixexp].transition(0).target as? DecisionState
+    private val prefixCallAlt = prefixDecision?.let { findAlternative(it, LuaParser.RULE_functioncall) }
+
     override fun adaptivePredict(
         input: TokenStream,
         decision: Int,
         outerContext: ParserRuleContext?
     ): Int {
         val target = recoveryTarget
-        if (target == null || decision != target.statementDecision ||
-            input.LA(1) != LuaLexer.NAME || input.LA(2) != LuaLexer.OP
-        ) {
+        val expression = decision == prefixDecision?.decision
+        val callAlt = when {
+            expression -> prefixCallAlt
+            target != null && decision == target.statementDecision -> target.functioncallStatementAlt
+            else -> null
+        }
+        if (callAlt == null || input.LA(1) != LuaLexer.NAME) {
             return super.adaptivePredict(input, decision, outerContext)
         }
 
-        // Only a suffix can turn a call result into an assignment target. Keep ordinary
-        // calls and unfinished first arguments out of full statement prediction.
-        if (!hasCallSuffix(input)) return target.functioncallStatementAlt
+        // A call result needs a suffix to be an assignment target. In an expression
+        // name( is unambiguous even when its argument list is unfinished.
+        if (input.LA(2) == LuaLexer.OP && (expression || !hasCallSuffix(input))) return callAlt
 
-        // Let the grammar decide assignments such as f():get{}[k], t.x = a, b.
-        // While typing f():get( or f().x(, prediction can fail or reduce the name
-        // to an invalid expression statement. Preserve the call for local recovery.
+        // Preserve assignments such as t.f().x = 1. Only reconsider a failed prediction
+        // or a variable where the actual arguments would be stranded, as in g(t[i].f(.
         val alternative = try {
             super.adaptivePredict(input, decision, outerContext)
-        } catch (_: NoViableAltException) {
-            return target.functioncallStatementAlt
+        } catch (failure: NoViableAltException) {
+            if (LuaParserBase.startsParenthesizedCall(input)) return callAlt
+            throw failure
         }
-        return if (alternative == target.invalidExpressionStatementAlt) target.functioncallStatementAlt else alternative
+        if (alternative == callAlt) return alternative
+        if (!expression && alternative != target?.invalidExpressionStatementAlt) return alternative
+        return if (LuaParserBase.startsParenthesizedCall(input)) callAlt else alternative
     }
 
     /** Walk the first parentheses once. Increasing LT(k) repeatedly would rescan

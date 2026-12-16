@@ -1,10 +1,23 @@
 package io.xmake.lang.xmake.ide.annotation
 
+import com.intellij.lang.annotation.HighlightSeverity
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.xmake.ide.annotation.diagnostics.XMakeSemanticProblemGroup
 
 /** Half-typed code: the parser owns the syntax error, the semantic overlay stays quiet unless it
  *  has a real xmake verdict. */
 class XMakeIncompleteInputTest : XMakeTestCase() {
+
+    fun testClosingAnEmptyCallClearsTheSyntaxError() {
+        configureXMakeLua("target(<caret>")
+        val error = myFixture.doHighlighting(HighlightSeverity.ERROR).single()
+        assertEquals("Expected ')'", error.description)
+        assertFalse(error.problemGroup?.problemName == XMakeSemanticProblemGroup.NAME)
+
+        myFixture.type(')')
+        myFixture.checkResult("target()<caret>")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.WEAK_WARNING))
+    }
 
     fun testAnUnclosedCallAddsNoSemanticError() {
         code {

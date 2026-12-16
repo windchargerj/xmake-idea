@@ -181,6 +181,13 @@ class LuaIncompleteMemberRecoveryTest {
     }
 
     @Test
+    fun `nested calls report a single missing parenthesis to parser listeners at eof`() {
+        val source = "f(g().run("
+        assertEquals(listOf("1:${source.length} Expected ')'"), parse(source))
+        assertEquals(1, parseWithRecovery("f(,").errors.size)
+    }
+
+    @Test
     fun `incomplete member statement at eof reports its missing statement continuation`() {
         val errors = parse("json.en")
 
