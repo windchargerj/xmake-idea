@@ -1,9 +1,13 @@
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask.FailureLevel
+import java.nio.file.Files
 
 val pluginVersion = providers.gradleProperty("pluginVersion")
 val pluginSinceBuild = providers.gradleProperty("pluginSinceBuild")
 val runIdeVersion = providers.gradleProperty("runIdeVersion")
+val verifierIde = providers.gradleProperty("verifierIde").orNull
+val verifierArchive = providers.gradleProperty("verifierArchive")
 val localChangeNotes = providers.fileContents(layout.projectDirectory.file("change-notes.html")).asText
 val localDescription = providers.fileContents(layout.projectDirectory.file("description.html")).asText
 
@@ -41,10 +45,12 @@ intellijPlatform {
 
     pluginVerification.ides {
         select {
-            types = listOf(
-                IntelliJPlatformType.CLion,
-                IntelliJPlatformType.IntellijIdea
-            )
+            types = when (verifierIde) {
+                null -> listOf(IntelliJPlatformType.CLion, IntelliJPlatformType.IntellijIdea)
+                "CL" -> listOf(IntelliJPlatformType.CLion)
+                "IU" -> listOf(IntelliJPlatformType.IntellijIdea)
+                else -> error("Expected -PverifierIde=CL or IU, got $verifierIde")
+            }
             sinceBuild = pluginSinceBuild
         }
     }
@@ -72,6 +78,25 @@ sourceSets {
 }
 
 tasks {
+    verifyPlugin {
+        verifierIde?.let { ide ->
+            verificationReportsDirectory.set(layout.buildDirectory.dir("reports/pluginVerifier-$ide"))
+        }
+        // Allocate at execution time so configuration cache hits also get a fresh verifier home.
+        doFirst {
+            val home = Files.createTempDirectory(temporaryDir.toPath(), "home-")
+            (this as JavaExec).systemProperty("plugin.verifier.home.dir", home.toString())
+        }
+        failureLevel.set(failureLevel.get() + FailureLevel.INVALID_PLUGIN + FailureLevel.MISSING_DEPENDENCIES)
+
+        // CI verifies the archive from the build job. Local runs still depend on buildPlugin.
+        verifierArchive.orNull?.let { path ->
+            val archive = layout.projectDirectory.file(path)
+            require(archive.asFile.isFile) { "Plugin archive not found (-PverifierArchive): ${archive.asFile}" }
+            archiveFile.set(archive)
+        }
+    }
+
     generateGrammarSource {
         packageName.set("io.xmake.lang.lua.grammar")
         arguments = listOf("-long-messages")
