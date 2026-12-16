@@ -2,8 +2,8 @@ package io.xmake.lang.xmake.ide
 
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaStatement
-import io.xmake.lang.lua.psi.shape.LuaCallArgumentKind
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
+import io.xmake.lang.lua.psi.shape.LuaLiteralKind
 import io.xmake.lang.xmake.analysis.calls.ConfigurationEntryCallParser
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
 import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
@@ -46,7 +46,7 @@ private fun LuaStatement.openingShape(): ScopeOpening? {
     val name = call.calleeName ?: return null
     val closesInline = when (val entry = call.scopeCallByName(name)) {
         DescriptionScopeCall.NamespaceEntry ->
-            LuaCallArgumentShapes.argumentKind(call, 1) == LuaCallArgumentKind.FUNCTION
+            LuaCallArgumentShapes.argumentKind(call, 1) == LuaLiteralKind.FUNCTION
         is DescriptionScopeCall.ConfigurationEntry ->
             ConfigurationEntryCallParser.parse(entry, name, call).closesScopeOnReturn
         else -> return null

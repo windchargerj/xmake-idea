@@ -189,15 +189,44 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
         caretHas(XMakeTextAttributes.XMAKE_LUA_CONFIGURATION_DOMAIN_API)
     }
 
-    fun testExplicitNilIsNotAZeroArgumentTargetSelection() = code {
+    fun testNonStringLiteralsDoNotSelectATargetAtTheGlobalRoot() {
+        for (literal in listOf("nil", "false", "true", "1", "(-1)")) {
+            code { "target($literal)\nset_project('demo')" }.highlighting {
+                onlyErrorsAt("target")
+                semanticErrorAt("target").contains("target() name must be a string")
+                noWarnings()
+            }
+        }
+    }
+
+    fun testNamespaceQualifiesNumbersButCannotQualifyBooleansOrNil() {
+        code {
+            """
+                namespace("ns")
+                    target(1)
+                        set_kind("binary")
+                    target_end()
+                namespace_end()
+            """
+        }.highlighting { clean() }
+        for (literal in listOf("nil", "false", "true")) {
+            code { "namespace('ns')\ntarget($literal)\nnamespace_end()" }.highlighting {
+                onlyErrorsAt("target")
+                semanticErrorAt("target").contains("target() name must be a string")
+            }
+        }
+    }
+
+    fun testPossibleNamespaceDoesNotProveAnInvalidTargetName() = code {
         """
-            target(nil)
-            set_project("demo")
+            if is_plat("windows") then namespace("ns") end
+            target(1)
+            target_end()
+            target("")
+            target_end()
         """
     }.highlighting {
-        onlyErrorsAt("target")
-        semanticErrorAt("target").contains("target() name must be a string")
-        noWarnings()
+        clean()
     }
 
     fun testEmptyTargetNameReportsEntryErrorWithoutCascadingToTargetEnd() = code {
@@ -206,6 +235,14 @@ class XMakeDiagnosticAnnotatorTest : XMakeTestCase() {
                 set_kind("binary")
             target_end()
         """
+    }.highlighting {
+        onlyErrorsAt("target")
+        semanticErrorAt("target").contains("target() name must not be empty")
+        noWarnings()
+    }
+
+    fun testSingleInitialNewlineInLongBracketsStillMakesAnEmptyTargetName() = code {
+        "target([=[\n]=])\nset_kind('binary')\ntarget_end()"
     }.highlighting {
         onlyErrorsAt("target")
         semanticErrorAt("target").contains("target() name must not be empty")

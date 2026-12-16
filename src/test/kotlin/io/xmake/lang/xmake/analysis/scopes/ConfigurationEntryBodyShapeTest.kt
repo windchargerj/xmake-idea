@@ -12,10 +12,10 @@ import io.xmake.lang.xmake.ide.closesScopeOnItsLine
 import io.xmake.lang.xmake.ide.leavesScopeOpen
 
 class ConfigurationEntryBodyShapeTest : XMakeTestCase() {
-    fun testIncompleteEntryStillUsesNameRecovery() {
+    fun testIncompleteEntryRecoversWithoutInventingARequiredName() {
         val call = requireNotNull(statement("target(").call)
         val parsed = requireNotNull(ConfigurationEntryCallParser.parse("target", call))
-        assertEquals("target() requires a name.", parsed.entryIssueMessage)
+        assertNull(parsed.entryIssueMessage)
         assertTrue(parsed.isRecoveredScope)
         assertTrue(parsed.opensScope)
     }
@@ -34,6 +34,8 @@ class ConfigurationEntryBodyShapeTest : XMakeTestCase() {
             "{[index] = true}" to BodyShape.DYNAMIC,
             "{value()}" to BodyShape.DYNAMIC,
             "{[1] = nil, true}" to BodyShape.DYNAMIC,
+            "false" to BodyShape.DYNAMIC,
+            "1" to BodyShape.DYNAMIC,
             "function() end" to BodyShape.FUNCTION,
         )
         for ((body, expected) in cases) {

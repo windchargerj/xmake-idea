@@ -4,27 +4,31 @@ internal data class XMakeConfigurationEntryCall(
     val functionName: String,
     val scopeKind: ConfigurationScopeKind,
     val nameArgument: NameArgument,
-    val bodyShape: BodyShape
+    val bodyShape: BodyShape,
+    private val nameContext: NameContext,
 ) {
-    val opensScope: Boolean
-        get() = nameArgument !is NameArgument.Invalid
+    /** Xmake prefixes the namespace before validating the name. Both ns::1 and ns:: load. */
+    enum class NameContext { GLOBAL, POSSIBLY_NAMESPACED }
 
-    val isRecoveredScope: Boolean
+    val opensScope: Boolean
         get() = when (nameArgument) {
-            NameArgument.Missing -> true
-            is NameArgument.StaticString -> nameArgument.value.isBlank()
-            else -> false
+            NameArgument.Invalid -> false
+            NameArgument.Number -> nameContext != NameContext.GLOBAL
+            else -> true
         }
 
-    val entryIssueMessage: String?
-        get() = when (nameArgument) {
-            NameArgument.Missing -> "$functionName() requires a name."
-            is NameArgument.StaticString -> {
-                if (nameArgument.value.isBlank()) "$functionName() name must not be empty." else null
-            }
+    private val emptyTargetName: Boolean
+        get() = nameContext == NameContext.GLOBAL && scopeKind == ConfigurationScopeKind.TARGET &&
+            nameArgument is NameArgument.StaticString && nameArgument.exactValue == ""
 
-            NameArgument.Root, NameArgument.Dynamic -> null
-            NameArgument.Invalid -> "$functionName() name must be a string."
+    val isRecoveredScope: Boolean
+        get() = nameArgument == NameArgument.Incomplete || emptyTargetName
+
+    val entryIssueMessage: String?
+        get() = when {
+            !opensScope -> "$functionName() name must be a string."
+            emptyTargetName -> "$functionName() name must not be empty."
+            else -> null
         }
 
     /** Xmake closes the scope for a dictionary (index 1 is nil) or a function body. */
@@ -35,8 +39,10 @@ internal data class XMakeConfigurationEntryCall(
         /** A complete zero-argument call selects the root of this configuration kind. */
         data object Root : NameArgument
         /** The parser could not establish a complete argument list. */
-        data object Missing : NameArgument
-        data class StaticString(val value: String) : NameArgument
+        data object Incomplete : NameArgument
+        /** Keep the spelling for table diagnostics even when escapes make the value unknown. */
+        data class StaticString(val value: String, val exactValue: String?) : NameArgument
+        data object Number : NameArgument
         data object Dynamic : NameArgument
         data object Invalid : NameArgument
     }

@@ -9,8 +9,8 @@ import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaFunctionCall
-import io.xmake.lang.lua.psi.shape.LuaCallArgumentKind
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
+import io.xmake.lang.lua.psi.shape.LuaLiteralKind
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
 import io.xmake.lang.xmake.analysis.modules.XMakeModuleSearchEnvironment
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
@@ -43,7 +43,7 @@ private fun opensUnmodelledScopeKind(file: PsiFile): Boolean =
         .any { call ->
             call.isXMakeCallCandidate() &&
                 call.calleeName in ConfigurationScopeKind.unmodelledScopeKinds &&
-                LuaCallArgumentShapes.argumentKind(call, 0) == LuaCallArgumentKind.STRING
+                LuaCallArgumentShapes.argumentKind(call, 0) == LuaLiteralKind.STRING
         }
 
 private val SKIP_DESCRIPTION_CHECKS = Key.create<CachedValue<Boolean>>("xmake.description.file.unjudged")

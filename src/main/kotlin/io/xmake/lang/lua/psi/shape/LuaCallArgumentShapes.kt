@@ -12,12 +12,16 @@ import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 
 object LuaCallArgumentShapes {
     fun firstArgumentDisplayText(call: LuaFunctionCall): String? =
-        call.arguments.firstOrNull()?.let { argument ->
-            LuaStaticStringLiterals.contentText(argument) ?: argument.text
-        }
+        call.arguments.firstOrNull()?.let { it.staticStringContent() ?: it.text }
 
     fun firstStaticStringArgument(call: LuaFunctionCall): String? =
-        call.arguments.firstOrNull()?.let(LuaStaticStringLiterals::contentText)
+        call.arguments.firstOrNull()?.staticStringContent()
+
+    private fun PsiElement.staticStringContent(): String? {
+        val value = directValue()
+        if (value.literalKind() != LuaLiteralKind.STRING) return null
+        return LuaStaticStringLiterals.contentText(value)
+    }
 
     fun hasFunctionBodyArgument(call: LuaFunctionCall): Boolean =
         call.arguments.any(::containsFunctionBody)
@@ -27,8 +31,8 @@ object LuaCallArgumentShapes {
             PsiTreeUtil.findChildOfType(argument, LuaFunctionBody::class.java) == functionBody
         }
 
-    fun argumentKind(call: LuaFunctionCall, index: Int): LuaCallArgumentKind? =
-        call.arguments.getOrNull(index)?.toArgumentKind()
+    internal fun argumentKind(call: LuaFunctionCall, index: Int): LuaLiteralKind? =
+        call.arguments.getOrNull(index)?.literalKind()
 
     fun hasStableArgumentList(call: LuaFunctionCall): Boolean =
         call.firstArgumentList?.let(::hasStableArgumentList) ?: false
@@ -49,14 +53,6 @@ object LuaCallArgumentShapes {
 
     private fun containsFunctionBody(argument: PsiElement): Boolean =
         PsiTreeUtil.findChildOfType(argument, LuaFunctionBody::class.java) != null
-
-    private fun PsiElement.toArgumentKind(): LuaCallArgumentKind =
-        when {
-            LuaStaticStringLiterals.contentText(this) != null -> LuaCallArgumentKind.STRING
-            LuaStaticTableConstructors.table(this) != null -> LuaCallArgumentKind.TABLE
-            directFunctionBody() != null -> LuaCallArgumentKind.FUNCTION
-            else -> LuaCallArgumentKind.DYNAMIC
-        }
 }
 
 /** A function literal passed as an argument, excluding functions inside fields or indices. */

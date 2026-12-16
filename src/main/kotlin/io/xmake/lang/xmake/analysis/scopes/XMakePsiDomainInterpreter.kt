@@ -10,16 +10,19 @@ import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaStatement
-import io.xmake.lang.lua.psi.shape.LuaCallArgumentKind
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
+import io.xmake.lang.lua.psi.shape.LuaLiteralKind
 import io.xmake.lang.xmake.analysis.calls.CallBindings
 import io.xmake.lang.xmake.analysis.calls.ConfigurationEntryCallParser
 import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
 import io.xmake.lang.xmake.analysis.calls.ScopeOnReturn
+import io.xmake.lang.xmake.analysis.description.ownership.DescriptionProjects
 import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
+import io.xmake.lang.xmake.description.scope.XMakeConfigurationEntryCall.NameContext
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 
 /** Both queries need the environment in which Lua evaluates entry arguments. */
 internal sealed class ScopeOutput {
@@ -169,7 +172,7 @@ internal class XMakePsiDomainInterpreter private constructor(
         val range = statement.textRange
         when (val scope = DescriptionScopeCallClassifier.classify(callee.name, scopeKinds)) {
             is DescriptionScopeCall.ConfigurationEntry -> {
-                val entry = ConfigurationEntryCallParser.parse(scope, callee.name, call)
+                val entry = ConfigurationEntryCallParser.parse(scope, callee.name, call, nameContext(call))
                 entry.entryIssueMessage?.let { reportIssue(callee, it) }
                 if (!entry.opensScope) return visitChildren(statement)
 
@@ -192,7 +195,7 @@ internal class XMakePsiDomainInterpreter private constructor(
                 enter(statement, flow.enterNamespace(name, range.startOffset))
                 visitChildren(statement)
                 if (ScopeOnReturn.CLOSE in targets.namedBodyReturns ||
-                    LuaCallArgumentShapes.argumentKind(call, 1) == LuaCallArgumentKind.FUNCTION
+                    LuaCallArgumentShapes.argumentKind(call, 1) == LuaLiteralKind.FUNCTION
                 ) {
                     closeEntry(targets, flow.leaveNamespace(opening = range.startOffset), range.endOffset)
                 }
@@ -207,6 +210,15 @@ internal class XMakePsiDomainInterpreter private constructor(
 
             null -> visitChildren(statement)
         }
+    }
+
+    private fun Cursor.nameContext(call: LuaFunctionCall): NameContext {
+        if (flow.inheritsCaller || flow.hasNamespace) return NameContext.POSSIBLY_NAMESPACED
+        // A file walk starts at global even when an include can supply a namespace.
+        if (output is ExecutionViews) return NameContext.GLOBAL
+        val file = call.containingFile.virtualFile ?: return NameContext.POSSIBLY_NAMESPACED
+        val root = DescriptionProjects.rootDirectory(call)?.findChild(XMAKE_LUA_FILE_NAME)
+        return if (file == root) NameContext.GLOBAL else NameContext.POSSIBLY_NAMESPACED
     }
 
     private fun Cursor.closeEntry(targets: CallBindings, closed: DescriptionScopeFlow, end: Int) {

@@ -21,6 +21,7 @@ class LuaCallArgumentShapesTest : XMakeTestCase() {
         assertNull(
             LuaCallArgumentShapes.firstStaticStringArgument(call("target({\"demo\"})"))
         )
+        assertNull(LuaCallArgumentShapes.firstStaticStringArgument(call("target((\"demo\" .. suffix))")))
     }
 
     fun testFirstArgumentDisplayTextPreservesLegacyTextDisplay() {
@@ -38,27 +39,30 @@ class LuaCallArgumentShapesTest : XMakeTestCase() {
         )
     }
 
-    fun testArgumentKindClassifiesStringTableFunctionAndDynamicArguments() {
+    fun testArgumentKindPreservesEachLiteralKindAndDistinguishesMissingArguments() {
         val call = call(
             """
             target("demo", {
                 kind = "binary"
             }, function()
-            end, prefix .. name)
+            end, prefix .. name, -2, false, nil)
             """.trimIndent()
         )
 
-        assertEquals(LuaCallArgumentKind.STRING, LuaCallArgumentShapes.argumentKind(call, 0))
-        assertEquals(LuaCallArgumentKind.TABLE, LuaCallArgumentShapes.argumentKind(call, 1))
-        assertEquals(LuaCallArgumentKind.FUNCTION, LuaCallArgumentShapes.argumentKind(call, 2))
-        assertEquals(LuaCallArgumentKind.DYNAMIC, LuaCallArgumentShapes.argumentKind(call, 3))
-        assertNull(LuaCallArgumentShapes.argumentKind(call, 4))
+        assertEquals(LuaLiteralKind.STRING, LuaCallArgumentShapes.argumentKind(call, 0))
+        assertEquals(LuaLiteralKind.TABLE, LuaCallArgumentShapes.argumentKind(call, 1))
+        assertEquals(LuaLiteralKind.FUNCTION, LuaCallArgumentShapes.argumentKind(call, 2))
+        assertEquals(LuaLiteralKind.EXPRESSION, LuaCallArgumentShapes.argumentKind(call, 3))
+        assertEquals(LuaLiteralKind.NUMBER, LuaCallArgumentShapes.argumentKind(call, 4))
+        assertEquals(LuaLiteralKind.BOOLEAN, LuaCallArgumentShapes.argumentKind(call, 5))
+        assertEquals(LuaLiteralKind.NIL, LuaCallArgumentShapes.argumentKind(call, 6))
+        assertNull(LuaCallArgumentShapes.argumentKind(call, 7))
     }
 
     fun testNestedCallCannotSupplyItsStringToTheOuterTableOrIndex() {
         for (source in listOf("f{g('inner')}", "f({g('inner')})")) {
             val outer = call(source)
-            assertEquals(source, LuaCallArgumentKind.TABLE, LuaCallArgumentShapes.argumentKind(outer, 0))
+            assertEquals(source, LuaLiteralKind.TABLE, LuaCallArgumentShapes.argumentKind(outer, 0))
             assertNull(source, LuaCallArgumentShapes.firstStaticStringArgument(outer))
             assertNull(source, LuaCallArgumentShapes.argumentKind(outer, 1))
         }
@@ -68,22 +72,22 @@ class LuaCallArgumentShapesTest : XMakeTestCase() {
 
     fun testArgumentKindKeepsDirectFunctionArgumentWithNestedTableAsFunction() {
         assertEquals(
-            LuaCallArgumentKind.FUNCTION,
+            LuaLiteralKind.FUNCTION,
             LuaCallArgumentShapes.argumentKind(call("target(function() local options = {} end)"), 0)
         )
     }
 
     fun testArgumentKindRejectsDynamicTableWrapperAsTableArgument() {
         assertEquals(
-            LuaCallArgumentKind.DYNAMIC,
+            LuaLiteralKind.EXPRESSION,
             LuaCallArgumentShapes.argumentKind(call("target(({ name = \"demo\" }).name)"), 0)
         )
         assertEquals(
-            LuaCallArgumentKind.DYNAMIC,
+            LuaLiteralKind.EXPRESSION,
             LuaCallArgumentShapes.argumentKind(call("target(make_specs({\"core.base.json\"}))"), 0)
         )
         assertEquals(
-            LuaCallArgumentKind.DYNAMIC,
+            LuaLiteralKind.EXPRESSION,
             LuaCallArgumentShapes.argumentKind(call("target(make_specs({ cb = function() end }))"), 0)
         )
     }
