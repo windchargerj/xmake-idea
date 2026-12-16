@@ -100,7 +100,8 @@
         <lang.syntaxHighlighterFactory language="xmake.lua" implementationClass="io.xmake.lang.xmake.ide.highlighting.XMakeLuaSyntaxHighlighterFactory"/>
         <additionalTextAttributes scheme="Default" file="colorSchemes/xmake-lua-light.xml"/>
         <additionalTextAttributes scheme="Darcula" file="colorSchemes/xmake-lua-darcula.xml"/>
-        <colorSettingsPage id="XMake.ColorSettings" implementation="io.xmake.lang.xmake.ide.settings.XMakeColorSettingsPage"/>
+        <colorSettings id="XMake.ColorSettings" displayName="XMake Lua"
+                       implementation="io.xmake.lang.xmake.ide.settings.XMakeColorSettingsPage"/>
 
         <!-- above an xmake.lua while no build profile selects an xmake -->
         <editorNotificationProvider implementation="io.xmake.project.language.NoXMakeSelectedNotificationProvider"/>

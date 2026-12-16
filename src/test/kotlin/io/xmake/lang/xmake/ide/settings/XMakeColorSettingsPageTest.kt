@@ -1,85 +1,107 @@
 package io.xmake.lang.xmake.ide.settings
 
 import com.intellij.openapi.editor.colors.TextAttributesKey
-import com.intellij.openapi.options.colors.ColorSettingsPage
+import com.intellij.openapi.options.colors.ColorSettingsPages
+import com.intellij.openapi.util.TextRange
 import io.xmake.icons.XMakeIcons
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.editor.highlighting.LuaTextAttributes
 import io.xmake.lang.xmake.ide.highlighting.XMakeTextAttributes
+import io.xmake.lang.xmake.language.XMakeLanguage
 
 class XMakeColorSettingsPageTest : XMakeTestCase() {
 
-    fun testRegisteredPageKeepsPresentationAndHighlightingMetadata() {
-        val page = ColorSettingsPage.EP_NAME.extensionList.single { it.displayName == "XMake Lua" }
+    private fun registeredPage() =
+        ColorSettingsPages.getInstance().registeredPages.single { it.displayName == XMakeLanguage.displayName }
+
+    fun testLanguagePageUsesXMakeIconAndHighlightsLua() {
+        val page = registeredPage()
+        assertSame(XMakeIcons.XMAKE, page.icon)
+
         val highlighter = page.highlighter
         val lexer = highlighter.highlightingLexer
         lexer.start("local value = 1")
-
-        assertSame(XMakeIcons.XMAKE, page.icon)
         assertEquals("local", lexer.tokenText)
-        assertContainsElements(highlighter.getTokenHighlights(requireNotNull(lexer.tokenType)).toList(), LuaTextAttributes.KEYWORD)
-        assertEquals(expectedTagMap, page.additionalHighlightingTagToDescriptorMap)
-        assertEquals(
-            expectedDescriptors,
-            page.attributeDescriptors.map { descriptor -> descriptor.displayName to descriptor.key }
-        )
+        val colors = highlighter.getTokenHighlights(requireNotNull(lexer.tokenType))
+        assertContainsElements(colors.toList(), LuaTextAttributes.KEYWORD)
+    }
+
+    fun testEachSyntaxAndSemanticColorCanBeEditedByADistinctName() {
+        val page = registeredPage()
         assertTrue(page.colorDescriptors.isEmpty())
 
-        val demoTags = TAG_PATTERN.findAll(page.demoText)
-            .map { match -> match.groupValues[1] }
-            .toSet()
-        assertEquals("every semantic category should appear in the demo", expectedTagMap.keys, demoTags)
-        demoTags.forEach { tag ->
-            assertTrue("demo should open tag $tag", page.demoText.contains("<$tag>"))
-            assertTrue("demo should close tag $tag", page.demoText.contains("</$tag>"))
+        val descriptors = page.attributeDescriptors
+        val colors = syntaxColors + semanticColors
+        assertEquals(colors, descriptors.map { it.key }.toSet())
+        assertEquals("Each color should be listed once", colors.size, descriptors.size)
+
+        val names = descriptors.map { it.displayName.trim().lowercase() }
+        assertTrue("Every color needs a visible name", names.all { it.isNotBlank() })
+        assertEquals("Color names must be distinguishable", names.size, names.distinct().size)
+    }
+
+    fun testXMakeSpecificColorsResolveToTheLanguagePage() {
+        val page = registeredPage()
+        val pages = ColorSettingsPages.getInstance()
+        for (key in semanticColors + LuaTextAttributes.BAD_TOKEN) {
+            val entry = requireNotNull(pages.getAttributeDescriptor(key)) { "No settings for $key" }
+            assertSame("Settings page for $key", page, entry.first)
+            assertEquals(key, entry.second.key)
         }
     }
 
-    private companion object {
-        val TAG_PATTERN = Regex("""</?([A-Za-z][A-Za-z0-9]*)>""")
+    fun testPreviewShowsEverySemanticColorWhereTheEditorUsesIt() {
+        val page = registeredPage()
+        val tags = requireNotNull(page.additionalHighlightingTagToDescriptorMap)
+        assertEquals(semanticColors, tags.values.toSet())
+        assertEquals("Each semantic color needs a single tag", semanticColors.size, tags.size)
 
-        val expectedTagMap: Map<String, TextAttributesKey> = mapOf(
-            "luaFunction" to XMakeTextAttributes.XMAKE_LUA_FUNCTION_CALL,
-            "descriptionBuiltinFunction" to XMakeTextAttributes.XMAKE_LUA_DESCRIPTION_BUILTIN_FUNCTION_CALL,
-            "scriptBuiltinFunction" to XMakeTextAttributes.XMAKE_LUA_SCRIPT_BUILTIN_FUNCTION_CALL,
-            "descriptionApi" to XMakeTextAttributes.XMAKE_LUA_DESCRIPTION_API_CALL,
-            "scriptApi" to XMakeTextAttributes.XMAKE_LUA_SCRIPT_API_CALL,
-            "configurationDomain" to XMakeTextAttributes.XMAKE_LUA_CONFIGURATION_DOMAIN_API,
-            "instanceMethod" to XMakeTextAttributes.XMAKE_LUA_INSTANCE_METHOD,
-            "functionDecl" to XMakeTextAttributes.XMAKE_LUA_FUNCTION_DECLARATION,
-            "tableKey" to XMakeTextAttributes.XMAKE_LUA_TABLE_KEY,
-            "tableField" to XMakeTextAttributes.XMAKE_LUA_TABLE_FIELD,
-            "localVar" to XMakeTextAttributes.XMAKE_LUA_LOCAL_VARIABLE,
-            "parameter" to XMakeTextAttributes.XMAKE_LUA_PARAMETER,
-            "label" to XMakeTextAttributes.XMAKE_LUA_LABEL
-        )
+        val preview = mutableMapOf<TextRange, TextAttributesKey>()
+        var removed = 0
+        val source = taggedSpan.replace(page.demoText) { match ->
+            val (tag, text) = match.destructured
+            val range = TextRange.from(match.range.first - removed, text.length)
+            preview[range] = tags.getValue(tag)
+            removed += match.value.length - text.length
+            text
+        }
+        assertFalse("Unpaired preview tags in $source", tagPattern.containsMatchIn(source))
+        assertEquals("Missing semantic examples", semanticColors, preview.values.toSet())
 
-        val expectedDescriptors = listOf(
-            "Keyword" to LuaTextAttributes.KEYWORD,
-            "String" to LuaTextAttributes.STRING,
-            "Number" to LuaTextAttributes.NUMBER,
-            "Comment" to LuaTextAttributes.COMMENT,
-            "Identifier" to LuaTextAttributes.IDENTIFIER,
-            "Operation sign" to LuaTextAttributes.OPERATION_SIGN,
-            "Brackets" to LuaTextAttributes.BRACKETS,
-            "Parentheses" to LuaTextAttributes.PARENTHESES,
-            "Comma" to LuaTextAttributes.COMMA,
-            "Dot" to LuaTextAttributes.DOT,
-            "Bad token" to LuaTextAttributes.BAD_TOKEN,
-            "Lua function call" to XMakeTextAttributes.XMAKE_LUA_FUNCTION_CALL,
-            "Description builtin function call" to
-                XMakeTextAttributes.XMAKE_LUA_DESCRIPTION_BUILTIN_FUNCTION_CALL,
-            "Script builtin function call" to XMakeTextAttributes.XMAKE_LUA_SCRIPT_BUILTIN_FUNCTION_CALL,
-            "Description domain API call" to XMakeTextAttributes.XMAKE_LUA_DESCRIPTION_API_CALL,
-            "Script domain API call" to XMakeTextAttributes.XMAKE_LUA_SCRIPT_API_CALL,
-            "Function declaration" to XMakeTextAttributes.XMAKE_LUA_FUNCTION_DECLARATION,
-            "Configuration domain API" to XMakeTextAttributes.XMAKE_LUA_CONFIGURATION_DOMAIN_API,
-            "Instance method call" to XMakeTextAttributes.XMAKE_LUA_INSTANCE_METHOD,
-            "Table key" to XMakeTextAttributes.XMAKE_LUA_TABLE_KEY,
-            "Table field" to XMakeTextAttributes.XMAKE_LUA_TABLE_FIELD,
-            "Local variable" to XMakeTextAttributes.XMAKE_LUA_LOCAL_VARIABLE,
-            "Parameter" to XMakeTextAttributes.XMAKE_LUA_PARAMETER,
-            "Label" to XMakeTextAttributes.XMAKE_LUA_LABEL
+        myFixture.configureByText("xmake.lua", source)
+        val highlights = myFixture.doHighlighting()
+            .filter { it.forcedTextAttributesKey in semanticColors }
+            .groupBy({ TextRange(it.startOffset, it.endOffset) }, { it.forcedTextAttributesKey })
+        val mismatches = preview.mapNotNull { (range, color) ->
+            val actual = highlights[range].orEmpty().toSet()
+            if (actual == setOf(color)) return@mapNotNull null
+            "${range.substring(source)} $range expected $color, editor showed $actual"
+        }
+        assertTrue(mismatches.joinToString("\n"), mismatches.isEmpty())
+    }
+
+    private val taggedSpan = Regex("""<([^<>\s/]+)>([^<>]+)</\1>""")
+    private val tagPattern = Regex("""</?[^<>\s/]+>""")
+
+    private val syntaxColors = with(LuaTextAttributes) {
+        setOf(KEYWORD, STRING, NUMBER, COMMENT, IDENTIFIER, OPERATION_SIGN, BRACKETS, PARENTHESES, COMMA, DOT, BAD_TOKEN)
+    }
+
+    private val semanticColors = with(XMakeTextAttributes) {
+        setOf(
+            XMAKE_LUA_FUNCTION_CALL,
+            XMAKE_LUA_DESCRIPTION_BUILTIN_FUNCTION_CALL,
+            XMAKE_LUA_SCRIPT_BUILTIN_FUNCTION_CALL,
+            XMAKE_LUA_DESCRIPTION_API_CALL,
+            XMAKE_LUA_SCRIPT_API_CALL,
+            XMAKE_LUA_CONFIGURATION_DOMAIN_API,
+            XMAKE_LUA_INSTANCE_METHOD,
+            XMAKE_LUA_FUNCTION_DECLARATION,
+            XMAKE_LUA_TABLE_KEY,
+            XMAKE_LUA_TABLE_FIELD,
+            XMAKE_LUA_LOCAL_VARIABLE,
+            XMAKE_LUA_PARAMETER,
+            XMAKE_LUA_LABEL,
         )
     }
 }
