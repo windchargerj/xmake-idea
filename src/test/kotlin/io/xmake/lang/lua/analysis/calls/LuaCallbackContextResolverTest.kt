@@ -9,10 +9,30 @@ import io.xmake.lang.lua.psi.LuaIdentifier
 class LuaCallbackContextResolverTest : XMakeTestCase() {
 
     fun testEachNamedParameterHasItsPosition() {
-        val file = configureXMakeLua("on_load(function(target, ...rest) return rest end)")
+        val file = configureXMakeLua("on_load(function(target, options, ...rest) return rest end)")
 
         assertEquals(0, LuaCallbackContextResolver.resolveParameterContext(declaration(file, "target"))?.parameterIndex)
+        assertEquals(1, LuaCallbackContextResolver.resolveParameterContext(declaration(file, "options"))?.parameterIndex)
         assertNull(LuaCallbackContextResolver.resolveParameterContext(declaration(file, "rest")))
+    }
+
+    fun testOnlyDirectCallbacksInheritTheEnclosingCall() {
+        val file = configureXMakeLua(
+            """
+            outer(function(direct)
+                local nested = function(inner) end
+            end, { hook = function(field) end }, wrap(function(wrapped) end))
+            """.trimIndent()
+        )
+        fun context(name: String): LuaCallbackCallContext? {
+            val parameter = requireNotNull(LuaCallbackContextResolver.resolveParameterContext(declaration(file, name)))
+            return LuaCallbackContextResolver.resolveCallContext(parameter.functionBody)
+        }
+
+        assertEquals("outer", context("direct")?.calleeName)
+        assertNull(context("inner"))
+        assertNull(context("field"))
+        assertEquals("wrap", context("wrapped")?.calleeName)
     }
 
     private fun declaration(file: PsiFile, name: String): LuaIdentifier =

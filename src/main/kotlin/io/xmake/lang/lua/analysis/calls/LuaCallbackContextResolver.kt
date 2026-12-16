@@ -8,6 +8,7 @@ import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaParameterList
 import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 import io.xmake.lang.lua.psi.LuaStatement
+import io.xmake.lang.lua.psi.LuaTableConstructor
 import io.xmake.lang.lua.psi.LuaVarargParameter
 
 internal data class LuaCallbackParameterContext(
@@ -54,13 +55,26 @@ internal object LuaCallbackContextResolver {
     private fun resolveStrictCallContext(functionBody: LuaFunctionBody): LuaCallbackCallContext? {
         val callbackCall = PsiTreeUtil.getParentOfType(functionBody, LuaFunctionCall::class.java) ?: return null
         val calleeName = callbackCall.calleeName ?: return null
-        if (callbackCall.arguments.none { argument ->
-                PsiTreeUtil.findChildOfType(argument, LuaFunctionBody::class.java) == functionBody
-            }
-        ) {
-            return null
-        }
+        if (!isDirectArgumentFunction(callbackCall, functionBody)) return null
         return LuaCallbackCallContext(calleeName = calleeName, anchor = callbackCall)
+    }
+
+    /** Whether [functionBody] is the function value of an argument of [call], not a function
+     *  nested in a table field, another call, or a deeper function. */
+    private fun isDirectArgumentFunction(call: LuaFunctionCall, functionBody: LuaFunctionBody): Boolean {
+        var ancestor: PsiElement? = functionBody.parent
+        while (ancestor != null && ancestor !== call) {
+            if (ancestor is LuaFunctionBody || ancestor is LuaTableConstructor || ancestor is LuaFunctionCall) {
+                return false
+            }
+            ancestor = ancestor.parent
+        }
+        if (ancestor !== call) return false
+        return call.arguments.any { argument ->
+            var node: PsiElement? = functionBody
+            while (node != null && node !== argument) node = node.parent
+            node === argument
+        }
     }
 
     private fun recoverDetachedCallContext(functionBody: LuaFunctionBody): LuaCallbackCallContext? {

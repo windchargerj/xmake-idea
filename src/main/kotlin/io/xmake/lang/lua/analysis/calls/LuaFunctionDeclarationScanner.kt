@@ -50,18 +50,18 @@ internal object LuaFunctionDeclarationScanner {
         val isTopLevelScope = declarationScope is LuaChunk ||
             (declarationScope is LuaBlock && declarationScope.parent is LuaChunk)
         val isLocalFunction = LuaIdentifierRoles.isLocalFunctionDeclaration(statement)
-        val parsedName = when {
-            LuaIdentifierRoles.isFunctionDeclarationStatement(statement) -> parseFunctionName(statement)
-            isTopLevelScope && !isLocalFunction -> parseFunctionAssignmentName(statement)
+        val path = when {
+            LuaIdentifierRoles.isFunctionDeclarationStatement(statement) -> functionPath(statement)
+            isTopLevelScope && !isLocalFunction -> assignedFunctionName(statement)?.let(::listOf)
             else -> null
         } ?: return null
         return LuaFunctionDeclaration(
-            name = parsedName.path.last(),
-            path = parsedName.path,
+            name = path.last(),
+            path = path,
             isTopLevelScope = isTopLevelScope,
             isLocalFunction = isLocalFunction,
             statement = statement,
-            declarationElement = resolveDeclarationElement(statement, parsedName.path.last())
+            declarationElement = resolveDeclarationElement(statement, path.last())
         )
     }
 
@@ -89,58 +89,32 @@ internal object LuaFunctionDeclarationScanner {
         return identifiers.lastOrNull()
     }
 
-    private fun parseFunctionName(statement: LuaStatement): ParsedFunctionName? {
-        val tokens = statementTokens(statement)
-        val functionIndex = tokens.indexOf("function")
-        if (functionIndex < 0) return null
-
+    private fun functionPath(statement: LuaStatement): List<String>? {
+        val keyword = LuaPsiVisibleLeaves.findWithin(statement, "function") ?: return null
         val path = mutableListOf<String>()
-        var index = functionIndex + 1
-        var expectIdentifier = true
+        var previous = keyword
+        while (true) {
+            val name = LuaPsiVisibleLeaves.nextWithin(previous, statement) ?: return null
+            if (!isSimpleFunctionName(name.text)) return null
+            path += name.text
 
-        while (index < tokens.size) {
-            val token = tokens[index]
-            if (token == "(") break
-            if (expectIdentifier) {
-                if (!isSimpleFunctionName(token)) return null
-                path += token
-                expectIdentifier = false
-            } else {
-                if (token != "." && token != ":") return null
-                expectIdentifier = true
+            val separator = LuaPsiVisibleLeaves.nextWithin(name, statement) ?: return null
+            when (separator.text) {
+                "(" -> return path
+                ".", ":" -> previous = separator
+                else -> return null
             }
-            index++
-        }
-
-        if (path.isEmpty() || expectIdentifier) return null
-        if (tokens.getOrNull(index) != "(") return null
-        return ParsedFunctionName(path = path)
-    }
-
-    private fun statementTokens(statement: LuaStatement): List<String> = buildList {
-        var leaf = LuaPsiVisibleLeaves.firstWithin(statement)
-        while (leaf != null) {
-            add(leaf.text)
-            leaf = LuaPsiVisibleLeaves.nextWithin(leaf, statement)
         }
     }
 
-    private fun parseFunctionAssignmentName(statement: LuaStatement): ParsedFunctionName? {
-        val tokens = statementTokens(statement)
-        if (tokens.size < 4 || tokens.getOrNull(1) != "=" || tokens.getOrNull(2) != "function") {
-            return null
-        }
-        val name = tokens.first()
-        if (!isSimpleFunctionName(name)) {
-            return null
-        }
-        if (tokens.getOrNull(3) != "(") {
-            return null
-        }
-        return ParsedFunctionName(path = listOf(name))
-    }
+    private fun assignedFunctionName(statement: LuaStatement): String? {
+        val name = LuaPsiVisibleLeaves.firstWithin(statement) ?: return null
+        if (!isSimpleFunctionName(name.text)) return null
 
-    private data class ParsedFunctionName(
-        val path: List<String>
-    )
+        val equals = LuaPsiVisibleLeaves.nextWithin(name, statement) ?: return null
+        if (equals.text != "=") return null
+        val keyword = LuaPsiVisibleLeaves.nextWithin(equals, statement) ?: return null
+        if (keyword.text != "function") return null
+        return name.text.takeIf { LuaPsiVisibleLeaves.nextWithin(keyword, statement)?.text == "(" }
+    }
 }
