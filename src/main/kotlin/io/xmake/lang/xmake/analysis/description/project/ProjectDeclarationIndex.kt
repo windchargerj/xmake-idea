@@ -13,6 +13,7 @@ import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.PsiModificationTracker
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaString
+import io.xmake.lang.xmake.analysis.description.project.DeclarationIndexer.PendingReference
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationKey
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationSite
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.ResolvedReference
@@ -24,40 +25,30 @@ import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
 internal class ProjectDeclarationIndex internal constructor(
     val loads: List<DescriptionLoadEvent>,
     val declarationSites: List<DeclarationSite>,
-    val references: List<ReferenceOccurrence>,
+    pendingReferences: List<PendingReference>,
 ) {
 
-    /** One possible caller scope for a reference, including any inherited namespace and its resolved declaration. */
+    /** A caller determines how a name is looked up, even when it has no matching declaration. */
     internal data class ScopedReference(
-        val kind: String,
-        val namespacePath: List<String>,
-        val content: String,
-        val string: LuaString,
-        val source: VirtualFile?,
-        val load: DescriptionLoadEvent,
-        val resolvedSite: DeclarationSite?,
-    ) {
-        val lookup: NameLookup
-            get() = NameLookup(kind, namespacePath, content)
-
-        val resolvedKey: DeclarationKey?
-            get() = resolvedSite?.key
-    }
+        val lookup: NameLookup,
+        val resolvedKey: DeclarationKey?,
+    )
 
     /** One reference in one load. The scopes must agree for the reference to resolve. */
     internal data class ReferenceOccurrence(
         val string: LuaString,
-        val source: VirtualFile?,
         val load: DescriptionLoadEvent,
         val alternatives: List<ScopedReference>,
-        val resolvedSite: DeclarationSite?,
     ) {
-        val resolvedKey: DeclarationKey?
-            get() = resolvedSite?.key
+        val source: VirtualFile get() = load.virtualFile
+        val resolvedKey: DeclarationKey? = alternatives.commonTarget { it.resolvedKey }
     }
 
     val firstByKey: Map<DeclarationKey, DeclarationSite> = declarationSites.firstDeclarationByKey()
     val declarationKeys: Set<DeclarationKey> = firstByKey.keys
+
+    // add_deps can name a target declared in a later load. Only navigation needs its first site.
+    val references: List<ReferenceOccurrence> = pendingReferences.map { it.resolve(declarationKeys) }
     val scopedReferences: List<ScopedReference> = references.flatMap { it.alternatives }
     val resolvedReferences: List<ResolvedReference> = references.mapNotNull { reference ->
         val target = reference.resolvedKey ?: return@mapNotNull null
@@ -67,7 +58,7 @@ internal class ProjectDeclarationIndex internal constructor(
     private val loadedSources = loads.mapTo(HashSet()) { it.virtualFile }
     private val declarationsByString = StringSites(declarationSites, DeclarationSite::string, DeclarationSite::source)
     private val referencesByString = StringSites(references, ReferenceOccurrence::string, ReferenceOccurrence::source)
-    private val renameImpacts = RenameImpactCache()
+    private val renameImpacts = RenameImpactCache(declarationKeys, references)
 
     fun declarationSitesOf(key: DeclarationKey): List<DeclarationSite> =
         declarationSites.filter { it.key == key }
@@ -91,11 +82,7 @@ internal class ProjectDeclarationIndex internal constructor(
 
     fun resolvedKeyFor(string: LuaString): DeclarationKey? {
         val occurrences = referenceOccurrencesFor(string)
-        if (occurrences.isNotEmpty()) {
-            return occurrences.commonTarget { occurrence ->
-                if (occurrence.alternatives.isEmpty()) null else occurrence.resolvedKey
-            }
-        }
+        if (occurrences.isNotEmpty()) return occurrences.commonTarget { it.resolvedKey }
 
         val lookups = DeclarationIndexer.localLookupsFor(string) ?: return null
         return lookups.commonTarget { it.resolveIn(declarationKeys) }
@@ -105,7 +92,7 @@ internal class ProjectDeclarationIndex internal constructor(
         resolvedKeyFor(string)?.let(firstByKey::get)
 
     fun renameImpact(key: DeclarationKey, newName: String): RenameImpact =
-        renameImpacts.impactFor(declarationKeys, references, key, newName)
+        renameImpacts.impactFor(key, newName)
 
     internal val renameImpactCacheSize: Int get() = renameImpacts.size
 

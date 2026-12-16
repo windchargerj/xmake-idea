@@ -16,8 +16,8 @@ import io.xmake.lang.xmake.analysis.description.project.ProjectDeclarationIndex.
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationKey
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationSite
 import io.xmake.lang.xmake.catalog.api.DomainKind
-import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull
 import io.xmake.lang.xmake.description.scope.XMakeDeclaredNameArguments
+import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull
 
 internal object DeclarationIndexer {
 
@@ -48,9 +48,7 @@ internal object DeclarationIndexer {
             }
         }
 
-        // Dependencies can refer to declarations in any later load.
-        val byKey = declarations.firstDeclarationByKey()
-        return ProjectDeclarationIndex(trace.loads, declarations, references.map { it.resolve(byKey) })
+        return ProjectDeclarationIndex(trace.loads, declarations, references)
     }
 
     private fun declarationSite(
@@ -63,7 +61,7 @@ internal object DeclarationIndexer {
         val content = LuaStaticStringLiterals.exactUnescapedStaticContentText(string) ?: return null
         val namespace = declarationNamespace(call) ?: return null
         val name = qualifiedNameOrNull(content) ?: return null
-        val key = DeclarationKey(kind, inherited + namespace + name.namespaceSegments, name.shortName)
+        val key = name.declarationKey(kind, inherited + namespace)
         return DeclarationSite(
             key = key,
             string = string,
@@ -80,7 +78,7 @@ internal object DeclarationIndexer {
         val namespace = declarationNamespace(call) ?: return null
         val content = LuaStaticStringLiterals.exactUnescapedStaticContentText(string) ?: return null
         val name = qualifiedNameOrNull(content) ?: return null
-        return DeclarationKey(call.calleeName ?: return null, namespace + name.namespaceSegments, name.shortName)
+        return name.declarationKey(call.calleeName ?: return null, namespace)
     }
 
     private fun declarationNamespace(call: LuaFunctionCall): List<String>? {
@@ -109,31 +107,14 @@ internal object DeclarationIndexer {
         }
     }
 
-    private class PendingReference(
-        val load: DescriptionLoadEvent,
-        val string: LuaString,
-        val lookups: List<NameLookup>,
+    internal class PendingReference(
+        private val load: DescriptionLoadEvent,
+        private val string: LuaString,
+        private val lookups: List<NameLookup>,
     ) {
-        fun resolve(declarations: Map<DeclarationKey, DeclarationSite>): ReferenceOccurrence {
-            val alternatives = lookups.map { lookup ->
-                ScopedReference(
-                    kind = lookup.kind,
-                    namespacePath = lookup.namespacePath,
-                    content = lookup.content,
-                    string = string,
-                    source = load.virtualFile,
-                    load = load,
-                    resolvedSite = lookup.resolveIn(declarations.keys)?.let(declarations::get),
-                )
-            }
-            val target = alternatives.commonTarget { it.resolvedKey }
-            return ReferenceOccurrence(
-                string = string,
-                source = load.virtualFile,
-                load = load,
-                alternatives = alternatives,
-                resolvedSite = target?.let(declarations::get),
-            )
+        fun resolve(keys: Set<DeclarationKey>): ReferenceOccurrence {
+            val alternatives = lookups.map { lookup -> ScopedReference(lookup, lookup.resolveIn(keys)) }
+            return ReferenceOccurrence(string, load, alternatives)
         }
     }
 
@@ -212,14 +193,4 @@ internal object DeclarationIndexer {
      *  under keyed or nested tables are configuration, not names. */
     private fun directArrayStringsOf(table: LuaTableConstructor): List<LuaString> =
         LuaStaticTableConstructors.positionalStringExpressions(table) ?: emptyList()
-}
-
-/** A name as written, the kind expected by the API and the namespace of one caller. */
-internal data class NameLookup(
-    val kind: String,
-    val namespacePath: List<String>,
-    val content: String,
-) {
-    fun resolveIn(keys: Set<DeclarationKey>): DeclarationKey? =
-        resolveDeclarationKey(kind, namespacePath, content, keys)
 }

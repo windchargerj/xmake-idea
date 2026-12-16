@@ -3,11 +3,15 @@ package io.xmake.lang.xmake.analysis.description.project
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationKey
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 
-/** A declaration string split into its explicit namespace segments and short name. */
+/** The explicit qualifier and short name shared by declaration and reference strings. */
 internal data class QualifiedName(
     val namespaceSegments: List<String>,
     val shortName: String,
-)
+) {
+    /** A declaration always extends its enclosing namespace, including for `target("a::lib")`. */
+    fun declarationKey(kind: String, namespacePath: List<String>): DeclarationKey =
+        DeclarationKey(kind, namespacePath + namespaceSegments, shortName)
+}
 
 /** Splits a short or qualified name. Empty segments do not identify an object. */
 internal fun qualifiedNameOrNull(content: String): QualifiedName? {
@@ -21,19 +25,22 @@ internal fun qualifiedNameOrNull(content: String): QualifiedName? {
     )
 }
 
-/** Xmake checks the name as written first, even for `a::lib`. Only a miss tries the
- *  exact current namespace as a prefix. Parent namespaces are never searched. */
-internal fun resolveDeclarationKey(
-    kind: String,
-    namespacePath: List<String>,
-    content: String,
-    keys: Set<DeclarationKey>,
-): DeclarationKey? {
-    val name = qualifiedNameOrNull(content) ?: return null
-    val original = DeclarationKey(kind, name.namespaceSegments, name.shortName)
-    if (original in keys) return original
-    if (namespacePath.isEmpty()) return null
-    return original.copy(namespacePath = namespacePath + name.namespaceSegments).takeIf { it in keys }
+/** A reference such as `add_deps("a::lib")` in one caller's namespace. */
+internal data class NameLookup(
+    val kind: String,
+    val namespacePath: List<String>,
+    val content: String,
+) {
+    fun rewrittenForRename(newName: String): NameLookup = copy(content = withShortName(content, newName))
+
+    /** Try the spelling as written, then the exact caller namespace. Never search parents. */
+    fun resolveIn(keys: Set<DeclarationKey>): DeclarationKey? {
+        val name = qualifiedNameOrNull(content) ?: return null
+        val absolute = DeclarationKey(kind, name.namespaceSegments, name.shortName)
+        if (absolute in keys) return absolute
+        if (namespacePath.isEmpty()) return null
+        return name.declarationKey(kind, namespacePath).takeIf { it in keys }
+    }
 }
 
 /** Every load and caller must resolve, and all must name the same object. */

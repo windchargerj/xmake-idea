@@ -40,9 +40,8 @@ internal object DeclarationRenameAnalysis {
             val before = alternatives.commonTarget { it.resolvedKey }
 
             if (before == key) {
-                val rewritten = alternatives.commonTarget { reference ->
-                    val replacement = withShortName(reference.content, newName)
-                    reference.lookup.copy(content = replacement).resolveIn(keysAfterRename)
+                val rewritten = alternatives.commonTarget {
+                    it.lookup.rewrittenForRename(newName).resolveIn(keysAfterRename)
                 }
                 if (rewritten != renamed) invalidated += content
                 continue
@@ -51,8 +50,9 @@ internal object DeclarationRenameAnalysis {
             // Other strings keep their spelling. A capture can also be ambiguous across callers.
             val after = alternatives.map { it.lookup.resolveIn(keysAfterRename) }
             if (after.all { it == renamed }) captured += content
-            if (alternatives.size > 1 && before == null) {
-                if (alternatives.any { it.resolvedKey == key } || renamed in after) ambiguous += content
+            val hadNoCommonTarget = alternatives.size > 1 && before == null
+            if (hadNoCommonTarget && (alternatives.any { it.resolvedKey == key } || renamed in after)) {
+                ambiguous += content
             }
         }
         return RenameImpact(captured.toList(), invalidated.toList(), ambiguous.toList())
@@ -62,7 +62,10 @@ internal object DeclarationRenameAnalysis {
 }
 
 /** A bounded LRU for results from one immutable index snapshot. */
-internal class RenameImpactCache {
+internal class RenameImpactCache(
+    private val declarationKeys: Set<DeclarationKey>,
+    private val references: List<ReferenceOccurrence>,
+) {
 
     private class Cache : LinkedHashMap<Request, RenameImpact>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Request, RenameImpact>): Boolean =
@@ -72,17 +75,9 @@ internal class RenameImpactCache {
     private val cache = Cache()
     val size: Int get() = cache.size
 
-    fun impactFor(
-        declarationKeys: Set<DeclarationKey>,
-        references: List<ReferenceOccurrence>,
-        key: DeclarationKey,
-        newName: String,
-    ): RenameImpact {
-        val request = Request(key, newName)
-        return synchronized(cache) {
-            cache.getOrPut(request) {
-                DeclarationRenameAnalysis.compute(declarationKeys, references, key, newName)
-            }
+    fun impactFor(key: DeclarationKey, newName: String): RenameImpact = synchronized(cache) {
+        cache.getOrPut(Request(key, newName)) {
+            DeclarationRenameAnalysis.compute(declarationKeys, references, key, newName)
         }
     }
 
