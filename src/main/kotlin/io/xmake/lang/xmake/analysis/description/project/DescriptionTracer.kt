@@ -24,9 +24,9 @@ import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
 import io.xmake.lang.xmake.analysis.context.ConfigurationEntryCallParser
-import io.xmake.lang.xmake.analysis.context.domainState
 import io.xmake.lang.xmake.analysis.context.XMakeCallbackRole
 import io.xmake.lang.xmake.analysis.context.XMakeCallbackRoles
+import io.xmake.lang.xmake.analysis.context.domainState
 import io.xmake.lang.xmake.analysis.lookup.projectScopeKinds
 import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
 import io.xmake.lang.xmake.catalog.api.DomainKind
@@ -47,32 +47,25 @@ private class DescriptionTracer(
 ) {
     private val scopeKinds = projectScopeKinds(project)
     private val files = linkedMapOf<VirtualFile, DescriptionSource>()
-    private val activeFiles = ArrayDeque<VirtualFile>()
-    private val pendingLoads = mutableListOf<PendingLoad>()
-    private val pendingCalls = mutableListOf<PendingCallEvent>()
+    private val activeFiles = mutableSetOf<VirtualFile>()
+    private val loads = mutableListOf<DescriptionLoadEvent>()
+    private val calls = mutableListOf<DescriptionCallEvent>()
     private val globalWrites = mutableListOf<GlobalWriteEvent>()
 
     fun build(rootSource: VirtualFile): DescriptionExecutionTrace {
-        visit(rootSource, namespacePath = emptyList())
-
-        // Parents enter the trace first, but their timelines finish after their children.
-        val loads = ArrayList<DescriptionLoadEvent>(pendingLoads.size)
-        for (load in pendingLoads) {
-            loads += load.finish(parent = load.parentLoadIndex?.let(loads::get))
-        }
-        val calls = pendingCalls.map { DescriptionCallEvent(loads[it.loadIndex], it.call, it.domain) }
+        loadFile(rootSource, namespacePath = emptyList())
         return DescriptionExecutionTrace(
             files = files.values.toList(),
-            loads = loads,
+            loads = loads.toList(),
             globalWrites = globalWrites.toList(),
-            executedCalls = calls,
+            executedCalls = calls.toList(),
         )
     }
 
-    private fun visit(
+    private fun loadFile(
         source: VirtualFile,
         namespacePath: List<String>?,
-        parentLoadIndex: Int? = null,
+        parent: DescriptionLoadEvent? = null,
         includeSite: IncludeSite? = null,
     ) {
         ProgressManager.checkCanceled()
@@ -81,59 +74,45 @@ private class DescriptionTracer(
             val psi = readDescriptionPsi(project, source, placeFile) ?: return
             DescriptionSource(source, psi, files.size, includeSite)
         }
-        val load = PendingLoad(
-            index = pendingLoads.size,
-            file = file,
-            parentLoadIndex = parentLoadIndex,
-            includeSite = includeSite,
-            namespacePath = namespacePath,
-            entryEvent = globalWrites.size,
-        )
-        pendingLoads += load
 
-        // A cycle still records the include. A later sibling can expand the same file again.
-        if (source in activeFiles) return
-        activeFiles.addLast(source)
-        try {
-            FileExecution(load).run()
-        } finally {
-            activeFiles.removeLast()
-        }
-    }
-
-    private class PendingLoad(
-        val index: Int,
-        val file: DescriptionSource,
-        val parentLoadIndex: Int?,
-        val includeSite: IncludeSite?,
-        val namespacePath: List<String>?,
-        val entryEvent: Int,
-    ) {
+        // Register the load before following includes. Only this execution fills its timeline,
+        // and the trace is published after every load has returned.
         val timeline = mutableListOf<GlobalWriteCheckpoint>()
-
-        fun finish(parent: DescriptionLoadEvent?) = DescriptionLoadEvent(
-            index = index,
+        val load = DescriptionLoadEvent(
+            index = loads.size,
             file = file,
             parent = parent,
             includeSite = includeSite,
             namespacePath = namespacePath,
-            entryEvent = entryEvent,
-            timeline = timeline.toList(),
+            entryEvent = globalWrites.size,
+            timeline = timeline,
         )
-    }
+        loads += load
 
-    private class PendingCallEvent(
-        val loadIndex: Int,
-        val call: LuaFunctionCall,
-        val domain: DomainKind,
-    )
+        // A cycle still records the include. A later sibling can expand the same file again.
+        if (!activeFiles.add(source)) return
+        try {
+            LoadExecution(load, timeline).run()
+        } finally {
+            activeFiles.remove(source)
+        }
+    }
 
     /** Writes inside a named function become visible at the outer call site, even on nested calls. */
     private data class ExecutionScope(val domain: DomainKind, val callEndOffset: Int? = null) {
-        fun endOffsetOf(element: PsiElement): Int = callEndOffset ?: element.textRange.endOffset
+        fun atCall(call: LuaFunctionCall, domain: DomainKind = this.domain): ExecutionScope =
+            ExecutionScope(domain, endOffsetOf(call))
+
+        fun checkpointAfter(element: PsiElement, writeCount: Int): GlobalWriteCheckpoint =
+            GlobalWriteCheckpoint(endOffsetOf(element), writeCount)
+
+        private fun endOffsetOf(element: PsiElement): Int = callEndOffset ?: element.textRange.endOffset
     }
 
-    private inner class FileExecution(private val load: PendingLoad) {
+    private inner class LoadExecution(
+        private val load: DescriptionLoadEvent,
+        private val timeline: MutableList<GlobalWriteCheckpoint>,
+    ) {
         private val file = load.file
         private val functions = functionBodiesOf(file.psi)
         private val activeFunctions = mutableSetOf<LuaFunctionBody>()
@@ -178,12 +157,12 @@ private class DescriptionTracer(
             val identifier = DescriptionGlobals.writeOf(statement) ?: return
             val declaration = DescriptionGlobalDeclaration(identifier.text, identifier, globalWrites.size + 1)
             globalWrites += GlobalWriteEvent(file, declaration)
-            load.timeline += GlobalWriteCheckpoint(scope.endOffsetOf(statement), declaration.eventIndex)
+            timeline += scope.checkpointAfter(statement, globalWrites.size)
         }
 
         private fun executeCall(call: LuaFunctionCall, scope: ExecutionScope) {
-            pendingCalls += PendingCallEvent(load.index, call, scope.domain)
-            // Evaluate arguments first, including inline description callbacks.
+            // Record the outer call first. Its arguments and inline callbacks run before its effects.
+            calls += DescriptionCallEvent(load, call, scope.domain)
             walkChildren(call, scope)
 
             if (call.calleeName in DESCRIPTION_INCLUDE_CALL_NAMES) executeInclude(call, scope)
@@ -198,10 +177,10 @@ private class DescriptionTracer(
             val namespace = if (inherited == null || local == null) null else inherited + local
             val includeSite = IncludeSite(file.virtualFile, call.textRange.startOffset, call.textRange.endOffset)
             for (path in paths) {
-                for (source in path.files) visit(source, namespace, load.index, includeSite)
+                for (source in path.files) loadFile(source, namespace, load, includeSite)
             }
             // All writes from the included files become visible together in the caller.
-            load.timeline += GlobalWriteCheckpoint(scope.endOffsetOf(call), globalWrites.size)
+            timeline += scope.checkpointAfter(call, globalWrites.size)
         }
 
         private fun executeInlineCallback(body: LuaFunctionBody, scope: ExecutionScope) {
@@ -219,7 +198,7 @@ private class DescriptionTracer(
             if (scope.domain == DomainKind.SCRIPT || scope.domain == DomainKind.UNKNOWN) return
             val callee = call.calledFunction ?: return
             val body = functionBodyOf(callee) ?: return
-            invoke(body, ExecutionScope(scope.domain, scope.endOffsetOf(call)))
+            invoke(body, scope.atCall(call))
         }
 
         /** Only the second argument of a scope entry can run as a named description callback. */
@@ -231,7 +210,7 @@ private class DescriptionTracer(
                 ?: return
             val body = functionBodyOf(identifier) ?: return
             val domain = callbackDomain(call) ?: return
-            invoke(body, ExecutionScope(domain, scope.endOffsetOf(call)))
+            invoke(body, scope.atCall(call, domain))
         }
 
         private fun callbackDomain(call: LuaFunctionCall): DomainKind? {

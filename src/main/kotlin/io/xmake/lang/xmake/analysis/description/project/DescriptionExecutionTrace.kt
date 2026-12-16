@@ -13,8 +13,7 @@ internal data class DescriptionGlobalDeclaration(
     val eventIndex: Int,
 )
 
-/** A point in one load's execution at which the global-declaration event count reaches
- *  [eventIndex]. */
+/** After [endOffset] in this load, the first [eventIndex] global writes have run. */
 internal data class GlobalWriteCheckpoint(
     val endOffset: Int,
     val eventIndex: Int,
@@ -44,14 +43,9 @@ internal data class DescriptionLoadEvent internal constructor(
     val psi: PsiFile
         get() = file.psi
 
-    /** Several writes can share one call site. Keep the furthest event reached at [offset]. */
-    internal fun eventIndexAt(offset: Int): Int {
-        var reached = entryEvent
-        for (checkpoint in timeline) {
-            if (checkpoint.endOffset <= offset) reached = maxOf(reached, checkpoint.eventIndex)
-        }
-        return reached
-    }
+    /** Checkpoints follow execution order. Several writes can share the same outer call site. */
+    internal fun eventIndexAt(offset: Int): Int =
+        timeline.lastOrNull { it.endOffset <= offset }?.eventIndex ?: entryEvent
 }
 
 /** The write selected by a cross-file name lookup. */
@@ -78,9 +72,8 @@ internal data class DescriptionExecutionTrace(
         offset: Int,
         name: String,
     ): ActiveGlobalDeclaration? =
-        crossFileWritesBefore(placeSource, offset)
-            .filter { it.declaration.name == name }
-            .maxByOrNull { it.declaration.eventIndex }
+        newestCrossFileWritesFirst(placeSource, offset)
+            .firstOrNull { it.declaration.name == name }
             ?.let { ActiveGlobalDeclaration(it.file, it.declaration) }
 
     /** Completion presents the latest write to each name in execution order. */
@@ -88,23 +81,23 @@ internal data class DescriptionExecutionTrace(
         placeSource: VirtualFile?,
         offset: Int,
     ): List<DescriptionGlobalDeclaration> =
-        crossFileWritesBefore(placeSource, offset)
+        newestCrossFileWritesFirst(placeSource, offset)
             .map { it.declaration }
-            .groupBy { it.name }
-            .values
-            .map { writes -> writes.maxBy { it.eventIndex } }
-            .sortedBy { it.eventIndex }
+            .distinctBy { it.name }
+            .toList()
+            .asReversed()
 
-    private fun crossFileWritesBefore(placeSource: VirtualFile?, offset: Int): Sequence<GlobalWriteEvent> {
+    private fun newestCrossFileWritesFirst(placeSource: VirtualFile?, offset: Int): Sequence<GlobalWriteEvent> {
         // A single editor position represents every load. Later loads must not leak writes
         // into earlier ones. Outside the trace the whole timeline is available.
         val reached = loads.asSequence()
             .filter { it.virtualFile == placeSource }
             .minOfOrNull { it.eventIndexAt(offset) }
-            ?: Int.MAX_VALUE
+            ?: globalWrites.size
 
         // Lua's lexical resolver handles declarations in the current file.
-        return globalWrites.asSequence().filter { it.file.virtualFile != placeSource && it.declaration.eventIndex <= reached }
+        return globalWrites.subList(0, reached).asReversed().asSequence()
+            .filter { it.file.virtualFile != placeSource }
     }
 
     companion object {
