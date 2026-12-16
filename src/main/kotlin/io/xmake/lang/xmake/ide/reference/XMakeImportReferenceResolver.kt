@@ -8,7 +8,7 @@ import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaString
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
-import io.xmake.lang.xmake.analysis.description.project.DescriptionFiles
+import io.xmake.lang.xmake.analysis.description.project.DescriptionModel
 import io.xmake.lang.xmake.analysis.imports.syntax.PsiScriptImportCallParser
 import io.xmake.lang.xmake.analysis.modules.ImportModuleFileResolver
 import io.xmake.lang.xmake.analysis.modules.LocalModuleSearch
@@ -37,7 +37,7 @@ internal object XMakeImportReferenceResolver {
                 scriptDirectory = ImportModuleFileResolver.scriptDirectoryOf(string),
                 rootDir = imported.rootDir,
                 noLocal = imported.noLocal,
-                moduleDirectories = DescriptionFiles.moduleDirectories(string),
+                moduleDirectories = DescriptionModel.forPlace(string)?.moduleDirectories.orEmpty(),
             ),
             project = string.project,
         )?.file?.takeIf { it.isValid } ?: return null

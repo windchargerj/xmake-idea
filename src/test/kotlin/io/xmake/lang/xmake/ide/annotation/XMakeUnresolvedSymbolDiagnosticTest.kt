@@ -5,8 +5,8 @@ import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticKind
-import io.xmake.lang.xmake.analysis.project.xmakeApi
-import io.xmake.lang.xmake.analysis.query.IdentifierSemanticQuery
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierSemanticQuery
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.lang.xmake.catalog.toTestCatalog
@@ -107,7 +107,7 @@ class XMakeUnresolvedSymbolDiagnosticTest : XMakeTestCase() {
             clean()
         }
 
-        val api = project.xmakeApi
+        val api = project.xmakeAnalysis.catalog
         val identifiers = PsiTreeUtil.findChildrenOfType(myFixture.file, LuaIdentifier::class.java)
         val call = identifiers.single { it.name == "zz_unknown_call" }
         val variable = identifiers.single { it.name == "y" }

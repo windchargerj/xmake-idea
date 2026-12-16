@@ -1,8 +1,8 @@
 package io.xmake.lang.xmake.analysis.validation.identifier
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.classification.call.CallClassification
-import io.xmake.lang.xmake.analysis.classification.identifier.XMakeOverlayIdentifierClassification
+import io.xmake.lang.xmake.analysis.names.classification.CallClassification
+import io.xmake.lang.xmake.analysis.names.classification.XMakeCallKind
 
 class XMakeApiCallValidationTest : XMakeTestCase() {
 
@@ -46,7 +46,7 @@ class XMakeApiCallValidationTest : XMakeTestCase() {
             """.trimIndent()
         )
         val overlayCallable = CallClassification(
-            kind = XMakeOverlayIdentifierClassification.FUNCTION_CALL
+            kind = XMakeCallKind.FUNCTION_CALL
         )
 
         val issue = XMakeApiCallValidation.validate(identifier, overlayCallable)

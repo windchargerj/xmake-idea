@@ -3,8 +3,8 @@ package io.xmake.lang.xmake.ide.navigation
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
-import io.xmake.lang.xmake.analysis.catalog.ProjectApiSemantics
-import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.catalog.api.ApiModel
 
 @Service(Service.Level.PROJECT)
@@ -13,7 +13,7 @@ class XMakeApiDeclarationService(private val project: Project) {
     @Volatile private var cachedIndex: SyntheticApiDeclarationIndex? = null
 
     private val lock = Any()
-    private val apiSemantics: ProjectApiSemantics get() = project.xmakeApi
+    private val catalog: ProjectApiCatalog get() = project.xmakeAnalysis.catalog
 
     fun syntheticDeclaration(api: ApiModel): XMakeSyntheticApiDeclaration? =
         currentIndex().syntheticDeclaration(api.fullName)
@@ -33,7 +33,7 @@ class XMakeApiDeclarationService(private val project: Project) {
         cachedIndex?.takeIf { it.generation == generation }?.let { return it }
 
         return synchronized(lock) {
-            val snapshot = apiSemantics.apiDeclarationSnapshot()
+            val snapshot = catalog.apiDeclarationSnapshot()
             cachedIndex?.takeIf { it.generation == snapshot.modificationCount }?.let { return@synchronized it }
             val index = SyntheticApiDeclarationIndex.build(
                 project = project,
@@ -51,7 +51,7 @@ class XMakeApiDeclarationService(private val project: Project) {
             apiModificationCount() == generation
 
     private fun apiModificationCount(): Long =
-        apiSemantics.apiModificationTracker.modificationCount
+        catalog.apiModificationTracker.modificationCount
 
     companion object {
         const val SYNTHETIC_FILE_NAME = SYNTHETIC_API_DECLARATION_FILE_NAME

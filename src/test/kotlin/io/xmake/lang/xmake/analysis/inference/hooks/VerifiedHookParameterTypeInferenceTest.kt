@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.analysis.inference.hooks
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull
@@ -183,7 +183,7 @@ class VerifiedHookParameterTypeInferenceTest : XMakeTestCase() {
     }
 
     fun testCurrentHookApiNamesAreSeparateFromVerifiedReceiverHooks() {
-        val api = project.xmakeApi
+        val api = project.xmakeAnalysis.catalog
         val scopeKinds = ConfigurationScopeKind.builtins +
             ConfigurationScopeKind.UNKNOWN +
             ConfigurationScopeKind.Custom("xpack")
@@ -230,6 +230,6 @@ class VerifiedHookParameterTypeInferenceTest : XMakeTestCase() {
 
     private fun resolveVerifiedParameterType(source: String): XMakeType? {
         val identifier = identifierAtCaret(source.trimIndent())
-        return VerifiedHookParameterTypeInference.resolveVerifiedParameterType(identifier, project.xmakeApi)
+        return VerifiedHookParameterTypeInference.resolveVerifiedParameterType(identifier, project.xmakeAnalysis.catalog)
     }
 }

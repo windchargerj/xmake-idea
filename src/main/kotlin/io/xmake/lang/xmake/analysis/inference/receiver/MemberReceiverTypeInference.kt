@@ -1,10 +1,10 @@
 package io.xmake.lang.xmake.analysis.inference.receiver
 
 import com.intellij.psi.PsiElement
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
-import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
-import io.xmake.lang.xmake.analysis.symbol.visible.resolution.VisibleSymbolResolver
+import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
+import io.xmake.lang.xmake.analysis.names.VisibleSymbolResolver
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.types.XMakeType
 
 internal object MemberReceiverTypeInference {

@@ -5,13 +5,13 @@ import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.lua.psi.shape.LuaAssignmentInitializerShapes
 import io.xmake.lang.lua.psi.shape.LuaDirectExpressionShapes
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
 import io.xmake.lang.xmake.analysis.inference.hooks.VerifiedHookParameterTypeInference
 import io.xmake.lang.xmake.analysis.inference.imports.ImportExpressionTypeInference
-import io.xmake.lang.xmake.analysis.project.XMakeProjectSemantics
-import io.xmake.lang.xmake.analysis.project.xmakeApi
-import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
-import io.xmake.lang.xmake.analysis.symbol.visible.resolution.VisibleSymbolResolver
+import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
+import io.xmake.lang.xmake.analysis.names.VisibleSymbolResolver
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.types.XMakeType
 
 object IdentifierTypeInference {
@@ -35,7 +35,7 @@ object IdentifierTypeInference {
 
         private fun inferDeclaration(identifier: LuaIdentifier): XMakeType? {
             if (!visited.add(identifier)) return null
-            val api = identifier.project.xmakeApi
+            val api = identifier.project.xmakeAnalysis.catalog
             if (identifier.isAssignment()) {
                 val initializer = LuaAssignmentInitializerShapes.initializerExpression(identifier) ?: return null
                 return inferInitializer(initializer, api)
@@ -47,7 +47,7 @@ object IdentifierTypeInference {
         private fun LuaIdentifier.isAssignment(): Boolean =
             LuaIdentifierRoles.isLocalVariable(this) || LuaIdentifierRoles.isAssignmentTarget(this)
 
-        private fun inferInitializer(expression: PsiElement, api: XMakeProjectSemantics): XMakeType? {
+        private fun inferInitializer(expression: PsiElement, api: ProjectApiCatalog): XMakeType? {
             ImportExpressionTypeInference.infer(expression)?.let { return it }
             val reference = LuaDirectExpressionShapes.functionCall(expression)
                 ?.let(LuaDirectExpressionShapes::functionCallTarget)
@@ -60,7 +60,7 @@ object IdentifierTypeInference {
         private fun knownType(
             identifier: LuaIdentifier,
             symbol: VisibleSymbol?,
-            api: XMakeProjectSemantics,
+            api: ProjectApiCatalog,
         ): XMakeType? {
             VerifiedHookParameterTypeInference.resolveVerifiedParameterType(identifier, api)?.let { return it }
             symbol?.inferredType?.let { return it }

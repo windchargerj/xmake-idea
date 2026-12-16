@@ -8,7 +8,7 @@ import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.xmake.lang.lua.analysis.LuaNameVisibility.isSymbolDeclaration
 import io.xmake.lang.lua.psi.LuaDeclarationOwners
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.query.reference.ReferenceTarget
+import io.xmake.lang.xmake.analysis.identifiers.ReferenceTarget
 import io.xmake.lang.xmake.ide.navigation.XMakeApiDeclarationService
 import io.xmake.lang.xmake.ide.navigation.XMakeSyntheticApiDeclaration
 

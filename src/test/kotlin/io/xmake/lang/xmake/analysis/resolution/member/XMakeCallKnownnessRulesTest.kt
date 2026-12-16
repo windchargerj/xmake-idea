@@ -1,8 +1,8 @@
 package io.xmake.lang.xmake.analysis.resolution.member
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
-import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
@@ -13,18 +13,18 @@ import io.xmake.lang.xmake.script.modules.ModulePath
 class XMakeCallKnownnessRulesTest : XMakeTestCase() {
 
     fun testDetectsKnownQualifiedMemberCalls() {
-        val api = project.xmakeApi
-
         assertTrue(
             XMakeMemberCallResolver.isMemberVisible(
-                api,
+                project.xmakeAnalysis.catalog,
+                project.xmakeAnalysis.modules,
                 QualifiedApiSelector.ModuleFunction(modulePath = ModulePath("path"), functionName = "join"),
                 ApiLookupView.SCRIPT_GLOBAL_ROOT
             )
         )
         assertTrue(
             XMakeMemberCallResolver.isMemberVisible(
-                api,
+                project.xmakeAnalysis.catalog,
+                project.xmakeAnalysis.modules,
                 QualifiedApiSelector.InstanceMethod(instanceType = InstanceType("target"), methodName = "add"),
                 ApiLookupView.SCRIPT_GLOBAL_ROOT
             )
@@ -32,11 +32,10 @@ class XMakeCallKnownnessRulesTest : XMakeTestCase() {
     }
 
     fun testSeparatesMemberCallKindFromCatalogKnownness() {
-        val api = project.xmakeApi
-
         assertFalse(
             XMakeMemberCallResolver.isMemberVisible(
-                api,
+                project.xmakeAnalysis.catalog,
+                project.xmakeAnalysis.modules,
                 QualifiedApiSelector.InstanceMethod(
                     instanceType = InstanceType("target"),
                     methodName = "missing_member"

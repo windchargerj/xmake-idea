@@ -6,7 +6,7 @@ import com.intellij.util.IncorrectOperationException
 import io.xmake.lang.lua.editor.reference.LuaPsiReference
 import io.xmake.lang.lua.psi.LuaDeclarationOwners
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.query.reference.IdentifierReferenceQuery
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierReferenceQuery
 import io.xmake.lang.xmake.ide.navigation.XMakeSyntheticApiDeclaration
 
 internal class XMakePsiReference(

@@ -1,6 +1,6 @@
 package io.xmake.lang.xmake.analysis.inference.hooks
 
-import io.xmake.lang.xmake.analysis.project.XMakeProjectSemantics
+import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
@@ -15,7 +15,7 @@ internal object VerifiedHookReceiverTypeResolver {
     fun resolveReceiverType(
         scopeKind: ConfigurationScopeKind,
         hookName: String,
-        api: XMakeProjectSemantics
+        api: ProjectApiCatalog
     ): String? {
         val receiverType = when (scopeKind) {
             ConfigurationScopeKind.TARGET,
@@ -37,7 +37,7 @@ internal object VerifiedHookReceiverTypeResolver {
     }
 
     internal fun verifiedPrimaryReceiverHookFullNames(
-        api: XMakeProjectSemantics,
+        api: ProjectApiCatalog,
         scopeKind: ConfigurationScopeKind
     ): Set<String> {
         val keyword = scopeKind.toDescriptionKeywordOrNull() ?: return emptySet()
@@ -46,14 +46,14 @@ internal object VerifiedHookReceiverTypeResolver {
     }
 
     internal fun currentHookApiFullNames(
-        api: XMakeProjectSemantics,
+        api: ProjectApiCatalog,
         scopeKind: ConfigurationScopeKind
     ): Set<String> =
         currentHookApiItems(api, scopeKind)
             .mapTo(linkedSetOf()) { item -> item.fullName }
 
     private fun verifiedPrimaryReceiverHookNames(
-        api: XMakeProjectSemantics,
+        api: ProjectApiCatalog,
         scopeKind: ConfigurationScopeKind
     ): Set<String> {
         val verified = VERIFIED_PRIMARY_RECEIVER_HOOK_NAMES_BY_SCOPE_KIND[scopeKind] ?: return emptySet()
@@ -63,7 +63,7 @@ internal object VerifiedHookReceiverTypeResolver {
     }
 
     private fun currentHookApiItems(
-        api: XMakeProjectSemantics,
+        api: ProjectApiCatalog,
         scopeKind: ConfigurationScopeKind
     ): Set<ApiModel> {
         val keyword = scopeKind.toDescriptionKeywordOrNull() ?: return emptySet()

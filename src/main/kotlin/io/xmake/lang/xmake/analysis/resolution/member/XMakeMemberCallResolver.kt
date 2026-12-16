@@ -4,13 +4,14 @@ import com.intellij.psi.PsiElement
 import io.xmake.lang.lua.analysis.calls.LuaIncompleteMemberAccess
 import io.xmake.lang.lua.analysis.calls.LuaMemberAccessDetector
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.classification.identifier.XMakeOverlayIdentifierClassification
+import io.xmake.lang.xmake.analysis.names.classification.XMakeCallKind
 import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
 import io.xmake.lang.xmake.analysis.inference.receiver.MemberReceiverTypeInference
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
-import io.xmake.lang.xmake.analysis.project.XMakeProjectSemantics
-import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
+import io.xmake.lang.xmake.analysis.project.ProjectModules
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.resolution.MemberCallKind
 import io.xmake.lang.xmake.analysis.resolution.toMemberAccess
 import io.xmake.lang.xmake.analysis.types.XMakeType
@@ -22,7 +23,7 @@ internal data class XMakeMemberCallResolution(
     val selector: QualifiedApiSelector?,
     val isVisible: Boolean
 ) {
-    val classification: XMakeOverlayIdentifierClassification?
+    val classification: XMakeCallKind?
         get() = if (isVisible) xmakeOverlayKindFor(callKind) else null
 }
 
@@ -62,14 +63,13 @@ internal object XMakeMemberCallResolver {
     ): XMakeType? {
         access.receiver?.let { IdentifierTypeInference.inferType(it, context) }?.let { return it }
 
-        val api = element.project.xmakeApi
         val symbol = MemberReceiverTypeInference.receiverSymbol(
             element, access.receiverPath, access.receiverEndOffset, context
         )
         symbol?.inferredType?.let { return it }
 
         if (access.separator != ".") return null
-        val path = api.resolveVisibleModulePath(access.receiverPath, context, file, element) ?: return null
+        val path = element.project.xmakeAnalysis.modules.resolvePath(access.receiverPath, context, file, element) ?: return null
         return XMakeType.Module(ModulePath(path))
     }
 
@@ -83,8 +83,9 @@ internal object XMakeMemberCallResolver {
         val memberAccess = separator.toMemberAccess()
         val receiver = MemberCallClassifier.classifyReceiver(receiverType, memberAccess)
         val selector = selectorFor(receiver, element.name)
+        val analysis = element.project.xmakeAnalysis
         val isVisible = selector != null &&
-            isMemberVisible(element.project.xmakeApi, selector, context, file, element)
+            isMemberVisible(analysis.catalog, analysis.modules, selector, context, file, element)
         return XMakeMemberCallResolution(
             callKind = receiver.callKind,
             selector = selector,
@@ -93,7 +94,8 @@ internal object XMakeMemberCallResolver {
     }
 
     fun isMemberVisible(
-        api: XMakeProjectSemantics,
+        catalog: ProjectApiCatalog,
+        modules: ProjectModules,
         selector: QualifiedApiSelector,
         context: ApiLookupView,
         file: XMakeFile? = null,
@@ -101,28 +103,11 @@ internal object XMakeMemberCallResolver {
     ): Boolean =
         when (selector) {
             is QualifiedApiSelector.ModuleFunction ->
-                moduleFunctions(api, selector.modulePath.value, context, file, place).any { it.name == selector.functionName }
+                modules.receiverFunctions(selector.modulePath.value, context, file, place)
+                    .any { it.name == selector.functionName }
 
             is QualifiedApiSelector.InstanceMethod ->
-                api.instanceApis(selector.instanceType, context).any { it.name == selector.methodName }
-        }
-
-    private fun moduleFunctions(
-        api: XMakeProjectSemantics,
-        modulePath: String,
-        context: ApiLookupView,
-        file: XMakeFile?,
-        place: PsiElement?
-    ) =
-        if (file != null) {
-            api.visibleModuleFunctionsIncludingImportedModuleApi(
-                modulePath = modulePath,
-                context = context,
-                file = file,
-                place = place
-            )
-        } else {
-            api.indexedModuleFunctions(modulePath, context)
+                catalog.instanceApis(selector.instanceType, context).any { it.name == selector.methodName }
         }
 
     private fun selectorFor(
@@ -146,9 +131,9 @@ internal object XMakeMemberCallResolver {
         }
 }
 
-private fun xmakeOverlayKindFor(callKind: MemberCallKind): XMakeOverlayIdentifierClassification? =
+private fun xmakeOverlayKindFor(callKind: MemberCallKind): XMakeCallKind? =
     when (callKind) {
-        MemberCallKind.MODULE_MEMBER -> XMakeOverlayIdentifierClassification.MODULE_CALL
-        MemberCallKind.INSTANCE_METHOD -> XMakeOverlayIdentifierClassification.INSTANCE_METHOD
+        MemberCallKind.MODULE_MEMBER -> XMakeCallKind.MODULE_CALL
+        MemberCallKind.INSTANCE_METHOD -> XMakeCallKind.INSTANCE_METHOD
         MemberCallKind.UNKNOWN -> null
     }

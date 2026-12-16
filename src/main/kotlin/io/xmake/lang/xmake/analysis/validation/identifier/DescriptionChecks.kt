@@ -13,7 +13,7 @@ import io.xmake.lang.lua.psi.shape.LuaCallArgumentKind
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
 import io.xmake.lang.xmake.analysis.modules.XMakeModuleSearchEnvironment
-import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 
 /**
@@ -27,7 +27,7 @@ internal fun shouldSkipDescriptionChecks(file: PsiFile): Boolean =
         CachedValueProvider.Result.create(
             skipChecks,
             PsiModificationTracker.MODIFICATION_COUNT,
-            project.xmakeApi.apiModificationTracker,
+            project.xmakeAnalysis.catalog.apiModificationTracker,
         )
     }
 

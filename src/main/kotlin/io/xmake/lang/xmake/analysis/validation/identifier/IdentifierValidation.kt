@@ -7,7 +7,7 @@ import io.xmake.lang.lua.analysis.validation.IdentifierValidationIssue
 import io.xmake.lang.lua.analysis.validation.LuaLabelValidation
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
-import io.xmake.lang.xmake.analysis.classification.call.CallClassification
+import io.xmake.lang.xmake.analysis.names.classification.CallClassification
 
 /** Where the checks on one identifier are chosen: Lua's own rule for a label and for the name
  *  after `goto`, xmake's for a function call and for the key of a scope table. */

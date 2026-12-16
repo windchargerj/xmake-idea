@@ -5,7 +5,7 @@ import com.intellij.lang.annotation.Annotator
 import com.intellij.psi.PsiElement
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaString
-import io.xmake.lang.xmake.analysis.query.IdentifierSemanticQuery
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierSemanticQuery
 import io.xmake.lang.xmake.ide.annotation.diagnostics.DiagnosticAnnotationStage
 import io.xmake.lang.xmake.ide.annotation.highlighting.XMakeSemanticHighlightAnnotationStage
 import io.xmake.lang.xmake.ide.annotation.policy.XMakePolicyAnnotationStage

@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.analysis.inference.receiver
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.context.LookupContext
+import io.xmake.lang.xmake.analysis.scopes.LookupContext
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.script.modules.ModulePath
 

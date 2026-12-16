@@ -9,22 +9,22 @@ import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.lua.psi.LuaString
-import io.xmake.lang.xmake.analysis.classification.identifier.XMakeOverlayIdentifierClassification.INSTANCE_METHOD
-import io.xmake.lang.xmake.analysis.classification.identifier.XMakeOverlayIdentifierClassification.MODULE_CALL
-import io.xmake.lang.xmake.analysis.context.LookupContext
-import io.xmake.lang.xmake.analysis.context.domainState
-import io.xmake.lang.xmake.analysis.context.domainStateAt
-import io.xmake.lang.xmake.analysis.context.xmakeScopes
-import io.xmake.lang.xmake.analysis.context.XMakeCallbackRole
-import io.xmake.lang.xmake.analysis.context.XMakeCallbackRoles
-import io.xmake.lang.xmake.analysis.description.project.DescriptionFiles
+import io.xmake.lang.xmake.analysis.names.classification.XMakeCallKind.INSTANCE_METHOD
+import io.xmake.lang.xmake.analysis.names.classification.XMakeCallKind.MODULE_CALL
+import io.xmake.lang.xmake.analysis.scopes.LookupContext
+import io.xmake.lang.xmake.analysis.scopes.domainState
+import io.xmake.lang.xmake.analysis.scopes.domainStateAt
+import io.xmake.lang.xmake.analysis.scopes.xmakeScopes
+import io.xmake.lang.xmake.analysis.scopes.XMakeCallbackRole
+import io.xmake.lang.xmake.analysis.scopes.XMakeCallbackRoles
+import io.xmake.lang.xmake.analysis.description.project.DescriptionGlobals
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations
 import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
-import io.xmake.lang.xmake.analysis.lookup.DomainEvidenceSource
-import io.xmake.lang.xmake.analysis.query.IdentifierSemanticQuery
-import io.xmake.lang.xmake.analysis.query.reference.ReferenceTarget
-import io.xmake.lang.xmake.analysis.query.reference.IdentifierReferenceQuery
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
+import io.xmake.lang.xmake.analysis.scopes.model.DomainEvidenceSource
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierSemanticQuery
+import io.xmake.lang.xmake.analysis.identifiers.ReferenceTarget
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierReferenceQuery
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull
@@ -296,16 +296,16 @@ class LanguageReviewFixesTest : XMakeTestCase() {
         val optionEnd = identifiers.single { it.text == "option_end" }
 
         assertTrue(optionRoot.issues.toString(), optionRoot.issues.isEmpty())
-        assertEquals(DomainEvidenceSource.PARSED, optionRoot.evidenceSource)
-        assertEquals(ConfigurationScopeKind.OPTION, optionRoot.configurationScopeKind)
+        assertEquals(DomainEvidenceSource.PARSED, optionRoot.region.evidenceSource)
+        assertEquals(ConfigurationScopeKind.OPTION, optionRoot.primaryScope.configurationScopeKind)
         assertEquals(2, setShowmenus.size)
         for (call in setShowmenus) {
             val state = call.domainState()
-            assertEquals(DomainKind.CONFIGURATION, state.domain)
-            assertEquals(ConfigurationScopeKind.OPTION, state.configurationScopeKind)
+            assertEquals(DomainKind.CONFIGURATION, state.primaryScope.domain)
+            assertEquals(ConfigurationScopeKind.OPTION, state.primaryScope.configurationScopeKind)
         }
         assertTrue(targetEnd.domainState().issues.single().message.contains("Unmatched 'target_end'"))
-        assertEquals(DomainKind.DESCRIPTION, setKind.domainState().domain)
+        assertEquals(DomainKind.DESCRIPTION, setKind.domainState().primaryScope.domain)
         assertTrue(optionEnd.domainState().issues.isEmpty())
     }
 
@@ -318,7 +318,7 @@ class LanguageReviewFixesTest : XMakeTestCase() {
         )
         val statement = PsiTreeUtil.findChildOfType(file, LuaStatement::class.java)!!
         assertFalse(statement.leavesScopeOpen())
-        assertEquals(DomainKind.DESCRIPTION, file.domainStateAt(file.text.indexOf("print")).domain)
+        assertEquals(DomainKind.DESCRIPTION, file.domainStateAt(file.text.indexOf("print")).primaryScope.domain)
     }
 
     fun testTableHookReceivesTheSameTargetReceiverAsADirectHook() {
@@ -485,7 +485,7 @@ class LanguageReviewFixesTest : XMakeTestCase() {
             """.trimIndent()
         )
         val helper = file.identifiersNamed("helper").first()
-        val declaration = DescriptionFiles.globalDeclarationBefore(helper, "helper")
+        val declaration = DescriptionGlobals.declarationBefore(helper, "helper")
         assertTrue(
             "Expected helper from last/xmake.lua, got ${declaration?.containingFile?.virtualFile?.path}",
             declaration?.containingFile?.virtualFile?.path?.endsWith("last/xmake.lua") == true,

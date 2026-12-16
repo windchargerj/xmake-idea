@@ -2,10 +2,10 @@ package io.xmake.lang.xmake.ide.annotation
 
 import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.context.domainState
+import io.xmake.lang.xmake.analysis.scopes.domainState
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticKind
-import io.xmake.lang.xmake.analysis.project.xmakeApi
-import io.xmake.lang.xmake.analysis.query.IdentifierSemanticQuery
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierSemanticQuery
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.lang.xmake.catalog.api.DomainKind
@@ -713,17 +713,17 @@ class XMakeUnresolvedSymbolDiagnosticAnalysisTest : XMakeTestCase() {
         }
 
         val formats = identifierAtCaret()
-        val api = project.xmakeApi
+        val api = project.xmakeAnalysis.catalog
         assertFalse("xpack" in api.projectScopeKinds)
-        assertEquals(DomainKind.DESCRIPTION, formats.domainState().domain)
+        assertEquals(DomainKind.DESCRIPTION, formats.domainState().primaryScope.domain)
         val before = requireNotNull(IdentifierSemanticQuery.view(formats))
         assertEquals(XMakeDiagnosticKind.VALIDATION_ERROR, before.diagnostics.single().kind)
 
         myFixture.highlightAfterCatalogChange(::publishXPackCatalog) {
             assertTrue("xpack" in api.projectScopeKinds)
             val state = formats.domainState()
-            assertEquals(DomainKind.CONFIGURATION, state.domain)
-            assertEquals(ConfigurationScopeKind.Custom("xpack"), state.configurationScopeKind)
+            assertEquals(DomainKind.CONFIGURATION, state.primaryScope.domain)
+            assertEquals(ConfigurationScopeKind.Custom("xpack"), state.primaryScope.configurationScopeKind)
             val after = requireNotNull(IdentifierSemanticQuery.view(formats))
             assertTrue(after.diagnostics.toString(), after.diagnostics.isEmpty())
         }.clean()

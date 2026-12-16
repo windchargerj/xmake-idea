@@ -5,13 +5,13 @@ import com.intellij.lang.annotation.HighlightSeverity
 import com.intellij.openapi.editor.colors.TextAttributesKey
 import com.intellij.psi.PsiElement
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.classification.identifier.IdentifierClassificationKind
+import io.xmake.lang.xmake.analysis.names.classification.IdentifierKind
 import io.xmake.lang.xmake.ide.highlighting.IdentifierHighlightTextAttributes
 
 internal object XMakeSemanticHighlightAnnotationStage {
     fun annotate(
         element: LuaIdentifier,
-        classification: IdentifierClassificationKind,
+        classification: IdentifierKind,
         holder: AnnotationHolder
     ) {
         holder.highlight(element, IdentifierHighlightTextAttributes.get(classification))
