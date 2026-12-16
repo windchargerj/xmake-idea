@@ -1,6 +1,7 @@
 package io.xmake.lang.xmake.analysis.lookup
 
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
+import io.xmake.lang.xmake.analysis.scopes.model.DomainRoot
 import io.xmake.lang.xmake.analysis.scopes.model.ExecutionScope
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
@@ -22,6 +23,9 @@ internal object ApiContextualAvailability {
         if (context.anyScope { scope -> domains.any { it.covers(scope) } }) return Availability.AVAILABLE
         for (scope in context.possibleScopes) {
             if (scope == ExecutionScope.Unknown) return Availability.UNKNOWN
+            if (scope.isDescription && scope.root == DomainRoot.Unknown && AvailabilityDomain.NamespaceRoot in domains) {
+                return Availability.UNKNOWN
+            }
             if (scope !is ExecutionScope.Configuration || scope.configurationScopeKind != null) continue
             for (domain in domains) {
                 if (domain !is AvailabilityDomain.Configuration) continue
@@ -40,8 +44,11 @@ internal object ApiContextualAvailability {
 
     private fun describeScope(scope: ExecutionScope): String =
         when (scope) {
-            is ExecutionScope.Description ->
-                if (scope.isNamespaceRoot) DESCRIPTION_NAMESPACE_ROOT else DESCRIPTION_GLOBAL_ROOT
+            is ExecutionScope.Description -> when (scope.root) {
+                DomainRoot.Global -> DESCRIPTION_GLOBAL_ROOT
+                is DomainRoot.Namespace -> DESCRIPTION_NAMESPACE_ROOT
+                DomainRoot.Unknown -> "description domain (unknown root)"
+            }
 
             is ExecutionScope.Configuration -> {
                 val kinds = scope.possibleKinds

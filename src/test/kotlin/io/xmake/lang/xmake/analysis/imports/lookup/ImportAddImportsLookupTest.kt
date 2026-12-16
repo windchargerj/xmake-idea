@@ -7,6 +7,106 @@ import io.xmake.lang.XMakeTestCase
  */
 class ImportAddImportsLookupTest : XMakeTestCase() {
 
+    fun testSameTargetKeepsItsImportUnderEitherNamespace() {
+        code {
+            """
+            if enabled() then namespace("tools") end
+            target("demo")
+                add_imports("core.base.json")
+                on_load(function (t) ${caret}json.encode({}) end)
+            target_end()
+            """.trimIndent()
+        }.atCaret().imports {
+            visibleName("json").fromAddImports("core.base.json")
+        }
+    }
+
+    fun testUnknownRootsAllowTargetLocalImportsButDoNotProveRootInheritance() {
+        val entries = (1..40).joinToString("\n") { """if enabled($it) then namespace("n$it") end""" }
+        code {
+            entries + "\n" + """
+            add_imports("core.base.json")
+            namespace("nested")
+                target("demo")
+                    add_imports("core.base.option")
+                    on_load(function (t) ${caret}json.encode({}) end)
+                target_end()
+            namespace_end()
+            """.trimIndent()
+        }.atCaret().imports {
+            visibleName("json").isNotVisible()
+            visibleName("option").fromAddImports("core.base.option")
+        }
+    }
+
+    fun testNamespaceImportsReachOnlyTargetsInThatNamespace() {
+        code {
+            """
+            add_imports("core.base.json")
+            namespace("tools")
+                add_imports("core.base.option")
+                target("demo")
+                    on_load(function (t) ${caret}option.showmenu() end)
+                target_end()
+            namespace_end()
+            """.trimIndent()
+        }.atCaret().imports {
+            visibleName("json").isNotVisible()
+            visibleName("option").fromAddImports("core.base.option")
+        }
+    }
+
+    fun testGlobalImportDoesNotFollowATargetThatMayBeInANamespace() {
+        code {
+            """
+            add_imports("core.base.json")
+            if enabled() then namespace("tools") end
+            target("demo")
+                on_load(function (t) ${caret}json.encode({}) end)
+            target_end()
+            """.trimIndent()
+        }.atCaret().imports {
+            visibleName("json").isNotVisible()
+        }
+    }
+
+    fun testAnImportOnOnlyOneBranchDoesNotBindTheOtherBranch() {
+        code {
+            """
+            target("demo")
+                if enabled() then
+                    add_imports("core.base.json")
+                else
+                    on_load(function (t) ${caret}json.encode({}) end)
+                end
+            target_end()
+            """.trimIndent()
+        }.atCaret().imports {
+            visibleName("json").isNotVisible()
+        }
+    }
+
+    fun testConditionalImportBindsWithinItsBranchButNotAfterTheJoin() {
+        code {
+            """
+            target("demo")
+                if true then add_imports("core.base.option") end
+                if enabled() then
+                    add_imports("core.base.json")
+                    on_load(function (t) json.encode({}) end)
+                end
+                after_load(function (t) json.encode({}) end)
+            target_end()
+            """
+        }.editor {
+            val uses = identifiers("json")
+            assertEquals(2, uses.size)
+            importsAt(uses.first()).visibleName("json").fromAddImports("core.base.json")
+            importsAt(uses.last()).visibleName("json").isNotVisible()
+            importsAt(uses.last()).visibleName("option").fromAddImports("core.base.option")
+        }
+    }
+
     fun testLocalDeclarationShadowsAddImportsCollection() {
         code {
             """

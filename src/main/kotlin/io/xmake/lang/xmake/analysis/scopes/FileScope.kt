@@ -27,12 +27,16 @@ data class FileScope(
     fun regionsAt(offset: Int): List<DomainRegion> =
         DomainRegionSelection.regionsAt(regions, offset, fileEndOffset)
 
-    /** A script can borrow its enclosing configuration. A description root hides any saved
-     *  configuration, and different branches must agree before an import can bind to it. */
+    /** Stop at the first description or configuration, including one with alternative roots.
+     *  Never look through a namespace to a configuration that it saved. */
+    internal fun enclosingDescriptionRegion(offset: Int): DomainRegion? =
+        regionsAt(offset).firstOrNull { !it.lookupView.allScopes { scope -> scope.isScript } }
+
+    /** A single enclosing configuration requires agreement on both kind and namespace. */
     internal fun enclosingConfigurationRegion(offset: Int): DomainRegion? {
-        val region = regionsAt(offset).firstOrNull { it.domain != DomainKind.SCRIPT } ?: return null
-        val view = region.lookupView
-        return region.takeIf { view.primary.isConfiguration && view.allScopes { it == view.primary } }
+        val region = enclosingDescriptionRegion(offset) ?: return null
+        val scope = region.lookupView.possibleScopes.distinct().singleOrNull() ?: return null
+        return region.takeIf { scope.configurationScopeKind != null && scope.root != DomainRoot.Unknown }
     }
 
     fun scriptSearchRootRangeAt(offset: Int): TextSpan? =
