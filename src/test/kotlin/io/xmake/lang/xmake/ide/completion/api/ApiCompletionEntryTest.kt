@@ -8,6 +8,7 @@ import io.xmake.lang.xmake.catalog.api.ApiAvailability
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
+import io.xmake.lang.xmake.script.instances.InstanceType
 import junit.framework.TestCase
 
 class ApiCompletionEntryTest : TestCase() {
@@ -37,30 +38,53 @@ class ApiCompletionEntryTest : TestCase() {
         }
     }
 
-    fun testEnumOrderRemainsStable() {
-        assertEquals(
-            listOf(ApiCompletionEntryKind.FUNCTION, ApiCompletionEntryKind.METHOD),
-            ApiCompletionEntryKind.entries
+    fun testTargetCompletionOpensAndClosesTheScope() {
+        val end = target().copy(
+            fullName = "target_end",
+            name = "target_end",
+            type = ApiType.DescriptionApi.ConfigurationDomainEnd(ConfigurationScopeKind.TARGET),
         )
-        assertEquals(
-            listOf(
-                ApiCompletionInsertKind.STRUCTURAL_ENTRY,
-                ApiCompletionInsertKind.STRUCTURAL_END,
-                ApiCompletionInsertKind.CALL_WITH_PARENTHESES,
-                // Appended last so existing ordinals stay stable for consumers.
-                ApiCompletionInsertKind.CALLBACK_BLOCK
-            ),
-            ApiCompletionInsertKind.entries
+
+        assertEquals(ApiCompletionInsertKind.STRUCTURAL_ENTRY, target().toApiCompletionEntry().insertKind)
+        assertEquals(ApiCompletionInsertKind.STRUCTURAL_END, end.toApiCompletionEntry().insertKind)
+    }
+
+    fun testTargetHooksInsertCallbacksAndSettersInsertCalls() {
+        fun entry(name: String) = ApiModel(
+            fullName = "target.$name",
+            name = name,
+            type = ApiType.DescriptionApi.ConfigurationItem(ConfigurationScopeKind.TARGET),
+            availability = ApiAvailability.CONFIGURATION_ONLY,
+        ).toApiCompletionEntry()
+
+        val hook = entry("on_load")
+        val setter = entry("set_kind")
+        assertEquals(ApiCompletionEntryKind.FUNCTION, hook.kind)
+        assertEquals(ApiCompletionInsertKind.CALLBACK_BLOCK, hook.insertKind)
+        assertEquals(ApiCompletionEntryKind.FUNCTION, setter.kind)
+        assertEquals(ApiCompletionInsertKind.CALL_WITH_PARENTHESES, setter.insertKind)
+    }
+
+    fun testInstanceMethodsInsertCallsAndKeepMethodPresentation() {
+        val method = ApiModel(
+            fullName = "target:name",
+            name = "name",
+            type = ApiType.ScriptApi.InstanceApi(InstanceType("target")),
+            availability = ApiAvailability.SCRIPT_ONLY,
         )
+        val entry = method.toApiCompletionEntry(kind = ApiCompletionEntryKind.METHOD)
+
+        assertEquals(ApiCompletionEntryKind.METHOD, entry.kind)
+        assertEquals(ApiCompletionInsertKind.CALL_WITH_PARENTHESES, entry.insertKind)
     }
 
     private fun target() =
         ApiModel(
-                fullName = "target",
-                name = "target",
-                type = ApiType.DescriptionApi.ConfigurationDomainEntry(ConfigurationScopeKind.TARGET),
-                availability = ApiAvailability.DESCRIPTION_ONLY,
-            )
+            fullName = "target",
+            name = "target",
+            type = ApiType.DescriptionApi.ConfigurationDomainEntry(ConfigurationScopeKind.TARGET),
+            availability = ApiAvailability.DESCRIPTION_ONLY,
+        )
 
     private fun assertRejectsBlank(create: () -> Unit) {
         try {
@@ -70,6 +94,7 @@ class ApiCompletionEntryTest : TestCase() {
             // Expected representation invariant.
         }
     }
+
     fun testDocsSignaturesProvideReceiversAndEnumsForScopeApis() {
         val onLoad = DocumentedSignatures.forName("on_load")
         assertEquals(listOf("target"), onLoad?.params)

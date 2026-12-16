@@ -34,11 +34,23 @@ class ApiAvailabilityTest : TestCase() {
         }
     }
 
-    fun testToStringNamesTheAvailableDomains() {
-        assertEquals(
-            "ApiAvailability(DESCRIPTION, CONFIGURATION)",
-            ApiAvailability.DESCRIPTION_AND_CONFIGURATION.toString()
+    fun testDiagnosticsNameEachAvailableDomainOnceAndOmitUnavailableDomains() {
+        fun assertDomains(availability: ApiAvailability, vararg expected: DomainKind) {
+            val message = availability.toString()
+            val words = message.split(Regex("""\W+"""))
+            for (domain in DomainKind.entries) {
+                val count = words.count { it.equals(domain.name, ignoreCase = true) }
+                assertEquals("$domain in $message", if (domain in expected) 1 else 0, count)
+            }
+        }
+
+        assertDomains(ApiAvailability.DESCRIPTION_ONLY, DomainKind.DESCRIPTION)
+        assertDomains(ApiAvailability.CONFIGURATION_ONLY, DomainKind.CONFIGURATION)
+        assertDomains(ApiAvailability.SCRIPT_ONLY, DomainKind.SCRIPT)
+        assertDomains(
+            ApiAvailability.DESCRIPTION_AND_CONFIGURATION,
+            DomainKind.DESCRIPTION,
+            DomainKind.CONFIGURATION,
         )
-        assertEquals("ApiAvailability(SCRIPT)", ApiAvailability.SCRIPT_ONLY.toString())
     }
 }

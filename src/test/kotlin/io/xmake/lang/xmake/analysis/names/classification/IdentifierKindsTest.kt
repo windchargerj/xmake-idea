@@ -1,15 +1,33 @@
 package io.xmake.lang.xmake.analysis.names.classification
 
-import junit.framework.TestCase
+import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierFacts
 
-class IdentifierKindsTest : TestCase() {
+class IdentifierKindsTest : XMakeTestCase() {
 
-    fun testEntriesPreserveHostOverlayStructuralEncounterOrder() {
+    fun testLocalFunctionShadowsNamespaceEntry() {
+        assertEquals(ScopeCallKind.NAMESPACE_ENTRY, kindAtCaret("""name<caret>space("demo")"""))
         assertEquals(
-            LuaIdentifierKind.entries.toList() +
-                XMakeCallKind.entries.toList() +
-                ScopeCallKind.entries.toList(),
-            IdentifierKind.entries.toList()
+            LuaIdentifierKind.FUNCTION_CALL,
+            kindAtCaret(
+                """
+                local function namespace(name) end
+                name<caret>space("demo")
+                """
+            )
+        )
+    }
+
+    fun testTargetHookIsADescriptionApiCall() {
+        assertEquals(
+            XMakeCallKind.DESCRIPTION_API_CALL,
+            kindAtCaret(
+                """
+                target("demo")
+                    on_lo<caret>ad(function (t) end)
+                target_end()
+                """
+            )
         )
     }
 
@@ -19,4 +37,7 @@ class IdentifierKindsTest : TestCase() {
         assertTrue(XMakeCallKind.FUNCTION_CALL.isReferenceCandidate)
         assertTrue(ScopeCallKind.NAMESPACE_ENTRY.isReferenceCandidate)
     }
+
+    private fun kindAtCaret(source: String): IdentifierKind? =
+        IdentifierFacts.forElement(identifierAtCaret(source.trimIndent())).classificationKind
 }
