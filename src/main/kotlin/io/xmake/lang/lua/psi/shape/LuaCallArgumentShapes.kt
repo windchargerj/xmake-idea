@@ -5,7 +5,6 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiErrorElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaArgs
-import io.xmake.lang.lua.psi.LuaExpression
 import io.xmake.lang.lua.psi.LuaExpressionList
 import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaFunctionCall
@@ -72,16 +71,8 @@ object LuaCallArgumentShapes {
 
 /** A function literal passed as an argument, excluding functions inside fields or indices. */
 internal fun LuaFunctionBody.directArgumentList(): LuaArgs? {
-    val definition = parent as? LuaFunctionDefinition ?: return null
-    val argument = definition.parent as? LuaExpression ?: return null
-    var container = argument.parent
-    // Parentheses preserve the function value. An index or a call on that value does not.
-    while (container !is LuaExpressionList) {
-        if (container.firstChild?.text != "(" || container.lastChild?.text != ")") return null
-        val grouped = container.parent as? LuaExpression ?: return null
-        container = grouped.parent
-    }
-    return container.parent as? LuaArgs
+    val expressions = literalExpression()?.parent as? LuaExpressionList ?: return null
+    return expressions.parent as? LuaArgs
 }
 
 internal fun LuaFunctionBody.argumentCall(): LuaFunctionCall? =
