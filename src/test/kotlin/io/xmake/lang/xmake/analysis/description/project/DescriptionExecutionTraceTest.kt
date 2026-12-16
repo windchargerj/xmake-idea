@@ -12,6 +12,34 @@ import io.xmake.lang.lua.psi.LuaIdentifier
  *  judgment under a wider reachability policy; its tests cover the same literals. */
 class DescriptionExecutionTraceTest : XMakeTestCase() {
 
+    fun testMultipleAssignmentPublishesOnlyTheEnvironmentTargetsAfterTheInitializer() {
+        val file = configureXMakeLua(
+            """
+            local saved
+            saved, first, second = 1, 2, first
+            local result = second
+            """.trimIndent(),
+        )
+        val initializer = identifiersNamed(file, "first").last()
+        val result = identifiersNamed(file, "second").last()
+        assertTrue(DescriptionFiles.globalDeclarationsBefore(initializer).isEmpty())
+        assertEquals(listOf("first", "second"), DescriptionFiles.globalDeclarationsBefore(result).map { it.name })
+        assertEquals(setOf("first", "second"), DescriptionFiles.of(file).single().topLevelGlobals.keys)
+    }
+
+    fun testAReplacedFunctionDoesNotRunItsOldBody() {
+        myFixture.addFileToProject("replacement/xmake.lua", "helper = 42")
+        val file = configureXMakeLua(
+            """
+            function helper() stale = 1 end
+            includes("replacement")
+            helper()
+            local result = stale
+            """.trimIndent(),
+        )
+        assertNull(DescriptionFiles.globalDeclarationBefore(identifiersNamed(file, "stale").last(), "stale"))
+    }
+
     fun testAnIfTrueKeepsOnlyItsThenBranch() {
         val file = configureXMakeLua(
             """

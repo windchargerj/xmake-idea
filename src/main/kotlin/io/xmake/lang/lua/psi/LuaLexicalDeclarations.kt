@@ -31,7 +31,7 @@ internal object LuaLexicalDeclarations {
             .flatMap { PsiTreeUtil.findChildrenOfType(it, LuaIdentifier::class.java).asSequence() }
             .plus(forHeaderDeclarations(scope))
             .filter { it.textOffset < beforeOffset || it.isRecursiveFunctionNameAt(place) }
-            .filter { LuaIdentifierRoles.isBindingName(it) && LuaIdentifierRoles.declarationScope(it) == scope }
+            .filter { LuaIdentifierRoles.isLexicalBinding(it) && LuaIdentifierRoles.declarationScope(it) == scope }
             .filterNot { ownInitializer != null && ownInitializer.hides(it) }
             .sortedByDescending { it.textOffset }
 

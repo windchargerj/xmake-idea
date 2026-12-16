@@ -2,15 +2,13 @@ package io.xmake.lang.xmake.analysis.query.reference
 
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.util.concurrency.annotations.RequiresReadLock
-import io.xmake.lang.lua.analysis.LuaLabelVisibility
-import io.xmake.lang.lua.analysis.LuaNameVisibility
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.analysis.facts.IdentifierFacts
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
 import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierApiResolver
+import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
 import io.xmake.lang.xmake.analysis.symbol.visible.xmake.XMakeVisibleOverlaySymbolResolver
 
 /** What one identifier's reference answers: the declaration it resolves to, if any, and whether
@@ -34,11 +32,20 @@ internal object IdentifierReferenceQuery {
     @RequiresReadLock
     fun resolve(element: LuaIdentifier): ReferenceTarget? {
         val context = validContext(element) ?: return null
-        visibleDeclaration(element, context)?.let {
-            return ReferenceTarget.Declaration(it)
-        }
-
         val resolver = IdentifierApiResolver(element, context)
+        when (val symbol = resolver.visibleSymbol) {
+            is VisibleSymbol.LuaBinding -> {
+                val target = symbol.declaration
+                // A plain Lua include parsed on demand has no physical navigation target.
+                if (target.containingFile != element.containingFile && target.containingFile.virtualFile == null) return null
+                return ReferenceTarget.Declaration(target)
+            }
+            is VisibleSymbol.ImportedModule ->
+                XMakeVisibleOverlaySymbolResolver.resolveSyntheticDeclarationElement(element, context)?.let {
+                    return ReferenceTarget.Declaration(it)
+                }
+            else -> Unit
+        }
         val result = resolver.resolve()
         if (result !is ApiResolutionResult.Resolved) return null
         return ReferenceTarget.Api(
@@ -46,27 +53,6 @@ internal object IdentifierReferenceQuery {
             importedDeclaration = resolver.findImportedMemberDeclaration()
         )
     }
-
-    private fun visibleDeclaration(
-        element: LuaIdentifier,
-        context: ApiLookupView
-    ) =
-        when {
-            LuaIdentifierRoles.isGotoLabelReference(element) ->
-                LuaLabelVisibility.resolveLabelReference(element)
-
-            LuaIdentifierRoles.isLabel(element) -> element
-
-            LuaIdentifierRoles.isMemberName(element) || LuaIdentifierRoles.isTableKey(element) -> null
-
-            else ->
-                LuaNameVisibility.resolveBinding(
-                    element,
-                    includeEnvironment = context.includesEnvironmentBindings,
-                )
-                    ?: XMakeVisibleOverlaySymbolResolver.resolveSyntheticDeclarationElement(element, context)
-                    ?: XMakeVisibleOverlaySymbolResolver.descriptionGlobalDeclaration(element, context)
-        }
 
     private fun validContext(element: LuaIdentifier): ApiLookupView? {
         ApplicationManager.getApplication().assertReadAccessAllowed()

@@ -9,7 +9,7 @@ import io.xmake.lang.xmake.script.modules.ModulePath
 internal sealed interface VisibleSymbol {
     val inferredType: XMakeType?
 
-    data class Local(
+    data class LuaBinding(
         val declaration: LuaIdentifier,
         override val inferredType: XMakeType?
     ) : VisibleSymbol

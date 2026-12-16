@@ -3,19 +3,21 @@ package io.xmake.lang.lua.editor.completion
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
+import io.xmake.lang.lua.analysis.LuaEnvironment
 import io.xmake.lang.lua.analysis.LuaLabelVisibility
 import io.xmake.lang.lua.analysis.LuaNameVisibility
-import io.xmake.lang.lua.analysis.LuaNameVisibility.isEnvironmentBound
 import io.xmake.lang.lua.parser.luaKeywordTexts
-import io.xmake.lang.lua.psi.IdentifierDeclarationKind
 import io.xmake.lang.lua.psi.LuaFile
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
 
+internal enum class LuaNameKind {
+    LOCAL_VARIABLE, PARAMETER, LOCAL_FUNCTION, GLOBAL_VARIABLE, GLOBAL_FUNCTION
+}
+
 internal data class LuaNameCompletion(
     val name: String,
-    val kind: IdentifierDeclarationKind,
-    val isEnvironmentBound: Boolean = false,
+    val kind: LuaNameKind,
 ) {
     init {
         require(name.isNotBlank()) { "name must not be blank" }
@@ -37,7 +39,7 @@ internal object LuaCompletionCandidateSource {
     fun visibleNames(
         file: LuaFile?,
         place: PsiElement?,
-        includeEnvironment: Boolean = true
+        environment: LuaEnvironment? = LuaEnvironment.FILE
     ): List<LuaNameCompletion> {
         if (place == null) return emptyList()
         val sameFile = file == null || place.containingFile == file
@@ -48,14 +50,16 @@ internal object LuaCompletionCandidateSource {
         // but its scope must come from an actual leaf when one exists.
         val beforeOffset = if (sameFile) place.textOffset else place.textOffset.coerceIn(0, target.textLength)
         val anchor = completionAnchor(target, beforeOffset)
-        return LuaNameVisibility.visibleBindings(anchor, beforeOffset, includeEnvironment).map { binding ->
-            // Completion presents implicit globals and recovered names with the usual variable icon.
-            val kind = LuaIdentifierRoles.bindingKind(binding) ?: IdentifierDeclarationKind.LOCAL_VARIABLE
-            LuaNameCompletion(
-                name = binding.name,
-                kind = kind,
-                isEnvironmentBound = includeEnvironment && binding.isEnvironmentBound(),
-            )
+        return LuaNameVisibility.visibleBindings(anchor, beforeOffset, environment).map { binding ->
+            // Resolved writes to locals already point at the lexical declaration.
+            val kind = when {
+                LuaIdentifierRoles.isBareFunctionAssignment(binding) -> LuaNameKind.GLOBAL_FUNCTION
+                LuaIdentifierRoles.isAssignmentTarget(binding) -> LuaNameKind.GLOBAL_VARIABLE
+                LuaIdentifierRoles.isParameter(binding) -> LuaNameKind.PARAMETER
+                LuaIdentifierRoles.isFunctionDeclarationName(binding) -> LuaNameKind.LOCAL_FUNCTION
+                else -> LuaNameKind.LOCAL_VARIABLE
+            }
+            LuaNameCompletion(binding.name, kind)
         }
     }
 

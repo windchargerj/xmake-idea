@@ -15,7 +15,6 @@ import io.xmake.lang.xmake.analysis.description.project.ProjectDeclarationIndex.
 import io.xmake.lang.xmake.analysis.description.project.ProjectDeclarationIndex.ScopedReference
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationKey
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationSite
-import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.XMakeDeclaredNameArguments
 import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull
 
@@ -82,9 +81,9 @@ internal object DeclarationIndexer {
     }
 
     private fun declarationNamespace(call: LuaFunctionCall): List<String>? {
-        val state = call.domainState()
-        if (state.domain != DomainKind.DESCRIPTION && state.domain != DomainKind.CONFIGURATION) return null
-        return state.root.localNamespacePath()
+        val view = call.domainState().lookupView
+        if (!view.allScopes { (it.isDescription || it.isConfiguration) && it.root == view.primary.root }) return null
+        return view.primary.root.localNamespacePath()
     }
 
     internal fun declarationCallOf(string: LuaString): LuaFunctionCall? {
@@ -140,10 +139,9 @@ internal object DeclarationIndexer {
         if (DescriptionGlobals.isDefinitelyNotExecuted(call)) return null
 
         val view = LookupContext.at(call)
-        if (view.callersUnknown) return null
+        if (!view.allScopes { it.isDescription || it.isConfiguration }) return null
 
-        return view.scopes().map { scope ->
-            if (!scope.isDescription && !scope.isConfiguration) return null
+        return view.possibleScopes.map { scope ->
             val scopeKind = scope.descriptionApiScopeKind?.toDescriptionKeywordOrNull()
             val kind = referencedKind(calleeName, scopeKind) ?: return null
             val local = scope.root.localNamespacePath() ?: return null

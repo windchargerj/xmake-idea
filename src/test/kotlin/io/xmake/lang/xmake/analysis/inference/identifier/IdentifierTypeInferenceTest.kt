@@ -526,23 +526,37 @@ class IdentifierTypeInferenceTest : XMakeTestCase() {
         }.isUnknown()
     }
 
-    fun testDoesNotInferImplicitGlobalAssignmentOutsideTopLevel() {
-        listOf(
+    fun testUncalledFunctionDoesNotPublishItsGlobalAssignment() {
+        inferType {
             """
             local function assign()
                 leaked = path
             end
             local copy = <caret>leaked
-            """,
+            """.trimIndent()
+        }.isUnknown()
+    }
+
+    fun testSkippedBranchDoesNotPublishItsGlobalAssignment() {
+        inferType {
+            """
+            if false then
+                leaked = path
+            end
+            local copy = <caret>leaked
+            """.trimIndent()
+        }.isUnknown()
+    }
+
+    fun testExecutedBranchPublishesItsGlobalAssignment() {
+        inferType {
             """
             if true then
                 leaked = path
             end
             local copy = <caret>leaked
-            """,
-        ).forEach { source ->
-            inferType { source.trimIndent() }.isUnknown()
-        }
+            """.trimIndent()
+        }.isModule("path")
     }
 
     fun testInfersTopLevelImplicitGlobalAssignmentType() {

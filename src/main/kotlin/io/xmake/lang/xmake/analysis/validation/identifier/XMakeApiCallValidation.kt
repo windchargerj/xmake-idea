@@ -1,10 +1,10 @@
 package io.xmake.lang.xmake.analysis.validation.identifier
 
 import io.xmake.lang.lua.analysis.LuaNameVisibility
-import io.xmake.lang.lua.analysis.calls.LuaMemberAccessDetector
 import io.xmake.lang.lua.analysis.validation.IdentifierValidationIssue
 import io.xmake.lang.lua.analysis.validation.IdentifierValidationSeverity
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.xmake.analysis.classification.call.CallClassification
 import io.xmake.lang.xmake.analysis.classification.identifier.IdentifierClassificationKind
 import io.xmake.lang.xmake.analysis.classification.identifier.LuaHostIdentifierClassification
@@ -13,8 +13,11 @@ import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.analysis.context.ScopeTable
 import io.xmake.lang.xmake.analysis.context.domainState
 import io.xmake.lang.xmake.analysis.lookup.ApiContextualAvailability
+import io.xmake.lang.xmake.analysis.lookup.ApiContextualAvailability.Availability
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.resolution.identifier.isUnqualifiedApi
+import io.xmake.lang.xmake.analysis.symbol.visible.resolution.luaEnvironment
 import io.xmake.lang.xmake.analysis.symbol.visible.xmake.XMakeVisibleOverlaySymbolResolver
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.catalog.api.DescriptionApiRegistration
@@ -33,8 +36,7 @@ internal object XMakeApiCallValidation {
         if (element.containingFile?.let(::shouldSkipDescriptionChecks) == true) return null
 
         val context = LookupContext.forIdentifier(element)
-        if (hasNonApiBinding(element, context)) return null
-        if (LuaMemberAccessDetector.findDirectMemberAccess(element) != null) return null
+        if (LuaIdentifierRoles.isMemberName(element) || hasNonApiBinding(element, context)) return null
 
         return scopeStructureIssue(element) ?: apiAvailabilityIssue(element, context)
     }
@@ -52,10 +54,9 @@ internal object XMakeApiCallValidation {
     ): Boolean =
         LuaNameVisibility.resolveBinding(
             element,
-            includeEnvironment = apiContext.includesEnvironmentBindings,
+            environment = apiContext.luaEnvironment,
         ) != null ||
             XMakeVisibleOverlaySymbolResolver.hasSyntheticDeclaration(element, apiContext) ||
-            XMakeVisibleOverlaySymbolResolver.hasDescriptionGlobal(element, apiContext) ||
             element.project.xmakeApi.isBuiltinModule(element.name, apiContext)
 
     private fun scopeStructureIssue(element: LuaIdentifier): IdentifierValidationIssue? {
@@ -75,7 +76,7 @@ internal object XMakeApiCallValidation {
     ): IdentifierValidationIssue? {
         val name = element.name
         val api = element.project.xmakeApi
-        val apiModels = api.findByName(name)
+        val apiModels = api.findByName(name).filter { it.isUnqualifiedApi }
         val availableModels = apiModels.filter { ApiContextualAvailability.isAvailable(it, apiContext) }
         if (availableModels.isNotEmpty()) {
             if (availableModels.none { it.isDeprecatedRootApi }) return null
@@ -90,6 +91,7 @@ internal object XMakeApiCallValidation {
         val file = element.containingFile as? XMakeFile
         if (file != null && api.isImportedReceiver(file, name, element)) return null
         if (apiModels.isEmpty()) return null
+        if (apiModels.any { ApiContextualAvailability.availabilityOf(it, apiContext) == Availability.UNKNOWN }) return null
 
         // A global with unknown registration may still be available through the interpreter.
         val hasUnknownGlobal = apiModels.any { model ->

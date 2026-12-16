@@ -153,6 +153,7 @@ class LuaIdentifierRolesTest : XMakeTestCase() {
             """.trimIndent()
         )
         assertTrue(LuaIdentifierRoles.isBindingName(localVariable))
+        assertTrue(LuaIdentifierRoles.isLexicalBinding(localVariable))
 
         val parameter = configureAndFindIdentifier(
             """
@@ -161,6 +162,7 @@ class LuaIdentifierRolesTest : XMakeTestCase() {
             """.trimIndent()
         )
         assertTrue(LuaIdentifierRoles.isBindingName(parameter))
+        assertTrue(LuaIdentifierRoles.isLexicalBinding(parameter))
 
         val functionName = configureAndFindIdentifier(
             """
@@ -169,6 +171,7 @@ class LuaIdentifierRolesTest : XMakeTestCase() {
             """.trimIndent()
         )
         assertTrue(LuaIdentifierRoles.isBindingName(functionName))
+        assertFalse(LuaIdentifierRoles.isLexicalBinding(functionName))
     }
 
     fun testRecognizesTableKeyWithoutTreatingValueAsKey() {

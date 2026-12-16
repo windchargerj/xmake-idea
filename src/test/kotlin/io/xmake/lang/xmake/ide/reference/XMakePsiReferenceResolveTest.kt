@@ -105,6 +105,52 @@ class XMakePsiReferenceResolveTest : XMakeTestCase() {
         resolvesTo("value")
     }
 
+    fun testBareFunctionWritingALocalNavigatesToThatLocal() = code {
+        """
+        local helper
+        function hel<caret>per() end
+        """
+    }.reference {
+        val target = resolvesTo("helper").navigationElement
+        assertEquals(target.containingFile.text.indexOf("helper"), target.textOffset)
+    }
+
+    fun testLaterIncludeNavigatesToTheIncludedFunction() = code {
+        file("project/inc/xmake.lua", "function helper() end")
+        script(
+            "project/xmake.lua",
+            """
+            helper = 42
+            includes("inc")
+            hel<caret>per()
+            """,
+        )
+    }.reference {
+        val target = resolvesTo("helper")
+        pointsTo(target)
+        val navigation = target.navigationElement
+        assertTrue(navigation.containingFile.virtualFile.path.endsWith("/project/inc/xmake.lua"))
+        assertEquals("function ".length, navigation.textOffset)
+    }
+
+    fun testLaterAssignmentNavigatesBackToTheCaller() = code {
+        file("project/inc/xmake.lua", "function helper() end")
+        script(
+            "project/xmake.lua",
+            """
+            includes("inc")
+            helper = 42
+            local result = hel<caret>per
+            """,
+        )
+    }.reference {
+        val target = resolvesTo("helper")
+        pointsTo(target)
+        val navigation = target.navigationElement
+        assertSame(caretElement().containingFile, navigation.containingFile)
+        assertEquals(navigation.containingFile.text.indexOf("helper ="), navigation.textOffset)
+    }
+
     fun testGotoLabelReferenceResolvesToDeclaration() = code {
         """
             goto do<caret>ne

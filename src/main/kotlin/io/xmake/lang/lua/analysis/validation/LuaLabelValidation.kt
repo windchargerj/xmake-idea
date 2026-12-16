@@ -4,7 +4,6 @@ import com.intellij.openapi.progress.ProgressManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.analysis.LuaLabelVisibility
-import io.xmake.lang.lua.psi.IdentifierDeclarationKind
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.lua.psi.LuaStatement
@@ -44,10 +43,7 @@ internal object LuaLabelValidation {
         return PsiTreeUtil.findChildrenOfType(root, LuaIdentifier::class.java)
             .asSequence()
             .filter { it !== gotoReference && it !== label }
-            .filter {
-                val kind = LuaIdentifierRoles.bindingKind(it)
-                kind == IdentifierDeclarationKind.LOCAL_VARIABLE || kind == IdentifierDeclarationKind.FUNCTION
-            }
+            .filter { LuaIdentifierRoles.isLexicalBinding(it) && !LuaIdentifierRoles.isParameter(it) }
             .filter { declarationEnclosesLabel(it, labelAnchor) }
             .filter { declaration ->
                 val start = declarationVisibilityStartOffset(declaration)

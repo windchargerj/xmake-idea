@@ -17,7 +17,7 @@ internal fun LuaIdentifier.visibleModuleFunctionSelector(
     call: QualifiedMemberCall,
     context: ApiLookupView
 ): QualifiedApiSelector? {
-    if (call.receiverSymbol is VisibleSymbol.Local) return null
+    if (call.receiverSymbol is VisibleSymbol.LuaBinding) return null
     if (call.memberSeparator != ".") return null
     val file = containingFile as? XMakeFile
     if (!project.xmakeApi.isVisibleModule(call.receiverPath, context, file, this)) return null

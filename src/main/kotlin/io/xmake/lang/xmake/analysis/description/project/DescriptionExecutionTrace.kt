@@ -1,17 +1,10 @@
 package io.xmake.lang.xmake.analysis.description.project
 
 import com.intellij.openapi.vfs.VirtualFile
-import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import io.xmake.lang.lua.psi.LuaFunctionCall
+import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.catalog.api.DomainKind
-
-/** One global declaration a description file executes, in the project's execution order. */
-internal data class DescriptionGlobalDeclaration(
-    val name: String,
-    val identifier: PsiElement,
-    val eventIndex: Int,
-)
 
 /** After [endOffset] in this load, the first [eventIndex] global writes have run. */
 internal data class GlobalWriteCheckpoint(
@@ -48,16 +41,10 @@ internal data class DescriptionLoadEvent internal constructor(
         timeline.lastOrNull { it.endOffset <= offset }?.eventIndex ?: entryEvent
 }
 
-/** The write selected by a cross-file name lookup. */
-internal data class ActiveGlobalDeclaration(
-    val file: DescriptionSource,
-    val declaration: DescriptionGlobalDeclaration,
-)
-
-/** One global declaration on the project's execution timeline. */
+/** Both the source and the identifier matter for includes parsed on demand. */
 internal data class GlobalWriteEvent(
     val file: DescriptionSource,
-    val declaration: DescriptionGlobalDeclaration,
+    val identifier: LuaIdentifier,
 )
 
 /** [files] keeps first-load order. [loads] and [globalWrites] retain every execution. */
@@ -67,27 +54,8 @@ internal data class DescriptionExecutionTrace(
     private val globalWrites: List<GlobalWriteEvent>,
     val executedCalls: List<DescriptionCallEvent>,
 ) {
-    fun activeGlobalDeclaration(
-        placeSource: VirtualFile?,
-        offset: Int,
-        name: String,
-    ): ActiveGlobalDeclaration? =
-        newestCrossFileWritesFirst(placeSource, offset)
-            .firstOrNull { it.declaration.name == name }
-            ?.let { ActiveGlobalDeclaration(it.file, it.declaration) }
-
-    /** Completion presents the latest write to each name in execution order. */
-    fun globalDeclarationsBefore(
-        placeSource: VirtualFile?,
-        offset: Int,
-    ): List<DescriptionGlobalDeclaration> =
-        newestCrossFileWritesFirst(placeSource, offset)
-            .map { it.declaration }
-            .distinctBy { it.name }
-            .toList()
-            .asReversed()
-
-    private fun newestCrossFileWritesFirst(placeSource: VirtualFile?, offset: Int): Sequence<GlobalWriteEvent> {
+    /** All loads share one environment, including writes by the file containing the query. */
+    fun globalWritesBefore(placeSource: VirtualFile?, offset: Int): Sequence<GlobalWriteEvent> {
         // A single editor position represents every load. Later loads must not leak writes
         // into earlier ones. Outside the trace the whole timeline is available.
         val reached = loads.asSequence()
@@ -95,9 +63,7 @@ internal data class DescriptionExecutionTrace(
             .minOfOrNull { it.eventIndexAt(offset) }
             ?: globalWrites.size
 
-        // Lua's lexical resolver handles declarations in the current file.
         return globalWrites.subList(0, reached).asReversed().asSequence()
-            .filter { it.file.virtualFile != placeSource }
     }
 
     companion object {

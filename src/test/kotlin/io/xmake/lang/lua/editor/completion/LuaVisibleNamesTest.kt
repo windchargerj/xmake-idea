@@ -1,7 +1,6 @@
 package io.xmake.lang.lua.editor.completion
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.lua.psi.IdentifierDeclarationKind
 
 class LuaVisibleNamesTest : XMakeTestCase() {
 
@@ -25,11 +24,11 @@ class LuaVisibleNamesTest : XMakeTestCase() {
 
         assertEquals(
             mapOf(
-                "local_value" to IdentifierDeclarationKind.LOCAL_VARIABLE,
-                "source" to IdentifierDeclarationKind.PARAMETER,
-                "make_value" to IdentifierDeclarationKind.FUNCTION,
-                "target" to IdentifierDeclarationKind.PARAMETER,
-                "global_value" to IdentifierDeclarationKind.LOCAL_VARIABLE
+                "local_value" to LuaNameKind.LOCAL_VARIABLE,
+                "source" to LuaNameKind.PARAMETER,
+                "make_value" to LuaNameKind.LOCAL_FUNCTION,
+                "target" to LuaNameKind.PARAMETER,
+                "global_value" to LuaNameKind.GLOBAL_VARIABLE
             ),
             declarations
         )

@@ -20,9 +20,7 @@ class DescriptionFilesTest : XMakeTestCase() {
         assertEquals(setOf("visible", "named"), globals)
     }
 
-    /** Cross-file timeline excludes the current source by design; Lua's lexical resolver owns
-     *  same-file globals. */
-    fun testSameFileGlobalsStayOutsideTheCrossFileTimeline() {
+    fun testSameFileWritesJoinTheTimelineOnlyAfterTheStatement() {
         val root = myFixture.addFileToProject(
             "xmake.lua",
             """
@@ -32,8 +30,12 @@ class DescriptionFilesTest : XMakeTestCase() {
         )
         val reference = PsiTreeUtil.findChildrenOfType(root, LuaIdentifier::class.java).last { it.text == "helper" }
 
-        assertNull(DescriptionFiles.globalSourceBefore(reference, "helper"))
-        assertTrue(DescriptionFiles.globalDeclarationsBefore(reference).isEmpty())
+        val write = PsiTreeUtil.findChildrenOfType(root, LuaIdentifier::class.java).first { it.text == "helper" }
+        assertNull(DescriptionFiles.globalSourceBefore(write, "helper"))
+        assertTrue(DescriptionFiles.globalDeclarationsBefore(write).isEmpty())
+        assertEquals(root.virtualFile, DescriptionFiles.globalSourceBefore(reference, "helper")?.virtualFile)
+        assertSame(write, DescriptionFiles.globalDeclarationBefore(reference, "helper"))
+        assertEquals(listOf(write), DescriptionFiles.globalDeclarationsBefore(reference))
     }
     fun testGlobalBeforeAnIncludeStaysVisibleToTheIncludedFile() {
         val root = myFixture.addFileToProject(

@@ -6,6 +6,7 @@ import com.intellij.psi.scope.PsiScopeProcessor
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.analysis.LuaNameVisibility
+import io.xmake.lang.lua.analysis.LuaNameVisibility.isEnvironmentBound
 
 class LuaLexicalNameResolverTest : XMakeTestCase() {
 
@@ -468,6 +469,49 @@ class LuaLexicalNameResolverTest : XMakeTestCase() {
 
         assertNotNull(declaration)
         assertTrue(LuaIdentifierRoles.isBindableFunctionDeclarationName(declaration!!))
+    }
+
+    fun testAssignmentsAndBareFunctionsRespectLocalsAndParameters() {
+        code {
+            """
+            local saved
+            saved = 1
+            function saved() end
+            local function run(arg)
+                arg = 2
+                function arg() end
+                use(saved, arg)
+            end
+            """
+        }.editor {
+            for (name in listOf("saved", "arg")) {
+                val names = identifiers(name)
+                assertEquals(4, names.size)
+                for (identifier in names.drop(1)) {
+                    assertFalse(identifier.isEnvironmentBound())
+                    assertSame(names.first(), LuaNameVisibility.resolveBinding(identifier))
+                    assertSame(names.first(), LuaNameVisibility.resolveBinding(identifier, environment = null))
+                }
+            }
+        }
+    }
+
+    fun testEnvironmentReassignmentBecomesVisibleAfterItsInitializer() {
+        code {
+            """
+            function helper() end
+            helper = helper()
+            use(helper)
+            """
+        }.editor {
+            val (function, assignment, initializer, use) = identifiers("helper")
+            assertTrue(function.isEnvironmentBound())
+            assertTrue(assignment.isEnvironmentBound())
+            assertSame(function, LuaNameVisibility.resolveBinding(initializer))
+            assertSame(assignment, LuaNameVisibility.resolveBinding(use))
+            assertEquals(listOf(assignment), LuaNameVisibility.visibleBindings(use))
+            assertNull(LuaNameVisibility.resolveBinding(use, environment = null))
+        }
     }
 
     private fun singleCallee(name: String): LuaIdentifier {

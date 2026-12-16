@@ -7,14 +7,14 @@ import com.intellij.model.psi.PsiSymbolDeclarationProvider
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
+import io.xmake.lang.lua.analysis.LuaNameVisibility.isSymbolDeclaration
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.lua.psi.LuaIdentifierRoles
 
 class LuaSymbolDeclarationProvider : PsiSymbolDeclarationProvider {
 
     override fun getDeclarations(element: PsiElement, offsetInElement: Int): Collection<PsiSymbolDeclaration> {
         val identifier = element as? LuaIdentifier ?: return emptyList()
-        if (!LuaIdentifierRoles.isDeclarationName(identifier)) {
+        if (!identifier.isSymbolDeclaration()) {
             return emptyList()
         }
         return listOf(
@@ -57,7 +57,7 @@ private data class LuaDeclarationSymbol(
                     candidate.containingFile === restoredFile && candidate.textRange == restoredRange
                 }
                 ?: return@fileRangePointer null
-            if (!LuaIdentifierRoles.isDeclarationName(identifier)) {
+            if (!identifier.isSymbolDeclaration()) {
                 return@fileRangePointer null
             }
             LuaDeclarationSymbol(restoredFile, restoredRange)

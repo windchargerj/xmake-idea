@@ -19,7 +19,6 @@ import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaFunctionName
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
-import io.xmake.lang.lua.psi.LuaLexicalNameResolver
 import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
@@ -27,7 +26,7 @@ import io.xmake.lang.xmake.analysis.context.ConfigurationEntryCallParser
 import io.xmake.lang.xmake.analysis.context.XMakeCallbackRole
 import io.xmake.lang.xmake.analysis.context.XMakeCallbackRoles
 import io.xmake.lang.xmake.analysis.context.domainState
-import io.xmake.lang.xmake.analysis.lookup.projectScopeKinds
+import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
@@ -45,7 +44,7 @@ private class DescriptionTracer(
     private val project: Project,
     private val placeFile: PsiFile,
 ) {
-    private val scopeKinds = projectScopeKinds(project)
+    private val scopeKinds = projectScopeKinds(placeFile)
     private val files = linkedMapOf<VirtualFile, DescriptionSource>()
     private val activeFiles = mutableSetOf<VirtualFile>()
     private val loads = mutableListOf<DescriptionLoadEvent>()
@@ -140,7 +139,7 @@ private class DescriptionTracer(
             when (val flow = LuaLiteralBranches.of(statement)) {
                 LuaLiteralBranches.Unconditional -> {
                     walkChildren(statement, scope)
-                    recordGlobalWrite(statement, scope)
+                    recordGlobalWrites(statement, scope)
                 }
 
                 is LuaLiteralBranches.If -> {
@@ -153,10 +152,10 @@ private class DescriptionTracer(
             }
         }
 
-        private fun recordGlobalWrite(statement: LuaStatement, scope: ExecutionScope) {
-            val identifier = DescriptionGlobals.writeOf(statement) ?: return
-            val declaration = DescriptionGlobalDeclaration(identifier.text, identifier, globalWrites.size + 1)
-            globalWrites += GlobalWriteEvent(file, declaration)
+        private fun recordGlobalWrites(statement: LuaStatement, scope: ExecutionScope) {
+            val writes = LuaNameVisibility.environmentWrites(statement)
+            if (writes.isEmpty()) return
+            for (identifier in writes) globalWrites += GlobalWriteEvent(file, identifier)
             timeline += scope.checkpointAfter(statement, globalWrites.size)
         }
 
@@ -238,22 +237,10 @@ private class DescriptionTracer(
 
         private fun functionBodyOf(name: LuaIdentifier): LuaFunctionBody? {
             if (LuaIdentifierRoles.isMemberName(name)) return null
-            val declaration = LuaNameVisibility.resolveBinding(name, includeEnvironment = false)
-                ?: globalFunctionDeclaration(name)
+            val declaration = LuaNameVisibility.resolveBinding(name, environment = null)
+                ?: globalWrites.lastOrNull { it.identifier.name == name.name }?.identifier
                 ?: return null
             return functions[declaration]
-        }
-
-        private fun globalFunctionDeclaration(callName: LuaIdentifier): LuaIdentifier? {
-            val visible = LuaLexicalNameResolver.findVisibleLexicalDeclaration(callName, callName.text, callName.textOffset)
-            if (visible != null) return null
-
-            return PsiTreeUtil.findChildrenOfType(file.psi, LuaFunctionName::class.java)
-                .firstNotNullOfOrNull { function ->
-                    PsiTreeUtil.findChildrenOfType(function, LuaIdentifier::class.java)
-                        .singleOrNull()
-                        ?.takeIf { it.text == callName.text && it.textOffset <= callName.textOffset }
-                }
         }
     }
 }

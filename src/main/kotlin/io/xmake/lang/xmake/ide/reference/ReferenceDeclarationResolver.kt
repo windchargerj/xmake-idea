@@ -5,9 +5,9 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
 import com.intellij.util.concurrency.annotations.RequiresReadLock
+import io.xmake.lang.lua.analysis.LuaNameVisibility.isSymbolDeclaration
 import io.xmake.lang.lua.psi.LuaDeclarationOwners
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.xmake.analysis.query.reference.ReferenceTarget
 import io.xmake.lang.xmake.analysis.query.reference.IdentifierReferenceSemantics
 import io.xmake.lang.xmake.ide.navigation.XMakeApiDeclarationService
@@ -24,7 +24,7 @@ internal object ReferenceDeclarationResolver {
         val file = identifier.containingFile ?: return null
         if (!file.isValid || file.project !== project) return null
 
-        if (LuaIdentifierRoles.isDeclarationName(identifier)) {
+        if (identifier.isSymbolDeclaration()) {
             return LuaDeclarationOwners.physical(identifier).validFor(project)
         }
 

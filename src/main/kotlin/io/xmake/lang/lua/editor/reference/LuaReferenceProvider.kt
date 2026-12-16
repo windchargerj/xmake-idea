@@ -4,6 +4,7 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiReference
 import com.intellij.psi.PsiReferenceProvider
 import com.intellij.util.ProcessingContext
+import io.xmake.lang.lua.analysis.LuaNameVisibility.isSymbolDeclaration
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
 
@@ -24,8 +25,7 @@ internal abstract class LuaReferenceProvider protected constructor(
     }
 
     private fun isReferenceCandidate(element: LuaIdentifier): Boolean =
-        !LuaIdentifierRoles.isDeclarationName(element) &&
-            !LuaIdentifierRoles.isAssignmentTarget(element) &&
+        !element.isSymbolDeclaration() &&
             !LuaIdentifierRoles.isLocalAttributeName(element) &&
             !LuaIdentifierRoles.isTableKey(element)
 }

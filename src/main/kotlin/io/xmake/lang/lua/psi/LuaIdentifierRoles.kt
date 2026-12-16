@@ -35,6 +35,10 @@ object LuaIdentifierRoles {
 
     fun isBindingName(element: LuaIdentifier): Boolean = bindingKind(element) != null
 
+    /** Only local functions introduce a name in the lexical scope. */
+    fun isLexicalBinding(element: LuaIdentifier): Boolean =
+        isBindingName(element) && !isBareFunctionAssignment(element)
+
     fun hasFunctionDefinitionParent(element: LuaIdentifier): Boolean =
         element.parent is LuaFunctionDefinition
 
@@ -139,6 +143,9 @@ object LuaIdentifierRoles {
         return forLoopBodyOfVariable(element)
             ?: PsiTreeUtil.getParentOfType(element, LuaBlock::class.java, LuaChunk::class.java)
     }
+
+    fun isNameWrite(element: LuaIdentifier): Boolean =
+        isAssignmentTarget(element) || isBareFunctionAssignment(element)
 
     /** Only bare names bind here. In `t.x = 1` neither identifier is an assignment target. */
     fun isAssignmentTarget(element: LuaIdentifier): Boolean {

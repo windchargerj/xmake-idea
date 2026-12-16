@@ -194,6 +194,58 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
         )
     }
 
+    fun testBareCallsCannotBorrowAnInstanceOrModuleMemberFromTheCatalog() {
+        for (name in listOf("name", "encode")) {
+            assertNameIssueAtCaret(
+                """
+                target("demo")
+                    on_load(function (target)
+                        local value = <caret>$name()
+                    end)
+                target_end()
+                """.trimIndent(),
+                NameResolutionIssue.UNRESOLVED_FUNCTION,
+            )
+        }
+    }
+
+    fun testMissingMemberCannotBorrowAGlobalOrAnotherModulesFunction() {
+        for (name in listOf("print", "encode")) {
+            assertNameIssueAtCaret(
+                """
+                target("demo")
+                    on_load(function (target)
+                        local value = path.<caret>$name()
+                    end)
+                target_end()
+                """.trimIndent(),
+                NameResolutionIssue.UNRESOLVED_FUNCTION,
+            )
+        }
+    }
+
+    fun testCallClassificationUsesTheLastExecutedWrite() {
+        myFixture.addFileToProject("inc/xmake.lua", "function helper() end")
+        code {
+            """
+            helper = 42
+            includes("inc")
+            helper()
+            helper = 17
+            helper()
+            """
+        }.editor {
+            val names = identifiers("helper")
+            assertEquals(4, names.size)
+            val first = IdentifierFacts.forElement(names[1])
+            assertEquals(LuaHostIdentifierClassification.FUNCTION_CALL, first.classificationKind)
+            val last = IdentifierFacts.forElement(names.last())
+            assertNull(last.classificationKind)
+            assertNull(last.nameIssue)
+            assertNull(last.call)
+        }
+    }
+
     fun testKnownModuleMemberCallTypoIsUnresolvedFunction() {
         assertNameIssueAtCaret(
             """

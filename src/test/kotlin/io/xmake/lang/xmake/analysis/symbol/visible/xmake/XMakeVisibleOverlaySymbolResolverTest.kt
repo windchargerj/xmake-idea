@@ -5,9 +5,10 @@ import com.intellij.openapi.application.ReadAction
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
-import io.xmake.lang.xmake.catalog.api.DomainKind
+import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
+import io.xmake.lang.xmake.analysis.symbol.visible.resolution.VisibleSymbolResolver
 import io.xmake.lang.xmake.language.XMakeFile
 import java.util.concurrent.TimeUnit
 
@@ -55,30 +56,27 @@ class XMakeVisibleOverlaySymbolResolverTest : XMakeTestCase() {
 
         ReadAction.computeBlocking<Unit, RuntimeException> {
             assertTrue(
-                XMakeVisibleOverlaySymbolResolver.resolve(identifier, ApiLookupView.DESCRIPTION_GLOBAL_ROOT)
-                    is VisibleSymbol.Local,
+                VisibleSymbolResolver.resolve(identifier, ApiLookupView.DESCRIPTION_GLOBAL_ROOT)
+                    is VisibleSymbol.LuaBinding,
             )
             assertTrue(
-                XMakeVisibleOverlaySymbolResolver.resolve(
+                VisibleSymbolResolver.resolve(
                     identifier,
                     ApiLookupView.configuration(ConfigurationDomainType.TARGET),
-                ) is VisibleSymbol.Local,
+                ) is VisibleSymbol.LuaBinding,
             )
-            assertNull(XMakeVisibleOverlaySymbolResolver.resolve(identifier, ApiLookupView.SCRIPT_GLOBAL_ROOT))
+            assertNull(VisibleSymbolResolver.resolve(identifier, ApiLookupView.SCRIPT_GLOBAL_ROOT))
         }
     }
 
     fun testLookupViewKeepsDomainAndConfigurationBoundaries() {
-        val description = ApiLookupView.DESCRIPTION_GLOBAL_ROOT
-        val configuration = description.withDomain(
-            DomainKind.CONFIGURATION,
-            ConfigurationDomainType.TARGET,
-        )
-
-        assertTrue(configuration.isConfiguration)
-        assertEquals(ConfigurationDomainType.TARGET, configuration.configurationType)
-        assertNull(description.withDomain(DomainKind.CONFIGURATION).configurationType)
-        assertFalse(description.withDomain(DomainKind.SCRIPT).includesEnvironmentBindings)
+        val configuration = ApiLookupView.configuration(ConfigurationDomainType.TARGET)
+        assertTrue(configuration.primary.isConfiguration)
+        assertEquals(ConfigurationDomainType.TARGET, configuration.primary.configurationType)
+        val unknownKind = ApiLookupView.configuration(ConfigurationDomainType.UNKNOWN)
+        assertTrue(unknownKind.primary is ExecutionScope.Configuration)
+        assertNull(unknownKind.primary.configurationType)
+        assertFalse(ApiLookupView.SCRIPT_GLOBAL_ROOT.includesEnvironmentBindings)
     }
     fun testSyntheticBindingQueryRequiresCallerReadAccess() {
         val identifier = importedModuleIdentifier()

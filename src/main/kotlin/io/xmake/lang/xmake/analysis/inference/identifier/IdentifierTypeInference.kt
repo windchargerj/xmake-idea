@@ -29,7 +29,7 @@ object IdentifierTypeInference {
         }
 
         private fun inferSymbol(symbol: VisibleSymbol): XMakeType? = when (symbol) {
-            is VisibleSymbol.Local -> inferDeclaration(symbol.declaration)
+            is VisibleSymbol.LuaBinding -> inferDeclaration(symbol.declaration)
             else -> symbol.inferredType
         }
 
@@ -65,7 +65,7 @@ object IdentifierTypeInference {
             VerifiedHookParameterTypeInference.resolveVerifiedParameterType(identifier, api)?.let { return it }
             symbol?.inferredType?.let { return it }
             // Even an untyped local shadows a catalog entry with the same name.
-            if (symbol is VisibleSymbol.Local) return null
+            if (symbol is VisibleSymbol.LuaBinding) return null
             return api.resolveType(identifier.text, context)
         }
     }

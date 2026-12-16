@@ -3,8 +3,6 @@ package io.xmake.lang.xmake.analysis.resolution.identifier
 import com.intellij.openapi.application.ReadAction
 import com.intellij.psi.PsiElement
 import com.intellij.util.concurrency.annotations.RequiresReadLock
-import io.xmake.lang.lua.analysis.LuaLabelVisibility
-import io.xmake.lang.lua.analysis.LuaNameVisibility
 import io.xmake.lang.lua.analysis.calls.LuaCallChainDetector
 import io.xmake.lang.lua.analysis.calls.LuaMemberAccessDetector
 import io.xmake.lang.lua.psi.LuaIdentifier
@@ -19,7 +17,6 @@ import io.xmake.lang.xmake.analysis.project.xmakeApi
 import io.xmake.lang.xmake.analysis.resolution.member.XMakeMemberCallResolver
 import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
 import io.xmake.lang.xmake.analysis.symbol.visible.resolution.VisibleSymbolResolver
-import io.xmake.lang.xmake.analysis.symbol.visible.xmake.XMakeVisibleOverlaySymbolResolver
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.language.XMakeFile
 import io.xmake.lang.xmake.script.modules.ModulePath
@@ -31,6 +28,7 @@ internal class IdentifierApiResolver(
     private val api: XMakeProjectSemantics get() = identifier.project.xmakeApi
 
     // One resolver serves one identifier within a read action, including navigation to its declaration.
+    val visibleSymbol by lazy(LazyThreadSafetyMode.NONE) { VisibleSymbolResolver.resolve(identifier, context) }
     private val chain by lazy(LazyThreadSafetyMode.NONE) { LuaCallChainDetector.resolve(identifier) }
     private val memberCall by lazy(LazyThreadSafetyMode.NONE) { chain?.qualifiedMemberCall(identifier, context) }
 
@@ -51,11 +49,11 @@ internal class IdentifierApiResolver(
             if (result is ApiResolutionResult.Resolved) return result
         } else if (!LuaIdentifierRoles.isMemberName(identifier)) {
             // Only bare names participate in lexical lookup.
-            when (val symbol = VisibleSymbolResolver.resolve(identifier, context)) {
+            when (val symbol = visibleSymbol) {
                 is VisibleSymbol.InheritedApi -> return ApiResolutionResult.Resolved(symbol.api)
                 is VisibleSymbol.BuiltinApi -> return ApiResolutionResult.Resolved(symbol.api)
                 is VisibleSymbol.BuiltinModule,
-                is VisibleSymbol.Local,
+                is VisibleSymbol.LuaBinding,
                 is VisibleSymbol.ImportedModule -> return ApiResolutionResult.NotFound
                 null -> Unit
             }
@@ -66,7 +64,7 @@ internal class IdentifierApiResolver(
 
     fun isUnresolvedCall(): Boolean {
         if (!LuaIdentifierRoles.isFunctionCall(identifier)) return false
-        if (XMakeVisibleOverlaySymbolResolver.hasDescriptionGlobal(identifier, context)) return false
+        if (visibleSymbol is VisibleSymbol.LuaBinding) return false
         if (resolve() is ApiResolutionResult.Resolved) return false
 
         val access = LuaMemberAccessDetector.findDirectMemberAccess(identifier) ?: return true
@@ -78,7 +76,7 @@ internal class IdentifierApiResolver(
     }
 
     private fun resolveImportedMember(): ApiResolutionResult? {
-        if (!context.isScript) return null
+        if (!context.hasScriptScope) return null
         val call = memberCall ?: return null
         val file = identifier.containingFile as? XMakeFile ?: return null
         val member = ImportedMemberCall(
@@ -89,7 +87,7 @@ internal class IdentifierApiResolver(
             place = identifier,
         )
 
-        val receiverBinding = call.receiverSymbol as? VisibleSymbol.Local
+        val receiverBinding = call.receiverSymbol as? VisibleSymbol.LuaBinding
         if (receiverBinding != null) {
             return api.resolveReturnCaptureImportedMember(member, returnCaptureDeclaration = receiverBinding.declaration)
         }
@@ -120,11 +118,11 @@ internal class IdentifierApiResolver(
 
     @RequiresReadLock
     fun findImportedMemberDeclaration(): PsiElement? {
-        if (!context.isScript) return null
+        if (!context.hasScriptScope) return null
         val file = identifier.containingFile as? XMakeFile ?: return null
         val call = memberCall ?: return null
         val receiver = call.receiverSymbol
-        if (receiver is VisibleSymbol.Local) {
+        if (receiver is VisibleSymbol.LuaBinding) {
             return api.findReturnCaptureMemberDeclarationElement(
                 file = file,
                 returnCaptureDeclaration = receiver.declaration,
@@ -145,7 +143,7 @@ internal class IdentifierApiResolver(
     private fun isUnknownVisibleModuleFunction(): Boolean {
         val file = identifier.containingFile as? XMakeFile ?: return false
         val call = memberCall ?: return false
-        if (call.receiverSymbol is VisibleSymbol.Local) return false
+        if (call.receiverSymbol is VisibleSymbol.LuaBinding) return false
         val receiverType = call.receiverSymbol?.inferredType
         if (receiverType is XMakeType.Module && receiverType.hasUnknownMembers) return false
 
@@ -167,17 +165,8 @@ internal class IdentifierApiResolver(
         return !api.isVisibleModulePath(identifier.text, context, file, identifier)
     }
 
-    private fun hasVisibleLuaOrSyntheticDeclaration(): Boolean {
-        if (LuaIdentifierRoles.isGotoLabelReference(identifier)) {
-            return LuaLabelVisibility.resolveLabelReference(identifier) != null
-        }
-        if (LuaIdentifierRoles.isLabel(identifier)) {
-            return true
-        }
-        return LuaNameVisibility.resolveBinding(
-            identifier,
-            includeEnvironment = context.includesEnvironmentBindings,
-        ) != null ||
-                XMakeVisibleOverlaySymbolResolver.hasSyntheticDeclaration(identifier, context)
+    private fun hasVisibleLuaOrSyntheticDeclaration(): Boolean = when (visibleSymbol) {
+        is VisibleSymbol.LuaBinding, is VisibleSymbol.ImportedModule, is VisibleSymbol.InheritedApi -> true
+        else -> false
     }
 }

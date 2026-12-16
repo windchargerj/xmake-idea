@@ -11,9 +11,12 @@ import com.intellij.psi.util.CachedValueProvider
 import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.psi.util.PsiTreeUtil
+import io.xmake.lang.lua.analysis.LuaNameVisibility
 import io.xmake.lang.lua.psi.LuaFunctionCall
+import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
+import io.xmake.lang.xmake.analysis.description.ownership.DescriptionProjects
 import io.xmake.lang.xmake.analysis.location.storedFileOrNull
 import io.xmake.lang.xmake.analysis.project.xmakeApi
 import io.xmake.shared.XMAKE_LUA_FILE_NAME
@@ -88,12 +91,7 @@ internal object DescriptionFiles {
 
     private val KEY = Key.create<CachedValue<DescriptionExecutionTrace>>("xmake.description.project")
 
-    /** Xmake chooses the outermost ancestor containing xmake.lua (main._find_root). */
-    fun rootDirectory(place: PsiElement): VirtualFile? {
-        val directory = place.storedFileOrNull()?.virtualFile?.parent ?: return null
-        return generateSequence(directory) { it.parent }
-            .lastOrNull { it.findChild(XMAKE_LUA_FILE_NAME) != null }
-    }
+    fun rootDirectory(place: PsiElement): VirtualFile? = DescriptionProjects.rootDirectory(place)
 
     /** The files of the description [place] is in, deduplicated in first-load order; the first is
      *  the root. */
@@ -104,35 +102,24 @@ internal object DescriptionFiles {
     fun moduleDirectories(place: PsiElement): List<VirtualFile> =
         of(place).flatMap { it.moduleDirectories }.asReversed().distinct()
 
-    /** The file that last wrote [name] before [place], excluding the current file. */
     fun globalSourceBefore(place: PsiElement, name: String): DescriptionSource? =
-        activeGlobalDeclaration(place, name)?.file
+        executionTrace(place)?.globalWritesBefore(place.storedFileOrNull()?.virtualFile, place.textOffset)
+            ?.firstOrNull { it.identifier.name == name }?.file
 
-    /** Only physical declarations can be navigation targets. */
-    fun globalDeclarationBefore(place: PsiElement, name: String): PsiElement? =
-        activeGlobalDeclaration(place, name)
-            ?.declaration
-            ?.identifier
-            ?.takeIf { it.containingFile?.virtualFile != null }
+    fun globalDeclarationBefore(place: PsiElement, name: String): LuaIdentifier? =
+        globalWritesBefore(place, place.textOffset).firstOrNull { it.name == name }
 
-    /** The same timeline as [globalDeclarationBefore], in completion order. */
-    fun globalDeclarationsBefore(place: PsiElement): List<PsiElement> {
+    fun globalDeclarationsBefore(place: PsiElement): List<LuaIdentifier> =
+        globalWritesBefore(place, place.textOffset).distinctBy { it.name }.toList().asReversed()
+
+    fun globalWritesBefore(place: PsiElement, offset: Int): Sequence<LuaIdentifier> {
+        val trace = executionTrace(place) ?: return LuaNameVisibility.environmentWritesBefore(place, offset)
         val source = place.storedFileOrNull()?.virtualFile
-        return executionTrace(place)?.globalDeclarationsBefore(source, place.textOffset)
-            .orEmpty()
-            .map { it.identifier }
-            .filter { it.containingFile?.virtualFile != null }
-    }
+        val writes = trace.globalWritesBefore(source, offset).map { it.identifier }
+        if (trace.files.any { it.virtualFile == source }) return writes
 
-    /** The latest global declaration of [name] executed before [place], in a file other than the
-     *  place's own file. */
-    private fun activeGlobalDeclaration(
-        place: PsiElement,
-        name: String,
-    ): ActiveGlobalDeclaration? {
-        val trace = executionTrace(place) ?: return null
-        val placeSource = place.storedFileOrNull()?.virtualFile
-        return trace.activeGlobalDeclaration(placeSource, place.textOffset, name)
+        // A file outside the load graph has no project checkpoint for its own edits.
+        return LuaNameVisibility.environmentWritesBefore(place, offset) + writes
     }
 
     /** Queries from every included file share the root's cached trace. */
@@ -143,13 +130,13 @@ internal object DescriptionFiles {
         return CachedValuesManager.getCachedValue(cacheFile, KEY) {
             val rootSource = rootDirectory(cacheFile)?.findChild(XMAKE_LUA_FILE_NAME) ?: cacheFile.virtualFile
             val trace = rootSource?.let {
-                traceDescription(placeFile.project, cacheFile, it)
+                traceDescription(cacheFile.project, cacheFile, it)
             } ?: DescriptionExecutionTrace.EMPTY
             CachedValueProvider.Result.create(
                 trace,
                 PsiModificationTracker.MODIFICATION_COUNT,
                 VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
-                placeFile.project.xmakeApi.apiModificationTracker,
+                cacheFile.project.xmakeApi.apiModificationTracker,
             )
         }
     }

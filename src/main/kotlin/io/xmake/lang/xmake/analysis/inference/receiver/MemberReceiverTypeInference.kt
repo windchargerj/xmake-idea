@@ -19,7 +19,7 @@ internal object MemberReceiverTypeInference {
     ): VisibleSymbol? {
         if (name.contains('.') || name.contains(':')) return null
         return when (val symbol = VisibleSymbolResolver.find(place, name, beforeOffset, context)) {
-            is VisibleSymbol.Local ->
+            is VisibleSymbol.LuaBinding ->
                 symbol.copy(inferredType = IdentifierTypeInference.inferType(symbol.declaration, context))
 
             else -> symbol

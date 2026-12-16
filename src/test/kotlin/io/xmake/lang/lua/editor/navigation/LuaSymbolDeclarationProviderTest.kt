@@ -58,6 +58,18 @@ class LuaSymbolDeclarationProviderTest : XMakeTestCase() {
         }
     }
 
+    fun testGlobalWriteDeclaresASymbolButLocalWritesReferenceTheirBinding() {
+        code { "val<caret>ue = 42" }.editor {
+            assertDeclaresIdentifier(declarationsAtCaret(), identifierAtCaret())
+        }
+        code { "local value\nval<caret>ue = 42" }.editor {
+            assertEmpty(declarationsAtCaret())
+        }
+        code { "local value\nfunction val<caret>ue() end" }.editor {
+            assertEmpty(declarationsAtCaret())
+        }
+    }
+
     fun testLocalFunctionDeclarationExposesOnlyItsOwnSymbol() {
         code {
             """

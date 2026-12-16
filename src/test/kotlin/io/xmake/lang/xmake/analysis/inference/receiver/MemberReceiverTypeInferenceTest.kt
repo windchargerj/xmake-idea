@@ -6,7 +6,7 @@ import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.script.modules.ModulePath
 
 /** The type a member call on a local receiver reads, inferred from the receiver's binding.
- *  This is the read path the inferred type of VisibleSymbol.Local exists for: a receiver of
+ *  This is the read path the inferred type of VisibleSymbol.LuaBinding exists for: a receiver of
  *  no inferable type would answer unknown and read as a missing one. */
 class MemberReceiverTypeInferenceTest : XMakeTestCase() {
 

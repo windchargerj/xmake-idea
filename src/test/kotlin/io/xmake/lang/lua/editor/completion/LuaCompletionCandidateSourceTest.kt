@@ -2,7 +2,6 @@ package io.xmake.lang.lua.editor.completion
 
 import com.intellij.psi.PsiFileFactory
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.lua.psi.IdentifierDeclarationKind
 import io.xmake.lang.lua.psi.LuaFile
 
 class LuaCompletionCandidateSourceTest : XMakeTestCase() {
@@ -51,7 +50,7 @@ class LuaCompletionCandidateSourceTest : XMakeTestCase() {
             listOf(
                 LuaNameCompletion(
                     name = "visible",
-                    kind = IdentifierDeclarationKind.LOCAL_VARIABLE
+                    kind = LuaNameKind.LOCAL_VARIABLE
                 )
             ),
             LuaCompletionCandidateSource.visibleNames(file, identifierAtCaret())
