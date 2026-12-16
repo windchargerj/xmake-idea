@@ -11,7 +11,7 @@ import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.Resolv
 
 /** Repeated loads share the same PSI but may give each string a different namespace. */
 internal class ProjectDeclarationIndex(
-    loads: List<DescriptionLoadEvent>,
+    loads: List<FileLoad>,
     val declarationSites: List<DeclarationSite>,
     pendingReferences: List<PendingReference>,
 ) {
@@ -22,10 +22,10 @@ internal class ProjectDeclarationIndex(
         val resolvedKey: DeclarationKey?,
     )
 
-    /** One reference in one load. The scopes must agree for the reference to resolve. */
+    /** One evaluation of a reference. The scopes must agree for the reference to resolve. */
     internal data class ReferenceOccurrence(
         val string: LuaString,
-        val load: DescriptionLoadEvent,
+        val load: FileLoad,
         val alternatives: List<ScopedReference>,
     ) {
         val source: VirtualFile get() = load.virtualFile

@@ -18,15 +18,15 @@ internal object XMakeDeclarations {
         val name: String,
     )
 
-    /** One declaration name in one description file and load event. */
+    /** One occurrence of a declaration name. */
     internal data class DeclarationSite(
         val key: DeclarationKey,
         val string: LuaString,
         val source: VirtualFile?,
         /** The complete declaration string content before splitting off a `::` qualifier. */
         val content: String = LuaStaticStringLiterals.exactUnescapedStaticContentText(string).orEmpty(),
-        /** The load event that executes this declaration. */
-        val load: DescriptionLoadEvent? = null,
+        /** The load that owns the declaration site. */
+        val load: FileLoad? = null,
     )
 
     /** One reference name in one description file, with the object it resolved to. */

@@ -27,7 +27,7 @@ internal object DeclarationIndexer {
     private val declarationKeywords: Set<String> = setOf("target", "option", "rule", "package")
     val referenceApis: Set<String> get() = XMakeDeclaredNameArguments.apis
 
-    fun build(loads: List<DescriptionLoadEvent>): ProjectDeclarationIndex {
+    fun build(loads: List<FileLoad>): ProjectDeclarationIndex {
         ProgressManager.checkCanceled()
         val declarations = mutableListOf<DeclarationSite>()
         val references = mutableListOf<PendingReference>()
@@ -37,17 +37,17 @@ internal object DeclarationIndexer {
         for (load in loads) {
             ProgressManager.checkCanceled()
             if (load.skippedByCycle) continue
-            for (site in load.builtinCallsInPreorder) {
+            for (occurrence in load.builtinCallsInPreorder) {
                 ProgressManager.checkCanceled()
-                val call = site.call
+                val call = occurrence.site
                 if (!call.isValid) continue
                 val callee = call.calleeName ?: continue
                 if (callee !in declarationKeywords && callee !in referenceApis) continue
-                val view = scopes.viewAt(site) ?: continue
+                val view = scopes.viewAt(occurrence) ?: continue
                 if (callee in declarationKeywords) {
-                    declarationSite(load, call, callee, view)?.let { declarations += it }
+                    declarationSite(occurrence, callee, view)?.let { declarations += it }
                 } else {
-                    references += pendingReferences(load, call, view)
+                    references += pendingReferences(occurrence, view)
                 }
             }
         }
@@ -55,42 +55,42 @@ internal object DeclarationIndexer {
         return ProjectDeclarationIndex(loads, declarations, references)
     }
 
-    /** Only the dynamic parent supplies an incoming environment. A function keeps the
-     *  calling configuration. An include starts a fresh description in the same namespace. */
     private class ExecutionScopes {
         private data class Projection(val block: LuaBlock, val bindings: DescriptionBindings, val entry: ApiLookupView)
 
-        private val byExecution = mutableMapOf<DescriptionExecution, Map<LuaFunctionCall, ApiLookupView>>()
+        private val byInvocation = mutableMapOf<BlockInvocation, Map<LuaFunctionCall, ApiLookupView>>()
         private val projections = mutableMapOf<Projection, Map<LuaFunctionCall, ApiLookupView>>()
 
-        fun viewAt(site: ExecutedCall): ApiLookupView? {
-            val execution = site.execution
-            val views = byExecution.getOrPut(execution) {
-                val entry = entryView(execution) ?: return null
-                val bindings = DescriptionBindings(execution.calls)
-                projections.getOrPut(Projection(execution.block, bindings, entry)) {
-                    XMakePsiDomainInterpreter.projectExecution(execution.block, bindings, entry)
+        fun viewAt(occurrence: CallOccurrence): ApiLookupView? {
+            val invocation = occurrence.invocation
+            val views = byInvocation.getOrPut(invocation) {
+                val entry = entryView(invocation.entry) ?: return null
+                val projection = Projection(invocation.block, invocation.bindings, entry)
+                projections.getOrPut(projection) {
+                    XMakePsiDomainInterpreter.projectExecution(invocation.block, invocation.bindings, entry)
                 }
             }
-            return views[site.call]
+            return views[occurrence.site]
         }
 
-        private fun entryView(execution: DescriptionExecution): ApiLookupView? {
-            execution.caller?.let { return viewAt(it) }
-            val include = execution.load.includedBy ?: return ApiLookupView.DESCRIPTION_GLOBAL_ROOT
-            val parent = viewAt(include) ?: return null
-            val roots = parent.possibleScopes.map { ExecutionScope.Description(it.root) }.distinct()
+        private fun entryView(entry: InvocationEntry): ApiLookupView? = when (entry) {
+            InvocationEntry.RootFile -> ApiLookupView.DESCRIPTION_GLOBAL_ROOT
+            is InvocationEntry.Function -> viewAt(entry.caller)
+            is InvocationEntry.IncludedFile -> viewAt(entry.include)?.descriptionRoots()
+        }
+
+        private fun ApiLookupView.descriptionRoots(): ApiLookupView {
+            val roots = possibleScopes.map { ExecutionScope.Description(it.root) }.distinct()
             return roots.singleOrNull()?.let { ApiLookupView.Direct(it) } ?: ApiLookupView.Branches(roots)
         }
     }
 
     private fun declarationSite(
-        load: DescriptionLoadEvent,
-        call: LuaFunctionCall,
+        occurrence: CallOccurrence,
         kind: String,
         view: ApiLookupView,
     ): DeclarationSite? {
-        val string = exactFirstStringArgument(call) ?: return null
+        val string = exactFirstStringArgument(occurrence.site) ?: return null
         val content = LuaStaticStringLiterals.exactUnescapedStaticContentText(string) ?: return null
         val namespace = declarationNamespace(view) ?: return null
         val name = qualifiedNameOrNull(content) ?: return null
@@ -98,9 +98,9 @@ internal object DeclarationIndexer {
         return DeclarationSite(
             key = key,
             string = string,
-            source = load.virtualFile,
+            source = occurrence.definingLoad.virtualFile,
             content = content,
-            load = load,
+            load = occurrence.definingLoad,
         )
     }
 
@@ -128,19 +128,19 @@ internal object DeclarationIndexer {
     }
 
     private fun pendingReferences(
-        load: DescriptionLoadEvent,
-        call: LuaFunctionCall,
+        occurrence: CallOccurrence,
         view: ApiLookupView,
     ): List<PendingReference> {
+        val call = occurrence.site
         val scopes = referenceScopes(call, view) ?: return emptyList()
         return referenceStringsOf(call).mapNotNull { string ->
             val content = LuaStaticStringLiterals.exactUnescapedStaticContentText(string) ?: return@mapNotNull null
-            PendingReference(load, string, scopes.map { it.lookup(content) })
+            PendingReference(occurrence.definingLoad, string, scopes.map { it.lookup(content) })
         }
     }
 
     internal class PendingReference(
-        private val load: DescriptionLoadEvent,
+        private val load: FileLoad,
         private val string: LuaString,
         private val lookups: List<NameLookup>,
     ) {

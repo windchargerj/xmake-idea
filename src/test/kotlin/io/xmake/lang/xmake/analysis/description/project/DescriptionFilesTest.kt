@@ -87,7 +87,7 @@ class DescriptionFilesTest : XMakeTestCase() {
         val reference = PsiTreeUtil.findChildrenOfType(sub, LuaIdentifier::class.java).single { it.text == "late" }
         val model = requireNotNull(DescriptionModel.forPlace(root))
 
-        assertEquals(listOf(root, sub, sub), model.loads.map { it.file.psi })
+        assertEquals(listOf(root, sub, sub), model.loads.map { it.source.psi })
         assertNull(IdentifierReferenceQuery.resolve(reference))
         assertTrue(DescriptionGlobals.writesBefore(reference, reference.textOffset).none())
     }
