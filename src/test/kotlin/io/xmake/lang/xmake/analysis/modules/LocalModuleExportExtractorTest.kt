@@ -1,65 +1,61 @@
 package io.xmake.lang.xmake.analysis.modules
 
 import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.fileTypes.PlainTextLanguage
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiFileFactory
+import com.intellij.testFramework.LightVirtualFile
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.dialect.LuaDialect
 import io.xmake.lang.xmake.language.XMakeFileType
 import io.xmake.lang.xmake.language.luaDialect
 import io.xmake.project.language.XMakeApis
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertSame
 
 class LocalModuleExportExtractorTest : XMakeTestCase() {
 
-    /** A module the IDE holds no PSI for is read from its text once per state of the file:
-     *  every identifier of a file that imports it asks for its exports. */
-    fun testAModuleWithoutPsiIsReadOncePerStateOfTheFile() {
+    fun testRepeatedLookupsReflectSavedModuleEdits() {
         val moduleFile = myFixture.addFileToProject("modules/m.lua", "function exported()\nend").virtualFile
+        fun names() = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, moduleFile).map { it.name }
 
-        val first = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, moduleFile)
-        assertEquals(listOf("exported"), first.map { it.name })
-        assertSame(first, LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, moduleFile))
+        repeat(2) { assertEquals(listOf("exported"), names()) }
 
         WriteCommandAction.runWriteCommandAction(project) {
             VfsUtil.saveText(moduleFile, "function exported()\nend\nfunction added()\nend")
         }
 
-        assertEquals(
-            listOf("exported", "added"),
-            LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, moduleFile).map { it.name },
-        )
+        repeat(2) { assertEquals(listOf("exported", "added"), names()) }
     }
 
-    /** The text parses by the Lua dialect in use, so the module is read again once another
-     *  one is in use. */
-    fun testAModuleWithoutPsiIsReadAgainOnceAnotherDialectIsInUse() {
-        val moduleFile = myFixture.addFileToProject("modules/m.lua", "function exported()\nend").virtualFile
-        val first = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, moduleFile)
+    fun testTextModuleExportsFollowDialectChangesWithoutEditingTheFile() {
+        val text = "function exported() end\nlocal x <const> = 1\nreturn { member = x }"
+        val file = LightVirtualFile("module.txt", PlainTextLanguage.INSTANCE, text)
+        fun members() = LocalModuleExportExtractor.extractReturnedTableFacts(project, file).map { it.name }
+        fun functions() = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, file).map { it.name }
 
+        assertEquals(listOf("member"), members())
+        assertEquals(listOf("exported"), functions())
         project.luaDialect.fix(LuaDialect.LUAJIT)
-
-        val readAgain = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, moduleFile)
-        assertNotSame(first, readAgain)
-        assertEquals(listOf("exported"), readAgain.map { it.name })
+        assertTrue(members().isEmpty())
+        assertEquals(listOf("exported"), functions())
+        project.luaDialect.fix(LuaDialect.LUA_5_5)
+        assertEquals(listOf("member"), members())
     }
 
-    /** An edit of another file leaves a module's exports as they were read. */
-    fun testTheExportsOfAModuleSurviveAnEditOfAnotherFile() {
-        val file = configureEditableModule(
-            """
-            function exported()
-            end
-            """.trimIndent(),
-        )
-        val first = requireNotNull(LocalModulePsiExportCache.get(file))
+    fun testUnrelatedEditsPreserveExportsAndNavigation() {
+        val file = configureEditableModule("function exported() end")
+        fun assertExport() {
+            val export = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(file).single()
+            assertEquals("exported", export.name)
+            val declaration = requireNotNull(export.resolveDeclarationElement())
+            assertEquals(file.virtualFile, declaration.containingFile.virtualFile)
+            assertEquals(file.text.indexOf("exported"), declaration.textOffset)
+        }
 
+        assertExport()
         myFixture.addFileToProject("xmake.lua", "target(\"demo\")\n")
-
-        assertSame(first, LocalModulePsiExportCache.get(file))
+        assertExport()
     }
 
     fun testKeepsLoopAndRepeatBlocksBalancedUsingPsi() {

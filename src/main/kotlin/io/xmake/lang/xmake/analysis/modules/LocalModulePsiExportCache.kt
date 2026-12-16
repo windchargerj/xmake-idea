@@ -18,9 +18,10 @@ import io.xmake.lang.xmake.language.luaDialect
 /** Cache both loading modes together. Only the module, its dialect and the API catalog affect them. */
 internal object LocalModulePsiExportCache {
     private val psiExports = Key.create<CachedValue<LuaExportDeclarations?>>("xmake.module.psi.exports")
-    // Virtual files are shared across projects. The provider captures both the project and the file.
+
+    // Each project owns its entries. Soft values let the cache release providers that capture files.
     private val textExports = KeyWithDefaultValue.create("xmake.module.text.exports") {
-        CollectionFactory.createConcurrentWeakKeySoftValueMap<VirtualFile, CachedValue<LuaExportDeclarations?>>()
+        CollectionFactory.createConcurrentSoftValueMap<VirtualFile, CachedValue<LuaExportDeclarations?>>()
     }
 
     fun get(file: PsiFile): LuaExportDeclarations? =
