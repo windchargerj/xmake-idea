@@ -4,24 +4,22 @@ import com.intellij.model.psi.impl.allDeclarations
 import com.intellij.model.psi.impl.targetDeclarationAndReferenceSymbols
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.DumbService
+import com.intellij.openapi.util.TextRange
 import com.intellij.testFramework.DumbModeTestUtils
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.lua.editor.navigation.LuaSymbolDeclarationProvider
 
 @Suppress("UnstableApiUsage")
 class XMakeDeclarationProviderTest : XMakeTestCase() {
 
-    fun testWrapperExplicitlyForwardsElementOffsetAndResult() {
-        val identifier = identifierAtCaret("local val<caret>ue = 1")
-        val offset = myFixture.caretOffset - identifier.textRange.startOffset
-        val genericDeclarations = LuaSymbolDeclarationProvider().getDeclarations(identifier, offset)
-        val wrapperDeclarations = XMakeDeclarationProvider().getDeclarations(identifier, offset)
+    fun testCaretInsideLocalNameFindsTheWholeDeclaration() {
+        val file = configureXMakeLua("local val<caret>ue = 1")
+        val identifier = identifierAtCaret()
+        val declaration = file.allDeclarations().single()
 
-        assertSize(1, genericDeclarations)
-        assertSize(1, wrapperDeclarations)
-        assertSame(identifier, wrapperDeclarations.single().declaringElement)
-        assertEquals(genericDeclarations.single().rangeInDeclaringElement, wrapperDeclarations.single().rangeInDeclaringElement)
-        assertEquals(genericDeclarations.single().symbol, wrapperDeclarations.single().symbol)
+        assertSame(identifier, declaration.declaringElement)
+        assertEquals(TextRange(0, identifier.textLength), declaration.rangeInDeclaringElement)
+        val (symbols, _) = targetDeclarationAndReferenceSymbols(file, myFixture.caretOffset)
+        assertEquals(declaration.symbol, symbols.single())
     }
 
     fun testPlatformAggregationKeepsRegisteredDeclarationAfterIdentityFilter() {

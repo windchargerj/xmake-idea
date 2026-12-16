@@ -1,20 +1,23 @@
 package io.xmake.lang.xmake.ide.settings
 
 import com.intellij.openapi.editor.colors.TextAttributesKey
+import com.intellij.openapi.options.colors.ColorSettingsPage
 import io.xmake.icons.XMakeIcons
-import io.xmake.lang.lua.editor.highlighting.LuaSyntaxHighlighter
+import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.editor.highlighting.LuaTextAttributes
 import io.xmake.lang.xmake.ide.highlighting.XMakeTextAttributes
-import junit.framework.TestCase
 
-class XMakeColorSettingsPageTest : TestCase() {
+class XMakeColorSettingsPageTest : XMakeTestCase() {
 
     fun testRegisteredPageKeepsPresentationAndHighlightingMetadata() {
-        val page = XMakeColorSettingsPage()
+        val page = ColorSettingsPage.EP_NAME.extensionList.single { it.displayName == "XMake Lua" }
+        val highlighter = page.highlighter
+        val lexer = highlighter.highlightingLexer
+        lexer.start("local value = 1")
 
-        assertEquals("XMake Lua", page.displayName)
         assertSame(XMakeIcons.XMAKE, page.icon)
-        assertTrue(page.highlighter is LuaSyntaxHighlighter)
+        assertEquals("local", lexer.tokenText)
+        assertContainsElements(highlighter.getTokenHighlights(requireNotNull(lexer.tokenType)).toList(), LuaTextAttributes.KEYWORD)
         assertEquals(expectedTagMap, page.additionalHighlightingTagToDescriptorMap)
         assertEquals(
             expectedDescriptors,

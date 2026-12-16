@@ -10,16 +10,15 @@ import io.xmake.lang.xmake.language.XMakeLanguage
 
 class XMakeCodeStyleUiTest : XMakeTestCase() {
 
-    private fun registeredProvider(): XMakeCodeStyleSettingsProvider =
-        requireNotNull(LanguageCodeStyleSettingsProvider.forLanguage(XMakeLanguage.INSTANCE) as? XMakeCodeStyleSettingsProvider)
+    private fun registeredProvider(): LanguageCodeStyleSettingsProvider =
+        requireNotNull(LanguageCodeStyleSettingsProvider.forLanguage(XMakeLanguage))
 
     fun testRegisteredProviderOpensTheXmakeSettingsPage() {
         val provider = registeredProvider()
         val settings = CodeStyleSettingsManager.createTestSettings(null)
         val configurable = provider.createConfigurable(settings, CodeStyleSettingsManager.createTestSettings(settings))
         try {
-            assertSame(XMakeLanguage.INSTANCE, provider.language)
-            assertTrue(configurable is XMakeCodeStyleConfigurable)
+            assertSame(XMakeLanguage, provider.language)
             assertEquals("XMake Lua", configurable.displayName)
             assertEquals("reference.settingsdialog.codestyle.xmake", configurable.helpTopic)
             assertNotNull(configurable.createComponent())
@@ -32,8 +31,8 @@ class XMakeCodeStyleUiTest : XMakeTestCase() {
 
     fun testRegisteredProviderKeepsIndentEditorsIndependent() {
         val provider = registeredProvider()
-        val first = provider.indentOptionsEditor
-        val second = provider.indentOptionsEditor
+        val first = requireNotNull(provider.indentOptionsEditor)
+        val second = requireNotNull(provider.indentOptionsEditor)
         assertTrue(first is SmartIndentOptionsEditor)
         assertTrue(second is SmartIndentOptionsEditor)
         assertNotSame(first, second)
@@ -96,7 +95,7 @@ class XMakeCodeStyleUiTest : XMakeTestCase() {
     }
 
     private fun CodeStyleSettings.xmakeIndent() =
-        requireNotNull(getCommonSettings(XMakeLanguage.INSTANCE).indentOptions)
+        requireNotNull(getCommonSettings(XMakeLanguage).indentOptions)
 
     private companion object {
         val DEFAULT_SAMPLE = """

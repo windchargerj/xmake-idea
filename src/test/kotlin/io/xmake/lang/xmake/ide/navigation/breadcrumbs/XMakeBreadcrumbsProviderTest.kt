@@ -3,7 +3,6 @@ package io.xmake.lang.xmake.ide.navigation.breadcrumbs
 import com.intellij.ui.breadcrumbs.BreadcrumbsUtil
 import com.intellij.xml.breadcrumbs.PsiFileBreadcrumbsCollector
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.language.XMakeLanguage
 
 /** The path the bar shows above the editor, from the file to the caret. */
 class XMakeBreadcrumbsProviderTest : XMakeTestCase() {
@@ -157,36 +156,39 @@ class XMakeBreadcrumbsProviderTest : XMakeTestCase() {
         )
     }
 
-    fun testTheProviderAnswersForTheLanguage() {
-        val provider = BreadcrumbsUtil.getInfoProvider(XMakeLanguage.INSTANCE)
+    fun testRegisteredProviderNamesTheFile() {
+        val file = configureXMakeLua("""target("core")""")
+        val provider = requireNotNull(BreadcrumbsUtil.getInfoProvider(file.language))
 
-        requireNotNull(provider)
-        assertEquals(XMakeBreadcrumbsProvider::class.java, provider.javaClass)
+        assertTrue(file.language in provider.languages)
+        assertTrue(provider.acceptElement(file))
+        assertEquals("xmake.lua", provider.getElementInfo(file))
     }
 
     /** A scope and a function stay pinned above the editor while scrolled; the file's first line
      *  would be pinned for nothing. */
+    @Suppress("UnstableApiUsage")
     fun testAScopeAndAFunctionArePinnedAndTheFileIsNot() {
         val file = configureXMakeLua(
             """
             target("core")
                 local function helper()
-                    return
+                    <caret>return
                 end
             target_end()
             """.trimIndent(),
         )
-        val provider = XMakeBreadcrumbsProvider()
+        val provider = requireNotNull(BreadcrumbsUtil.getInfoProvider(file.language))
+        val leaf = requireNotNull(file.findElementAt(myFixture.caretOffset))
+        val function = requireNotNull(provider.getParent(leaf))
+        val scope = requireNotNull(provider.getParent(function))
 
-        assertTrue(provider.acceptStickyElement(providerParentOf("helper", file)))
-        assertTrue(provider.acceptStickyElement(providerParentOf("core", file)))
+        assertEquals("helper", provider.getElementInfo(function))
+        assertEquals("target core", provider.getElementInfo(scope))
+        assertSame(file, provider.getParent(scope))
+        assertTrue(provider.acceptStickyElement(function))
+        assertTrue(provider.acceptStickyElement(scope))
         assertFalse(provider.acceptStickyElement(file))
-    }
-
-    private fun providerParentOf(text: String, file: com.intellij.psi.PsiFile): com.intellij.psi.PsiElement {
-        val provider = XMakeBreadcrumbsProvider()
-        val leaf = file.findElementAt(file.text.indexOf(text))!!
-        return generateSequence(provider.getParent(leaf)) { provider.getParent(it) }.first { provider.getElementInfo(it).contains(text) }
     }
 
     /** The crumbs the editor's own collector draws for the caret. */

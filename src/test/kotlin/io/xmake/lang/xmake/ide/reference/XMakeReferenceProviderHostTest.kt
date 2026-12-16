@@ -78,10 +78,11 @@ class XMakeReferenceProviderHostTest : XMakeTestCase() {
             local val<caret>ue = 1
             """
         }.editor {
-            val identifier = findIdentifierAtCaret(myFixture.caretOffset)
+            val leaf = requireNotNull(file.findElementAt(myFixture.caretOffset))
 
-            assertTrue(ContributedReferenceHost::class.java.isInstance(identifier))
-            assertFalse(PsiNamedElement::class.java.isInstance(identifier))
+            assertTrue(leaf is ContributedReferenceHost)
+            assertFalse(leaf is PsiNamedElement)
+            assertTrue(leaf.references.isEmpty())
         }
     }
 
