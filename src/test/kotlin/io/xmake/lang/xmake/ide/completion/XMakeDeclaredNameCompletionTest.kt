@@ -183,6 +183,39 @@ class XMakeDeclaredNameCompletionTest : XMakeTestCase() {
         hides("fast_debug", "fast_release")
     }
 
+    fun testSparseDependencyTableBecomesOptionsOnlyInLastPosition() = code {
+        """
+        target("lib_core")
+        target("lib_util")
+        target("app")
+            add_deps({["1"] = "lib_util", [3] = "lib_<caret>core"})
+            add_deps({[3] = (("lib_core"))}, {public = true})
+        """
+    }.editor {
+        assertNull(file.findReferenceAt(caretOffset))
+        completeBasic().hides("lib_core", "lib_util")
+
+        editor.caretModel.moveToOffset(file.text.lastIndexOf("lib_core") + "lib_".length)
+        assertEquals(file.text.indexOf("\"lib_core\""), file.findReferenceAt(caretOffset)?.resolve()?.textOffset)
+        completeBasic().shows("lib_core", "lib_util")
+    }
+
+    fun testDependencyCompletionSkipsConcatenationButIncludesIndicesAfterAGap() = code {
+        """
+        target("lib_core")
+        target("lib_util")
+        target("app")
+            add_deps(("lib_<caret>") .. "core")
+            add_deps(({[(1)] = "lib_util", [5] = ("lib_core"), ["5"] = "lib_util"}))
+        """
+    }.editor {
+        completeBasic().hides("lib_core", "lib_util")
+        assertNull(file.findReferenceAt(file.text.lastIndexOf("lib_util") + 1))
+
+        editor.caretModel.moveToOffset(file.text.lastIndexOf("lib_core") + "lib_".length)
+        completeBasic().shows("lib_core", "lib_util")
+    }
+
     fun testRequireConfsCompletesPackagesAfterTheFirstArgument() = code {
         """
         package("local_png")
@@ -193,6 +226,23 @@ class XMakeDeclaredNameCompletionTest : XMakeTestCase() {
         """
     }.completion {
         shows("local_png", "local_zip")
+    }
+
+    fun testRequireConfsWithExpansionDisabledKeepsOnlyTheScalarPackageName() = code {
+        """
+        package("local_png")
+        package_end()
+        package("local_zip")
+        package_end()
+        add_requireconfs(("local_png"), {"local_<caret>zip"}, ({[("expand")] = (false)}))
+        """
+    }.editor {
+        assertNull(file.findReferenceAt(caretOffset))
+        completeBasic().hides("local_png", "local_zip")
+
+        editor.caretModel.moveToOffset(file.text.lastIndexOf("local_png") + "local_".length)
+        assertEquals(file.text.indexOf("\"local_png\""), file.findReferenceAt(caretOffset)?.resolve()?.textOffset)
+        completeBasic().shows("local_png", "local_zip")
     }
 
     fun testHelperUsesTheCallingOptionsDependencies() {

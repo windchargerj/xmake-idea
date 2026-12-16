@@ -36,24 +36,24 @@ internal class ArgumentContextDetector(private val site: CompletionSite) {
             token?.node ?: leaf, LuaArgs::class.java, false, LuaFunctionBody::class.java,
         ) ?: return null
         val fields = TableFields.around(leaf)
-        val table = fields?.callArgument()
-        // In a mixed table, only the positional strings are names.
-        if (fields != null && token?.literal == true && args.calledFunction?.name in XMakeDeclaredNameArguments.apis) {
-            val call = args.resolveArgumentCallForCompletion { site.completionView } ?: return null
-            if (args.declaredNameValues().any { it.textRange == token.node.textRange }) {
-                return argumentValue(call, token, args.ordinalAt(token.node, offset))
-            }
-            if (table?.args !== args) return null
-            return optionTableContext(fields, call, token, arrayValue = null)
+        val table = fields?.callArgument()?.takeIf { it.args === args }
+        if (table == null && token == null) return null
+        val nameLiteral = token?.takeIf { it.literal && args.calledFunction?.name in XMakeDeclaredNameArguments.apis }
+        if (nameLiteral == null && table?.position == 1 && args.firstInvocation != null) {
+            val scope = ScopeTable.forCompletion(leaf, offset)
+            if (scope != null) return scopeTableContext(scope, token)
         }
 
-        if (fields != null && table != null && table.args === args) {
-            if (table.position == 1 && args.firstInvocation != null) {
-                val scope = ScopeTable.forCompletion(leaf, offset)
-                if (scope != null) return scopeTableContext(scope, token)
+        val call = args.resolveArgumentCallForCompletion { site.completionView } ?: return null
+        if (nameLiteral != null) {
+            if (args.declaredNameValues().any { it === nameLiteral.node }) {
+                return argumentValue(call, nameLiteral, table?.position ?: args.ordinalAt(nameLiteral.node, offset))
             }
+            if (fields == null || table == null) return null
+            return optionTableContext(fields, call, nameLiteral, arrayValue = null)
+        }
 
-            val call = args.resolveArgumentCallForCompletion { site.completionView } ?: return null
+        if (fields != null && table != null) {
             val arrayValue = if (token != null && fields.keyedFields.isEmpty()) {
                 argumentValue(call, token, table.position)
             } else null
@@ -65,7 +65,6 @@ internal class ArgumentContextDetector(private val site: CompletionSite) {
         // A table nested inside a keyed field is not an array argument of the outer call.
         val field = if (fields == null) null else TableFields.fieldAround(token.node)
         if (field != null && PsiTreeUtil.isAncestor(args, field, false)) return null
-        val call = args.resolveArgumentCallForCompletion { site.completionView } ?: return null
         return argumentValue(call, token, args.ordinalAt(token.node, offset))
     }
 
