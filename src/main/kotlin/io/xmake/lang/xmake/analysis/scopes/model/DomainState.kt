@@ -21,7 +21,6 @@ data class DomainState(
 
 /** Position queries expose the primary scope. Semantic queries use the whole [lookupView]. */
 data class DomainRegion(
-    val id: String,
     val location: SemanticLocation? = null,
     val lookupView: ApiLookupView,
     val evidenceSource: DomainEvidenceSource = DomainEvidenceSource.UNKNOWN,
@@ -32,10 +31,6 @@ data class DomainRegion(
 
     val rangeStartOffset: Int? get() = location?.rangeStartOffset
     val rangeEndOffset: Int? get() = location?.rangeEndOffset
-
-    init {
-        require(id.isNotBlank()) { "id must not be blank" }
-    }
 }
 
 enum class DomainEvidenceSource {

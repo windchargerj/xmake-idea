@@ -45,9 +45,8 @@ class ApiLookupViewTest : TestCase() {
 
     fun testLookupContextForStructuralEntryUsesParentRegion() {
         val regions = listOf(
-            region("description", 0, 100, DomainKind.DESCRIPTION, DomainRoot.Global),
+            region(0, 100, DomainKind.DESCRIPTION, DomainRoot.Global),
             region(
-                id = "target",
                 start = 10,
                 end = 50,
                 domain = DomainKind.CONFIGURATION,
@@ -72,9 +71,8 @@ class ApiLookupViewTest : TestCase() {
      *  inside a region that ends there. */
     fun testLookupContextForStructuralEntryKeepsARegionOpenUpToTheEndOfItsRegions() {
         val regions = listOf(
-            region("description", 0, 100, DomainKind.DESCRIPTION, DomainRoot.Global),
+            region(0, 100, DomainKind.DESCRIPTION, DomainRoot.Global),
             region(
-                id = "target",
                 start = 10,
                 end = 100,
                 domain = DomainKind.CONFIGURATION,
@@ -95,9 +93,8 @@ class ApiLookupViewTest : TestCase() {
 
     fun testLookupContextForNestedStructuralEntryUsesContainingConfigurationRegion() {
         val regions = listOf(
-            region("description", 0, 100, DomainKind.DESCRIPTION, DomainRoot.Global),
+            region(0, 100, DomainKind.DESCRIPTION, DomainRoot.Global),
             region(
-                id = "target",
                 start = 10,
                 end = 80,
                 domain = DomainKind.CONFIGURATION,
@@ -105,7 +102,6 @@ class ApiLookupViewTest : TestCase() {
                 configurationScopeKind = ConfigurationScopeKind.TARGET
             ),
             region(
-                id = "option",
                 start = 20,
                 end = 40,
                 domain = DomainKind.CONFIGURATION,
@@ -126,7 +122,7 @@ class ApiLookupViewTest : TestCase() {
     }
 
     fun testLookupContextForNonStructuralEntryReturnsNull() {
-        val regions = listOf(region("description", 0, 100, DomainKind.DESCRIPTION, DomainRoot.Global))
+        val regions = listOf(region(0, 100, DomainKind.DESCRIPTION, DomainRoot.Global))
 
         val view = LookupContext.forStructuralEntry(
             entryName = "set_project",
@@ -139,7 +135,6 @@ class ApiLookupViewTest : TestCase() {
     }
 
     private fun region(
-        id: String,
         start: Int,
         end: Int,
         domain: DomainKind,
@@ -147,7 +142,6 @@ class ApiLookupViewTest : TestCase() {
         configurationScopeKind: ConfigurationScopeKind? = null
     ): DomainRegion =
         DomainRegion(
-            id = id,
             location = SemanticLocation(fileIdentity, offset = start, rangeStartOffset = start, rangeEndOffset = end),
             lookupView = when (domain) {
                 DomainKind.DESCRIPTION -> ApiLookupView.Direct(ExecutionScope.Description(root))

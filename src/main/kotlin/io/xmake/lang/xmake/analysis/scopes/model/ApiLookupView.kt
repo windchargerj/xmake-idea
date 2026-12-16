@@ -11,6 +11,15 @@ sealed class ApiLookupView {
         override val possibleScopes = listOf(primary)
     }
 
+    /** Different environments can reach the same statement without a function call. */
+    data class Branches(override val possibleScopes: List<ExecutionScope>) : ApiLookupView() {
+        init {
+            require(possibleScopes.size > 1)
+        }
+
+        override val primary get() = possibleScopes.first()
+    }
+
     data class Callers(override val possibleScopes: List<ExecutionScope>) : ApiLookupView() {
         init {
             require(possibleScopes.isNotEmpty())

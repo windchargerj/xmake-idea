@@ -16,56 +16,39 @@ import junit.framework.TestCase
 class FileScopeTest : TestCase() {
 
     fun testRegionsAtOrdersMostSpecificRegionsFirst() {
-        val scope = FileScope(
-            fileIdentity = fileIdentity,
-            regions = listOf(
-                region("description", 0, 100, DomainKind.DESCRIPTION, DomainRoot.Global),
-                region(
-                    id = "target",
-                    start = 10,
-                    end = 50,
-                    domain = DomainKind.CONFIGURATION,
-                    root = DomainRoot.Namespace("target"),
-                    configurationScopeKind = ConfigurationScopeKind.TARGET
-                ),
-                region("script", 20, 30, DomainKind.SCRIPT, DomainRoot.Global)
-            )
+        val description = region(0, 100, ExecutionScope.Description())
+        val target = region(
+            10, 50, ExecutionScope.Configuration(setOf(ConfigurationScopeKind.TARGET), DomainRoot.Namespace("target"))
         )
+        val script = region(20, 30, ExecutionScope.Script())
+        val scope = FileScope(fileIdentity, listOf(description, target, script))
 
-        assertEquals(
-            listOf("script", "target", "description"),
-            scope.regionsAt(25).map { it.id }
-        )
-        assertEquals("target", scope.enclosingConfigurationRegion(25)?.id)
+        assertEquals(listOf(script, target, description), scope.regionsAt(25))
+        assertEquals(target, scope.enclosingConfigurationRegion(25))
     }
 
     fun testEqualRangesUseTheSamePriorityForRegionAndStateAtEof() {
-        val regions = listOf(
-            region("description", 0, 50, DomainKind.DESCRIPTION, DomainRoot.Global),
-            region("namespace", 0, 50, DomainKind.DESCRIPTION, DomainRoot.Namespace("demo")),
-            region("target", 0, 50, DomainKind.CONFIGURATION, DomainRoot.Global, ConfigurationScopeKind.TARGET),
-            region("hook", 0, 50, DomainKind.SCRIPT, DomainRoot.Global)
-        )
-        val scope = FileScope(fileIdentity, regions)
-        assertEquals(listOf("hook", "target", "namespace", "description"), scope.regionsAt(50).map { it.id })
+        val description = region(0, 50, ExecutionScope.Description())
+        val namespace = region(0, 50, ExecutionScope.Description(DomainRoot.Namespace("demo")))
+        val target = region(0, 50, ExecutionScope.Configuration(setOf(ConfigurationScopeKind.TARGET)))
+        val hook = region(0, 50, ExecutionScope.Script())
+        val scope = FileScope(fileIdentity, listOf(description, namespace, target, hook))
+
+        assertEquals(listOf(hook, target, namespace, description), scope.regionsAt(50))
         val state = scope.stateAt(50)
-        assertEquals("hook", scope.regionAt(50).id)
-        assertEquals("hook", state.region.id)
+        assertEquals(hook, scope.regionAt(50))
+        assertEquals(hook, state.region)
         assertEquals(DomainKind.SCRIPT, state.primaryScope.domain)
         assertEquals(50, state.location.offset)
     }
 
     fun testEndOffsetBelongsOnlyToFileEndingRegion() {
-        val scope = FileScope(
-            fileIdentity = fileIdentity,
-            regions = listOf(
-                region("description", 0, 100, DomainKind.DESCRIPTION, DomainRoot.Global),
-                region("script", 20, 50, DomainKind.SCRIPT, DomainRoot.Global)
-            )
-        )
+        val description = region(0, 100, ExecutionScope.Description())
+        val script = region(20, 50, ExecutionScope.Script())
+        val scope = FileScope(fileIdentity, listOf(description, script))
 
-        assertEquals(listOf("description"), scope.regionsAt(100).map { it.id })
-        assertEquals(listOf("description"), scope.regionsAt(50).map { it.id })
+        assertEquals(listOf(description), scope.regionsAt(100))
+        assertEquals(listOf(description), scope.regionsAt(50))
     }
 
     fun testStateAtUsesUnknownDescriptionFallbackOutsideKnownRegions() {
@@ -77,9 +60,8 @@ class FileScopeTest : TestCase() {
         assertEquals(DomainRoot.Unknown, state.primaryScope.root)
         assertEquals(DomainEvidenceSource.PARSED, state.region.evidenceSource)
         assertEquals(fileIdentity, state.location.fileIdentity)
-        assertTrue(state.region.id.isNotBlank())
-        assertEquals(state.region.id, scope.regionAt(12).id)
-        assertFalse(state.region.id == scope.regionAt(13).id)
+        assertEquals(state.region, scope.regionAt(12))
+        assertEquals(13, scope.stateAt(13).location.offset)
         assertEquals(12, state.location.offset)
         assertEquals(12, state.location.rangeStartOffset)
         assertEquals(12, state.location.rangeEndOffset)
@@ -101,7 +83,7 @@ class FileScopeTest : TestCase() {
     fun testScriptSearchRootRangeAtChoosesSmallestContainingRange() {
         val scope = FileScope(
             fileIdentity = fileIdentity,
-            regions = listOf(region("description", 0, 100, DomainKind.DESCRIPTION, DomainRoot.Global)),
+            regions = listOf(region(0, 100, ExecutionScope.Description())),
             scriptSearchRootRanges = listOf(
                 TextSpan(0, 100),
                 TextSpan(20, 60),
@@ -113,23 +95,10 @@ class FileScopeTest : TestCase() {
         assertEquals(TextSpan(0, 100), scope.scriptSearchRootRangeAt(100))
     }
 
-    private fun region(
-        id: String,
-        start: Int,
-        end: Int,
-        domain: DomainKind,
-        root: DomainRoot,
-        configurationScopeKind: ConfigurationScopeKind? = null
-    ): DomainRegion =
+    private fun region(start: Int, end: Int, scope: ExecutionScope): DomainRegion =
         DomainRegion(
-            id = id,
             location = SemanticLocation(fileIdentity, offset = start, rangeStartOffset = start, rangeEndOffset = end),
-            lookupView = when (domain) {
-                DomainKind.DESCRIPTION -> ApiLookupView.Direct(ExecutionScope.Description(root))
-                DomainKind.CONFIGURATION -> ApiLookupView.configuration(requireNotNull(configurationScopeKind), root)
-                DomainKind.SCRIPT -> ApiLookupView.Direct(ExecutionScope.Script(root))
-                DomainKind.UNKNOWN -> ApiLookupView.Direct(ExecutionScope.Unknown)
-            },
+            lookupView = ApiLookupView.Direct(scope),
             evidenceSource = DomainEvidenceSource.PARSED
         )
 

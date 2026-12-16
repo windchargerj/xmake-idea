@@ -27,8 +27,13 @@ data class FileScope(
     fun regionsAt(offset: Int): List<DomainRegion> =
         DomainRegionSelection.regionsAt(regions, offset, fileEndOffset)
 
-    internal fun enclosingConfigurationRegion(offset: Int): DomainRegion? =
-        regionsAt(offset).firstOrNull { it.domain == DomainKind.CONFIGURATION }
+    /** A script can borrow its enclosing configuration. A description root hides any saved
+     *  configuration, and different branches must agree before an import can bind to it. */
+    internal fun enclosingConfigurationRegion(offset: Int): DomainRegion? {
+        val region = regionsAt(offset).firstOrNull { it.domain != DomainKind.SCRIPT } ?: return null
+        val view = region.lookupView
+        return region.takeIf { view.primary.isConfiguration && view.allScopes { it == view.primary } }
+    }
 
     fun scriptSearchRootRangeAt(offset: Int): TextSpan? =
         scriptSearchRootRanges
@@ -39,7 +44,6 @@ data class FileScope(
     fun regionAt(offset: Int): DomainRegion =
         DomainRegionSelection.innermostAt(regions, offset, fileEndOffset)
             ?: DomainRegion(
-                id = "${fileIdentity.value}:$offset:$offset",
                 location = null,
                 lookupView = ApiLookupView.Direct(ExecutionScope.Description(DomainRoot.Unknown)),
                 evidenceSource = DomainEvidenceSource.PARSED

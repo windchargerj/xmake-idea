@@ -214,7 +214,7 @@ class XMakeCompletionContributorTest : XMakeTestCase() {
         )
     }
 
-    fun testConditionalTargetScopePersistsAfterBlockEnd() {
+    fun testConditionalTargetOffersBothTargetAndRootCompletionsAfterBlockEnd() {
         code {
             """
             if is_arch("arm") then
@@ -225,8 +225,35 @@ class XMakeCompletionContributorTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         }.completion {
-            shows("add_defines", "add_files", "set_kind", "target_end")
+            // Target defaults are also legal at the root. The end and root-only APIs distinguish the paths.
+            shows("add_defines", "add_files", "set_kind")
+            shows("target_end", "set_project", "add_requires")
+            hides("namespace_end", "option_end")
+        }
+    }
+
+    fun testAlwaysTakenTargetBranchOffersOnlyTheTargetEnd() {
+        code {
+            """
+            if true then target("test") end
+            <caret>
+            target_end()
+            """.trimIndent()
+        }.completion {
+            shows("set_kind", "target_end")
             hides("set_project", "add_requires", "namespace_end")
+        }
+    }
+
+    fun testSkippedTargetBranchKeepsRootCompletionsWithoutTargetEnd() {
+        code {
+            """
+            if false then target("test") end
+            <caret>
+            """.trimIndent()
+        }.completion {
+            shows("set_kind", "set_project", "add_requires")
+            hides("target_end", "namespace_end")
         }
     }
 
