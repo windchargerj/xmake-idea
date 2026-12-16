@@ -11,7 +11,6 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.TrustedProjectsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.XMAKE_APIS_FIXTURE_V3_1_2_NAME
@@ -29,6 +28,7 @@ import io.xmake.project.XMakeInfoActivity
 import io.xmake.project.XMakeInfoChange
 import io.xmake.project.XMakeInfoManager
 import io.xmake.project.XMakeSettings
+import io.xmake.project.awaitInitialDirectoryResolution
 import io.xmake.project.context.XMakeCommandEnvironment
 import io.xmake.project.context.XMakeRuntimeContext
 import io.xmake.project.context.runtimeContext
@@ -45,6 +45,7 @@ import io.xmake.project.toolkit.ToolkitHostType
 import io.xmake.project.toolkit.ToolkitListener
 import io.xmake.project.toolkit.XMakeVersionRefusal
 import io.xmake.project.toolkit.XMakeVersionRefusalException
+import io.xmake.project.withInitiallyUntrustedProject
 import io.xmake.project.xmakeSettings
 import io.xmake.run.XMakeRunConfigurationType
 import io.xmake.run.command.RemotePathMapper
@@ -62,26 +63,28 @@ import kotlinx.serialization.json.JsonPrimitive
 
 class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
 
+    private val catalogLifetime = Disposer.newDisposable()
+    private lateinit var previousProfiles: List<XMakeBuildProfile>
     private lateinit var source: XMakeRuntimeCatalogService
     private lateinit var previousTrigger: XMakeCatalogRefreshTrigger
     private var previousAutoPopup = false
 
     override fun setUp() {
         super.setUp()
+        previousProfiles = project.xmakeBuildProfiles.profiles
         previousTrigger = project.xmakeSettings.catalogRefreshTrigger
         previousAutoPopup = CodeInsightSettings.getInstance().AUTO_POPUP_JAVADOC_INFO
         CodeInsightSettings.getInstance().AUTO_POPUP_JAVADOC_INFO = false
         source = XMakeRuntimeCatalogService(project)
-        Disposer.register(testRootDisposable, source)
+        Disposer.register(catalogLifetime, source)
     }
 
     override fun tearDown() {
         try {
             CodeInsightSettings.getInstance().AUTO_POPUP_JAVADOC_INFO = previousAutoPopup
             XMakeSettings.getInstance(project).catalogRefreshTrigger(previousTrigger)
-            // The framework keeps the project, and with it its profile manager, between the
-            // tests of a class: a profile this class wrote would answer the next test.
-            project.xmakeBuildProfiles.replaceProfiles(listOf(XMakeBuildProfile.createDefault(project)))
+            Disposer.dispose(catalogLifetime)
+            project.xmakeBuildProfiles.replaceProfiles(previousProfiles)
         } finally {
             super.tearDown()
         }
@@ -97,27 +100,14 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
     /** Project-wide notifications belong to the installed service. Leave the descriptor's
      *  binding intact for tests of the platform service itself. */
     private fun installProjectCatalog(engineListener: XMakeEngineListener? = null) {
-        project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, source, testRootDisposable)
+        project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, source, catalogLifetime)
         if (engineListener != null) {
-            project.registerOrReplaceServiceInstance(XMakeEngineListener::class.java, engineListener, testRootDisposable)
-        }
-    }
-
-    private fun withInitiallyUntrustedProject(test: () -> Unit) {
-        val wasTrusted = TrustedProjects.isProjectTrusted(project)
-        TrustedProjectsTestUtil.withTrustedProjectsCheckEnabled {
-            try {
-                TrustedProjects.setProjectTrusted(project, false)
-                assertFalse(TrustedProjects.isProjectTrusted(project))
-                test()
-            } finally {
-                TrustedProjects.setProjectTrusted(project, wasTrusted)
-            }
+            project.registerOrReplaceServiceInstance(XMakeEngineListener::class.java, engineListener, catalogLifetime)
         }
     }
 
     fun testAnUntrustedProjectDoesNotQueueADumpUntilTrusted() {
-        withInitiallyUntrustedProject {
+        project.withInitiallyUntrustedProject {
             val requests = source.refreshesAskedForCount
 
             installProjectCatalog()
@@ -135,7 +125,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
      *  no attempt is recorded. Trusted, the refresh runs and stops where this project has no
      *  xmake selected, which is that failure and no dump either. */
     fun testAnUntrustedProjectRunsNoDumpAndTrustStartsTheRefresh() {
-        withInitiallyUntrustedProject {
+        project.withInitiallyUntrustedProject {
             assertTrue(source.apiCatalog() is CatalogSnapshot.Unavailable)
             source.requestRefresh()
             PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
@@ -145,11 +135,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
             assertEquals("Not refreshed yet.", source.lastRefreshResult())
 
             TrustedProjects.setProjectTrusted(project, true)
-            val deadline = System.currentTimeMillis() + 10_000
-            while (source.refreshPending && System.currentTimeMillis() < deadline) {
-                PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-                Thread.sleep(20)
-            }
+            awaitRefreshSettled()
 
             assertTrue(source.editorsShowNoXmake())
             assertEquals(
@@ -477,7 +463,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         project.registerOrReplaceServiceInstance(
             XMakeCatalogSource::class.java,
             fake,
-            testRootDisposable,
+            catalogLifetime,
         )
 
         assertSame(fake, project.service<XMakeCatalogSource>())
@@ -608,69 +594,31 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
      *  answers once more. */
     fun testABurstOfRefreshRequestsAnswersOnceAndANewerRequestAnswersAgain() {
         installProjectCatalog()
-        val told = ConcurrentLinkedQueue<String>()
-        project.messageBus.connect(testRootDisposable).subscribe(
+        project.awaitInitialDirectoryResolution()
+        awaitRefreshSettled()
+
+        var notifications = 0
+        project.messageBus.connect(catalogLifetime).subscribe(
             XMakeCatalogRefreshed.TOPIC,
-            XMakeCatalogRefreshed.Listener { told += source.lastRefreshResult() },
+            XMakeCatalogRefreshed.Listener { notifications++ },
         )
-        awaitAnnouncementsSettled()
-        awaitRefreshSettled()
-        awaitTold(told, 0)
-        told.clear()
+
+        repeat(3) { source.requestRefresh() }
+        awaitRefreshSettled { notifications >= 1 }
+        assertEquals("a burst of requests answers once", 1, notifications)
 
         source.requestRefresh()
-        source.requestRefresh()
-        source.requestRefresh()
-        awaitRefreshSettled()
-        awaitTold(told, 1)
-        assertEquals("a burst of requests answers once", 1, told.size)
-
-        source.requestRefresh()
-        awaitRefreshSettled()
-        awaitTold(told, 2)
-        assertEquals("a newer request answers again", 2, told.size)
+        awaitRefreshSettled { notifications >= 2 }
+        assertEquals("a newer request answers again", 2, notifications)
     }
 
-    /** Waits until the topic told [count] refreshes, then for a while longer: the topic is told
-     *  on the UI thread, after the answer that tells it has ended, and one more answer of the
-     *  same burst would tell one more. */
-    private fun awaitTold(told: ConcurrentLinkedQueue<String>, count: Int) {
-        val deadline = System.currentTimeMillis() + 10_000
-        while (told.size < count && System.currentTimeMillis() < deadline) {
-            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-            Thread.sleep(20)
-        }
-        val quiet = System.currentTimeMillis() + 700
-        while (System.currentTimeMillis() < quiet) {
-            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-            Thread.sleep(20)
-        }
-    }
-
-    /** Waits until no information change was announced for a while, then for the refresh one
-     *  may have asked for: a toolkit detection that answers late announces a change of its
-     *  own, and the burst test counts the refreshes of the requests it makes itself. */
-    private fun awaitAnnouncementsSettled() {
-        var lastAnnounced = System.currentTimeMillis()
-        project.messageBus.connect(testRootDisposable).subscribe(
-            XMakeInfoManager.TOPIC,
-            XMakeInfoManager.Listener { lastAnnounced = System.currentTimeMillis() },
-        )
-        val deadline = System.currentTimeMillis() + 30_000
-        while (System.currentTimeMillis() - lastAnnounced < 1_500 && System.currentTimeMillis() < deadline) {
-            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-            Thread.sleep(50)
-        }
-    }
-
-    /** Waits for the refresh xmake was asked for to answer. */
-    private fun awaitRefreshSettled() {
-        val deadline = System.currentTimeMillis() + 10_000
-        while (source.refreshPending && System.currentTimeMillis() < deadline) {
-            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-            Thread.sleep(20)
-        }
-        assertFalse("the refresh never settled", source.refreshPending)
+    private fun awaitRefreshSettled(published: () -> Boolean = { true }) {
+        PlatformTestUtil.waitWithEventsDispatching("the catalog refresh or its publication did not finish", {
+            !source.refreshPending && published()
+        }, 10)
+        // The worker queues its publication before clearing refreshPending. Deliver
+        // it before counting messages or advancing the generation with a new request.
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
     }
 
     fun testTheSameEngineFromANewInstallationReplacesTheWaitingDialect() {
@@ -754,34 +702,28 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
     /** A refresh that failed before any answer names the project's refusal of the xmake
      *  version, and the editors get no catalog. */
     fun testAVersionRefusalIsToldAsSuch() {
-        val nothingHeld = XMakeRuntimeCatalogService(project)
-        Disposer.register(testRootDisposable, nothingHeld)
-
-        nothingHeld.recordApiFailure(
-            nothingHeld.nextApiGeneration(),
+        source.recordApiFailure(
+            source.nextApiGeneration(),
             XMakeCatalogRefreshFailureKind.VERSION_REFUSAL,
         )
 
         assertEquals(
             "Last refresh failed (the project requires a newer xmake); no API catalog until a refresh succeeds.",
-            nothingHeld.lastRefreshResult(),
+            source.lastRefreshResult(),
         )
     }
 
     /** A build profile that names no xmake and an xmake process that could not start are two
      *  failures, and the settings page tells which one the last refresh was. */
     fun testAMissingXmakeIsToldApartFromAProcessThatCouldNotStart() {
-        val nothingHeld = XMakeRuntimeCatalogService(project)
-        Disposer.register(testRootDisposable, nothingHeld)
-
-        nothingHeld.recordApiFailure(
-            nothingHeld.nextApiGeneration(),
+        source.recordApiFailure(
+            source.nextApiGeneration(),
             XMakeCatalogRefreshFailureKind.PROCESS_CREATION,
         )
 
         assertEquals(
             "Last refresh failed (the xmake process could not start); no API catalog until a refresh succeeds.",
-            nothingHeld.lastRefreshResult(),
+            source.lastRefreshResult(),
         )
     }
 
@@ -845,7 +787,6 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         assertSame(source, project.service<XMakeCatalogSource>())
         source.requestRefresh()
         awaitRefreshSettled()
-        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
         assertTrue(source.editorsShowNoXmake())
         assertEquals("losing the toolkit withdraws the engine once", listOf(true), engineChangesOnEdt.toList())
     }
@@ -856,7 +797,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         awaitRefreshSettled()
         source.recordApiSuccess(source.nextApiGeneration(), XMakeApis(xmakeVersion = "xmake of this test"))
         val told = ConcurrentLinkedQueue<String>()
-        project.messageBus.connect(testRootDisposable).subscribe(
+        project.messageBus.connect(catalogLifetime).subscribe(
             XMakeCatalogRefreshed.TOPIC,
             XMakeCatalogRefreshed.Listener { told += source.lastRefreshResult() },
         )
@@ -864,13 +805,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         source.requestRefresh()
         val expected =
             "Last refresh failed (no build profile selects an xmake); the previous answer is still in use."
-        val deadline = System.currentTimeMillis() + 10_000
-        while (expected !in told && System.currentTimeMillis() < deadline) {
-            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-            Thread.sleep(20)
-        }
-
-        assertTrue(expected in told)
+        awaitRefreshSettled { expected in told }
         assertTrue(source.editorsShowNoXmake())
         assertEquals(expected, source.lastRefreshResult())
     }
