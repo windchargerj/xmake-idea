@@ -33,6 +33,16 @@ internal class DescriptionModel(
         fileLoads.first().source.psi to DescriptionBindings.merge(fileLoads.map { it.editorBindings })
     }
 
+    private val declarationsWithAmbiguousCalls by lazy {
+        buildSet {
+            for (bindings in editorBindingsByFile.values) {
+                for (targets in bindings.calls.values) {
+                    if (targets.isAmbiguous) addAll(targets.luaDeclarations)
+                }
+            }
+        }
+    }
+
     fun bindingsFor(file: PsiFile): DescriptionBindings = editorBindingsByFile[file] ?: DescriptionBindings.EMPTY
 
     fun originsOf(call: LuaFunctionCall): Set<VirtualFile> = includeOrigins[call].orEmpty()
@@ -72,10 +82,19 @@ internal class DescriptionModel(
     companion object {
         private val KEY = Key.create<CachedValue<DescriptionModel>>("xmake.description.project")
 
+        /** Only observed executions can disagree. Unvisited and recovery sites have no such evidence. */
+        fun isAmbiguousCall(call: LuaFunctionCall): Boolean {
+            val model = forPlace(call) ?: return false
+            return model.bindingsFor(call.containingFile).calls[call]?.isAmbiguous == true
+        }
+
+        fun hasAmbiguousCallsFor(declaration: LuaIdentifier): Boolean =
+            forPlace(declaration)?.declarationsWithAmbiguousCalls?.contains(declaration) == true
+
         /** A repeated call site remains a builtin candidate if any load used it as one. */
         fun isAlwaysShadowed(call: LuaFunctionCall): Boolean {
             val bindings = forPlace(call)?.bindingsFor(call.containingFile) ?: DescriptionBindings.EMPTY
-            return !bindings[call].builtin
+            return bindings.builtinCandidate(call) == null
         }
 
         fun forPlace(place: PsiElement): DescriptionModel? {

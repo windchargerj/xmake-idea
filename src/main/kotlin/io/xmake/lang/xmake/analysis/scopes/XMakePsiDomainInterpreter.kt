@@ -15,6 +15,7 @@ import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
 import io.xmake.lang.xmake.analysis.calls.CallBindings
 import io.xmake.lang.xmake.analysis.calls.ConfigurationEntryCallParser
 import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
+import io.xmake.lang.xmake.analysis.calls.ScopeOnReturn
 import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
@@ -152,9 +153,8 @@ internal class XMakePsiDomainInterpreter private constructor(
 
     private fun Cursor.visitDescriptionStatement(statement: LuaStatement) {
         val call = statement.call ?: return visitChildren(statement)
-        val targets = bindings[call]
-        if (!targets.builtin) return visitChildren(statement)
-        if (!targets.lua) return visitBuiltin(statement, call, targets)
+        val targets = bindings.builtinCandidate(call) ?: return visitChildren(statement)
+        if (!targets.mayCallLua) return visitBuiltin(statement, call, targets)
 
         // The same statement can open a scope on one load and be ordinary Lua on another.
         val branch = Cursor(flow, conditional = true)
@@ -175,7 +175,7 @@ internal class XMakePsiDomainInterpreter private constructor(
 
                 enter(statement, flow.configure(entry, range.startOffset))
                 visitChildren(statement)
-                if (entry.closesScopeOnReturn || targets.closesScope) {
+                if (entry.closesScopeOnReturn || ScopeOnReturn.CLOSE in targets.namedBodyReturns) {
                     closeEntry(targets, flow.clearConfiguration(), range.endOffset)
                 }
             }
@@ -191,7 +191,9 @@ internal class XMakePsiDomainInterpreter private constructor(
                 val name = DomainRegionCalls.declaredName(call)
                 enter(statement, flow.enterNamespace(name, range.startOffset))
                 visitChildren(statement)
-                if (targets.closesScope || LuaCallArgumentShapes.argumentKind(call, 1) == LuaCallArgumentKind.FUNCTION) {
+                if (ScopeOnReturn.CLOSE in targets.namedBodyReturns ||
+                    LuaCallArgumentShapes.argumentKind(call, 1) == LuaCallArgumentKind.FUNCTION
+                ) {
                     closeEntry(targets, flow.leaveNamespace(opening = range.startOffset), range.endOffset)
                 }
             }
@@ -208,7 +210,7 @@ internal class XMakePsiDomainInterpreter private constructor(
     }
 
     private fun Cursor.closeEntry(targets: CallBindings, closed: DescriptionScopeFlow, end: Int) {
-        val next = if (targets.keepsScope) flow.join(listOf(flow, closed)) else closed
+        val next = if (ScopeOnReturn.KEEP_OPEN in targets.namedBodyReturns) flow.join(listOf(flow, closed)) else closed
         moveTo(next, end)
     }
 

@@ -30,7 +30,9 @@ internal object CallClassifier {
         context: ApiLookupView = LookupContext.forIdentifier(element),
         resolver: IdentifierResolution = IdentifierResolution(element, context),
     ): CallClassification? = when (resolver.callSyntax) {
-        LuaCallSyntax.PlainCall -> classifyUnqualified(element, context, resolver.visibleSymbol, CallSource.STABLE_PSI)
+        LuaCallSyntax.PlainCall -> resolver.plainCall?.let { call ->
+            classifyUnqualified(element, context, call.symbol, CallSource.STABLE_PSI)
+        }
         is LuaCallSyntax.MemberCall -> resolver.memberCall?.classification(CallSource.STABLE_PSI)
         LuaCallSyntax.ReceiverRoot, LuaCallSyntax.Qualifier -> null
         LuaCallSyntax.None -> classifyRecovered(element, context, resolver)

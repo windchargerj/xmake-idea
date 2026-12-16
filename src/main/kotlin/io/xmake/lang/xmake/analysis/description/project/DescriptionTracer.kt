@@ -159,8 +159,7 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
             }
         }
 
-        // The same expression can run many times. Navigation uses its first evaluation,
-        // including reads inside a function declared before the value it uses.
+        // Ordinary reads use the first evaluation. A call also records each callee before its arguments.
         private fun recordRead(name: LuaIdentifier) {
             val readsName = if (LuaIdentifierRoles.isFunctionCall(name)) {
                 !LuaIdentifierRoles.isMemberName(name)
@@ -223,7 +222,7 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
             val binding = bindingAtRead(identifier)
             if (binding != null) {
                 // Even an unknown or non-callable value hides the builtin.
-                recordBinding(occurrence, CallBindings.LUA)
+                recordBinding(occurrence, CallBindings.lua(binding))
                 return functionValue(binding)
             }
             if (!call.isXMakeCallCandidate()) return null
@@ -306,15 +305,15 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
         }
 
         private fun namedBody(call: LuaFunctionCall, binding: LuaIdentifier?): CallBindings {
-            if (binding == null) return CallBindings.UNCERTAIN
+            if (binding == null) return CallBindings.UNKNOWN_NAMED_BODY
             val write = localWrites[binding] ?: binding
-            val value = LuaWrites.forFile(write.containingFile)[write]?.value ?: return CallBindings.UNCERTAIN
-            val table = LuaStaticTableConstructors.table(value.unparenthesized()) ?: return CallBindings.UNCERTAIN
-            if (call.calleeName == DescriptionScopeCallClassifier.NAMESPACE_ENTRY_NAME) return CallBindings.PERSISTENT
+            val value = LuaWrites.forFile(write.containingFile)[write]?.value ?: return CallBindings.UNKNOWN_NAMED_BODY
+            val table = LuaStaticTableConstructors.table(value.unparenthesized()) ?: return CallBindings.UNKNOWN_NAMED_BODY
+            if (call.calleeName == DescriptionScopeCallClassifier.NAMESPACE_ENTRY_NAME) return CallBindings.KEEPS_SCOPE
             return when (ConfigurationEntryCallParser.tableBodyShape(table)) {
-                BodyShape.TABLE -> CallBindings.DICTIONARY
-                BodyShape.ARRAY -> CallBindings.PERSISTENT
-                else -> CallBindings.UNCERTAIN
+                BodyShape.TABLE -> CallBindings.CLOSES_SCOPE
+                BodyShape.ARRAY -> CallBindings.KEEPS_SCOPE
+                else -> CallBindings.UNKNOWN_NAMED_BODY
             }
         }
 

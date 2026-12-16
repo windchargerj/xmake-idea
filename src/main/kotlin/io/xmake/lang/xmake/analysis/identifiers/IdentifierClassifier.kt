@@ -36,7 +36,7 @@ internal class IdentifierClassifier(private val element: LuaIdentifier) {
 
         val classification = CallClassifier.classify(element, context, resolution)
             ?: classifyReference(resolution, context)
-        val apiCallContext = context.takeIf { isPlainApiCall(resolution) }
+        val apiCallContext = context.takeIf { resolution.plainCall?.isApiCandidate == true }
         return IdentifierFacts(classification, apiCallContext)
     }
 
@@ -48,15 +48,6 @@ internal class IdentifierClassifier(private val element: LuaIdentifier) {
         LuaIdentifierRoles.isParameter(element) -> LuaIdentifierKind.PARAMETER
         LuaIdentifierRoles.isTableKey(element) -> LuaIdentifierKind.TABLE_KEY
         else -> null
-    }
-
-    private fun isPlainApiCall(resolution: IdentifierResolution): Boolean {
-        if (resolution.callSyntax != LuaCallSyntax.PlainCall) return false
-        // A restricted API may have no visible binding. A Lua or imported binding takes precedence.
-        return when (resolution.visibleSymbol) {
-            null, is VisibleSymbol.BuiltinApi -> true
-            else -> false
-        }
     }
 
     private fun classifyReference(resolution: IdentifierResolution, context: ApiLookupView): IdentifierClassification? {

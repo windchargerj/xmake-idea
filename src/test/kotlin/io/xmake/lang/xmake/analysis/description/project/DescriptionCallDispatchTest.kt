@@ -230,8 +230,72 @@ class DescriptionCallDispatchTest : XMakeTestCase() {
         assertEquals(ReferenceTarget.Declaration(replacement), IdentifierReferenceQuery.resolve(after))
     }
 
+    fun testIncludedReplacementChangesTheSharedCallButNotTheFirstOrdinaryRead() {
+        val replacement = myFixture.addFileToProject("replacement/xmake.lua", "helper = function() second = 2 end")
+        val file = configureXMakeLua(
+            """
+            function use()
+                local saved = helper
+                helper()
+            end
+            function helper() first = 1 end
+            use()
+            includes("replacement")
+            use()
+            local a, b = first, second
+            """.trimIndent(),
+        )
+
+        assertReadsWrite(file, "first")
+        val write = identifiers(replacement, "second").single()
+        val seen = identifiers(file, "second").single()
+        assertEquals(ReferenceTarget.Declaration(write), IdentifierReferenceQuery.resolve(seen))
+
+        val (read, call, first) = identifiers(file, "helper")
+        val second = identifiers(replacement, "helper").single()
+        assertEquals(ReferenceTarget.Declaration(first), IdentifierReferenceQuery.resolve(read))
+        assertNull(requireNotNull(file.findReferenceAt(call.textOffset)).resolve())
+        assertTrue(DescriptionModel.hasAmbiguousCallsFor(first))
+        assertTrue(DescriptionModel.hasAmbiguousCallsFor(second))
+    }
+
+    fun testRepeatedLoadsOfOneDefinitionStillGiveTheCallOneNavigationTarget() {
+        val defs = myFixture.addFileToProject("defs/xmake.lua", "function helper() end")
+        val file = configureXMakeLua(
+            """
+            function use() helper() end
+            includes("defs")
+            use()
+            includes("defs")
+            use()
+            """.trimIndent(),
+        )
+
+        val definition = identifiers(defs, "helper").single()
+        val call = identifiers(file, "helper").single()
+        assertEquals(ReferenceTarget.Declaration(definition), IdentifierReferenceQuery.resolve(call))
+        assertFalse(DescriptionModel.hasAmbiguousCallsFor(definition))
+    }
+
+    fun testSeparateCallsOnEitherSideOfAReplacementHaveDistinctTargets() {
+        val file = configureXMakeLua(
+            """
+            function helper() end
+            helper()
+            function helper() end
+            helper()
+            """.trimIndent(),
+        )
+
+        val (first, before, second, after) = identifiers(file, "helper")
+        assertEquals(ReferenceTarget.Declaration(first), IdentifierReferenceQuery.resolve(before))
+        assertEquals(ReferenceTarget.Declaration(second), IdentifierReferenceQuery.resolve(after))
+        assertFalse(DescriptionModel.hasAmbiguousCallsFor(first))
+        assertFalse(DescriptionModel.hasAmbiguousCallsFor(second))
+    }
+
     fun testRepeatedLoadResolvesTheSameCallAgainstEachEntryEnvironment() {
-        myFixture.addFileToProject("sub/xmake.lua", "target('first') target_end()")
+        val sub = myFixture.addFileToProject("sub/xmake.lua", "target('first') target_end()")
         val file = configureXMakeLua(
             """
             includes("sub")
@@ -243,6 +307,9 @@ class DescriptionCallDispatchTest : XMakeTestCase() {
 
         assertReadsWrite(file, "marker")
         assertEquals(listOf("first"), XMakeDeclarations.declarationSites(file).map { it.key.name })
+        val target = identifiers(sub, "target").single()
+        assertTrue(DescriptionModel.hasAmbiguousCallsFor(identifiers(file, "target").single()))
+        assertNull(requireNotNull(sub.findReferenceAt(target.textOffset)).resolve())
     }
 
     fun testNestedSameNameReplacesTheCapturedLocalOnlyAfterTheFirstCall() {
