@@ -152,6 +152,39 @@ class XMakeSemanticHighlightingTest : XMakeTestCase() {
         }
     }
 
+    fun testHookMethodReceiverUsesParameterHighlighting() {
+        code { targetHook(body = "tar<caret>get:name()") }.highlighting {
+            clean()
+            caretHas(XMakeTextAttributes.XMAKE_LUA_PARAMETER)
+            caretDoesNotHave(XMakeTextAttributes.XMAKE_LUA_CONFIGURATION_DOMAIN_API)
+        }
+    }
+
+    fun testLocallyImportedReceiverUsesLocalVariableHighlighting() {
+        code {
+            targetHook(body = """
+                local j = import("core.base.json")
+                <caret>j.encode({})
+            """)
+        }.highlighting {
+            clean()
+            caretHas(XMakeTextAttributes.XMAKE_LUA_LOCAL_VARIABLE)
+        }
+    }
+
+    fun testQualifierDoesNotReadASameNamedLocalWhenTheRootIsMissing() {
+        code {
+            targetHook(body = """
+                local codec = {}
+                missing.co<caret>dec.encode({})
+            """)
+        }.highlighting {
+            onlyErrorsAt("missing")
+            semanticErrorAt("missing").contains("Unresolved variable 'missing'")
+            caretDoesNotHave(XMakeTextAttributes.XMAKE_LUA_LOCAL_VARIABLE)
+        }
+    }
+
     fun testFunctionDeclarationHighlighting() {
         fun assertFunctionDeclaration(source: String, rejectsTableField: Boolean = false) {
             code { source.trimIndent() }.highlighting {

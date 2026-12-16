@@ -38,7 +38,7 @@ class XMakeColorSettingsPage : ColorSettingsPage {
             <descriptionApi>after_build</descriptionApi>(function (<parameter>target</parameter>)
                 <scriptBuiltinFunction>import</scriptBuiltinFunction>("core.base.json", {<tableKey>inherit</tableKey> = true})
                 local <localVar>report</localVar> = {
-                    <tableKey>name</tableKey> = target:<instanceMethod>name</instanceMethod>(),
+                    <tableKey>name</tableKey> = <parameter>target</parameter>:<instanceMethod>name</instanceMethod>(),
                     <tableKey>version</tableKey> = 1
                 }
                 if not report.<tableField>name</tableField> then

@@ -27,12 +27,6 @@ internal class IdentifierClassifier(private val element: LuaIdentifier) {
         val resolution = IdentifierResolution(element, context)
         // Only the root of a.b.c() is a variable reference.
         if (resolution.callSyntax == LuaCallSyntax.Qualifier) return IdentifierFacts(null)
-        if (resolution.callSyntax == LuaCallSyntax.ReceiverRoot) {
-            val issue = if (resolution.isUnresolvedReceiverRoot()) {
-                reportableIssue(NameResolutionIssue.UNRESOLVED_VARIABLE, context)
-            } else null
-            return IdentifierFacts(issue)
-        }
 
         val classification = CallClassifier.classify(element, context, resolution)
             ?: classifyReference(resolution, context)
@@ -53,6 +47,10 @@ internal class IdentifierClassifier(private val element: LuaIdentifier) {
     private fun classifyReference(resolution: IdentifierResolution, context: ApiLookupView): IdentifierClassification? {
         val symbol = resolution.visibleSymbol
         if (symbol is VisibleSymbol.LuaBinding) return classifyBinding(symbol.declaration)
+        if (resolution.callSyntax == LuaCallSyntax.ReceiverRoot) {
+            if (!resolution.isUnresolvedReceiverRoot()) return null
+            return reportableIssue(NameResolutionIssue.UNRESOLVED_VARIABLE, context)
+        }
         if (resolution.isUnresolvedCall()) return reportableIssue(NameResolutionIssue.UNRESOLVED_FUNCTION, context)
         if (LuaIdentifierRoles.isTableFieldAccess(element)) return LuaIdentifierKind.TABLE_FIELD
         if (symbol != null || !LuaIdentifierRoles.isUnresolvedVariableCandidate(element)) return null
