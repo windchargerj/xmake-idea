@@ -1,8 +1,10 @@
 package io.xmake.lang.xmake.analysis.context
 
-import com.intellij.psi.util.PsiTreeUtil
+import io.xmake.lang.xmake.analysis.lookup.DomainEvidenceSource
+import io.xmake.lang.xmake.analysis.lookup.DomainRoot
+import io.xmake.lang.xmake.analysis.lookup.DomainState
+
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.imports.lookup.PsiImportScanRootQuery
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
@@ -17,7 +19,7 @@ class PsiDomainContextProjectionTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val state = PsiDomainContextQuery.stateAt(identifier)
+        val state = identifier.domainState()
 
         assertEquals(DomainKind.DESCRIPTION, state.domain)
         assertEquals(DomainRoot.Global, state.root)
@@ -34,7 +36,7 @@ class PsiDomainContextProjectionTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val state = PsiDomainContextQuery.stateAt(identifier)
+        val state = identifier.domainState()
 
         assertEquals(DomainKind.CONFIGURATION, state.domain)
         assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
@@ -78,22 +80,21 @@ class PsiDomainContextProjectionTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val state = PsiDomainContextQuery.stateAt(identifier)
+        val state = identifier.domainState()
 
         assertEquals(DomainKind.SCRIPT, state.domain)
     }
 
     fun testRecoveryRegionProjectsRecoveredEvidenceSource() {
-        identifierAtCaret(
+        val targetEnd = identifierAtCaret(
             """
             target("")
                 set_kind("binary")
-            target_end()
+            target_<caret>end()
             """.trimIndent()
         )
-        val targetEnd = findTargetEndIdentifier()
 
-        val state = PsiDomainContextQuery.stateAt(targetEnd)
+        val state = targetEnd.domainState()
 
         assertEquals(DomainKind.CONFIGURATION, state.domain)
         assertEquals(DomainEvidenceSource.RECOVERED, state.evidenceSource)
@@ -111,9 +112,9 @@ class PsiDomainContextProjectionTest : XMakeTestCase() {
 
         assertTrue(
             "expected no configuration region, got " +
-                PsiDomainContextQuery.regions(myFixture.file)
+                myFixture.file.xmakeScopes().regions
                     .filter { it.domain == DomainKind.CONFIGURATION },
-            PsiDomainContextQuery.regions(myFixture.file).none { it.domain == DomainKind.CONFIGURATION },
+            myFixture.file.xmakeScopes().regions.none { it.domain == DomainKind.CONFIGURATION },
         )
     }
 
@@ -127,7 +128,7 @@ class PsiDomainContextProjectionTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val region = PsiDomainContextQuery.regions(myFixture.file).single {
+        val region = myFixture.file.xmakeScopes().regions.single {
             it.domain == DomainKind.CONFIGURATION
         }
 
@@ -148,7 +149,7 @@ class PsiDomainContextProjectionTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val regions = PsiDomainContextQuery.regions(myFixture.file)
+        val regions = myFixture.file.xmakeScopes().regions
         val namespaceRegion = regions.single {
             it.domain == DomainKind.DESCRIPTION && it.root is DomainRoot.Namespace
         }
@@ -173,7 +174,7 @@ class PsiDomainContextProjectionTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val state = PsiDomainContextQuery.stateAt(identifier)
+        val state = identifier.domainState()
         val issue = state.issues.single()
 
         assertEquals(DescriptionScopeIssue.Severity.ERROR, issue.severity)
@@ -193,7 +194,7 @@ class PsiDomainContextProjectionTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val state = PsiDomainContextQuery.stateAt(identifier)
+        val state = identifier.domainState()
         val innerRoot = state.root as? DomainRoot.Namespace ?: error("Expected inner namespace root")
         val outerRoot = innerRoot.parent as? DomainRoot.Namespace ?: error("Expected outer namespace root")
 
@@ -212,7 +213,7 @@ class PsiDomainContextProjectionTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val state = PsiDomainContextQuery.stateAt(identifier)
+        val state = identifier.domainState()
         val namespaceRoot = state.root as? DomainRoot.Namespace ?: error("Expected anonymous namespace root")
 
         assertNull(namespaceRoot.name)
@@ -230,7 +231,7 @@ class PsiDomainContextProjectionTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val namespaceRoot = PsiDomainContextQuery.regions(myFixture.file)
+        val namespaceRoot = myFixture.file.xmakeScopes().regions
             .map { it.root }
             .filterIsInstance<DomainRoot.Namespace>()
             .single()
@@ -290,7 +291,7 @@ class PsiDomainContextProjectionTest : XMakeTestCase() {
 
     private fun assertConfigurationType(expectedType: ConfigurationDomainType, code: String) {
         val identifier = identifierAtCaret(code)
-        val state = PsiDomainContextQuery.stateAt(identifier)
+        val state = identifier.domainState()
 
         assertEquals(DomainKind.CONFIGURATION, state.domain)
         assertEquals(expectedType, state.configurationType)
@@ -306,8 +307,4 @@ class PsiDomainContextProjectionTest : XMakeTestCase() {
         assertTrue(rangeEndOffset >= rangeStartOffset)
         assertTrue(location.offset in rangeStartOffset..rangeEndOffset)
     }
-
-    private fun findTargetEndIdentifier(): LuaIdentifier =
-        PsiTreeUtil.findChildrenOfType(myFixture.file, LuaIdentifier::class.java)
-            .first { it.text == "target_end" }
 }

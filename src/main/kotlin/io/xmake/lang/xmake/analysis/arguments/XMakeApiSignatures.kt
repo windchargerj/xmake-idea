@@ -82,17 +82,15 @@ internal object XMakeApiSignatures {
     fun parameterAt(parameters: List<XMakeApiParameter>, index: Int): XMakeApiParameter? =
         parameters.getOrNull(index) ?: parameters.lastOrNull()?.takeIf { it.takesTheRest }
 
-    /** The values xmake-docs lists for the argument at [index] of the API [name] stands for in
-     *  [scope]: those of the first entry that lists any, read under the name of the parameter
-     *  that lists them; null where no entry does, the documented values are switched off, or
-     *  the installed xmake is not known to be at least as new as the snapshot. */
+    /** Prefer scope-specific documentation, falling back to the first entry with values for this slot. */
     fun documentedValues(name: String, scope: String?, index: Int, installedVersion: String?): XMakeDocumentedValues? {
         if (!XMakeDocsSignatures.allowed(XMakeDocsSignatures.Fact.VALUE, installedVersion)) return null
-        return XMakeDocsSignatures.entriesFor(name, scope).firstNotNullOfOrNull { entry ->
-            parametersOf(entry)?.let { parameterAt(it, index) }?.name?.let { parameter ->
-                entry.enums[parameter]?.takeIf { it.isNotEmpty() }?.let { XMakeDocumentedValues(parameter, it) }
-            }
+        for (entry in XMakeDocsSignatures.entriesFor(name, scope)) {
+            val parameter = parameterAt(parametersOf(entry), index) ?: continue
+            val values = entry.enums[parameter.name].orEmpty()
+            if (values.isNotEmpty()) return XMakeDocumentedValues(parameter.name, values)
         }
+        return null
     }
 
     private fun parameters(
@@ -108,11 +106,7 @@ internal object XMakeApiSignatures {
         typeShape = xmakeApiType?.takeIf(String::isNotEmpty)?.let(::parametersOfType),
     )
 
-    /** How the sources make one parameter list. Where the running xmake says anything it fixes
-     *  the count and the names, and the documentation is asked only for what each of its
-     *  positions is: the type of a fixed parameter, the name of the rest. Where it says
-     *  nothing the documentation's list stands, and where neither knows, the shape of the
-     *  API's xmake type. */
+    /** Reflection fixes the arity and parameter names. Docs supply types and a name for varargs. */
     private fun merge(
         reflected: XMakeArgumentCatalog.ReflectedParameters?,
         documented: List<XMakeApiParameter>?,
@@ -135,10 +129,9 @@ internal object XMakeApiSignatures {
         return fixed + XMakeApiParameter(rest?.name ?: REST, rest?.type, variadic = true)
     }
 
-    /** A parameter xmake names nothing more than: the rest of the arguments. */
     private const val REST = "..."
 
-    private fun parametersOf(documented: XMakeDocsSignature): List<XMakeApiParameter>? =
+    private fun parametersOf(documented: XMakeDocsSignature): List<XMakeApiParameter> =
         documented.parameters.takeIf { it.isNotEmpty() }?.map { XMakeApiParameter(it.name, it.type) }
             ?: documented.params.map(::XMakeApiParameter)
 

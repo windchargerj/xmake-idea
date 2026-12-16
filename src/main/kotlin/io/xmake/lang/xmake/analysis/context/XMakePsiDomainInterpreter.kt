@@ -1,30 +1,30 @@
 package io.xmake.lang.xmake.analysis.context
 
+import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
-import io.xmake.lang.lua.analysis.LuaNameVisibilityResolver
+import io.xmake.lang.lua.analysis.LuaLiteralBranches
 import io.xmake.lang.lua.psi.LuaBlock
 import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentKind
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
-import io.xmake.lang.lua.psi.shape.argumentCall
-import io.xmake.lang.xmake.analysis.calls.PsiPlainXMakeCallEligibility
+import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
 import io.xmake.lang.xmake.analysis.location.semanticFileIdentity
+import io.xmake.lang.xmake.analysis.lookup.DomainEvidenceSource
+import io.xmake.lang.xmake.analysis.lookup.DomainRegion
+import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 import io.xmake.lang.xmake.description.scope.DescriptionScopeIssue
 import io.xmake.lang.xmake.description.scope.XMakeConfigurationEntryCall
-import io.xmake.lang.xmake.description.scope.isScriptRegistration
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
-import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull
 import io.xmake.lang.xmake.language.source.FileIdentity
 import io.xmake.lang.xmake.language.source.SemanticLocation
 import io.xmake.lang.xmake.language.source.TextSpan
@@ -32,377 +32,361 @@ import java.util.ArrayDeque
 
 internal object XMakePsiDomainInterpreter {
 
-    fun interpret(file: PsiFile, scopeKinds: Collection<String> = emptyList()): PsiDomainFileModel =
+    fun interpret(file: PsiFile, scopeKinds: Collection<String> = emptyList()): PsiScopeSnapshot =
         Interpreter(file, scopeKinds).build()
 
     private class Interpreter(
         private val file: PsiFile,
         private val scopeKinds: Collection<String>,
     ) {
-        private val fileIdentity: String = file.semanticFileIdentity().value
-
-        private val regions = mutableListOf(
-            DomainRegion(
-                id = stableRegionId(fileIdentity, 0, file.textLength, "PARSED", "description", "global"),
-                location = fileIdentity.toSemanticLocation(0, file.textLength),
-                domain = DomainKind.DESCRIPTION,
-                root = DomainRoot.Global,
-                evidenceSource = DomainEvidenceSource.PARSED
-            )
-        )
+        private val fileIdentity = file.semanticFileIdentity().value
+        private val regions = mutableListOf<DomainRegion>()
         private val issues = mutableListOf<DescriptionScopeIssue>()
         private val scriptContextRegions = mutableListOf<PsiScriptContextRegion>()
-        private val openFrames = ArrayDeque<OpenDescriptionFrame>()
         private val functions = mutableListOf<LocalFunction>()
 
-        fun build(): PsiDomainFileModel {
-            val rootBlock = PsiTreeUtil.findChildOfType(file, LuaBlock::class.java)
-                ?: return PsiDomainFileModel(
-                    fileScope = FileScope(fileIdentity = FileIdentity(fileIdentity), regions = regions, issues = issues),
-                    scriptContextRegions = emptyList()
+        // Entries replace the current configuration. Only namespaces save one to restore later.
+        private var activeConfiguration: ConfigurationScope? = null
+        private val namespaces = ArrayDeque<NamespaceLayer>()
+        private val namespaceRoot: DomainRoot get() = namespaces.peekLast()?.namespace ?: DomainRoot.Global
+        private var branch: BranchProjection? = null
+
+        fun build(): PsiScopeSnapshot {
+            regions += globalRegion()
+            val block = PsiTreeUtil.findChildOfType(file, LuaBlock::class.java)
+            if (block != null) {
+                walkChildren(block)
+                finishScopes(startOffset = 0, endOffset = file.textLength)
+                regions += LocalFunctionCallingScopes.regionsToAdd(
+                    functions = functions,
+                    walkedRegions = regions,
+                    fileIdentity = fileIdentity,
+                    scopeKinds = scopeKinds,
+                    fileLength = file.textLength
                 )
-
-            walkChildren(rootBlock, Phase.DESCRIPTION)
-            closeUnclosedFrames()
-            regions += LocalFunctionCallingScopes.regionsToAdd(
-                functions = functions,
-                walkedRegions = regions,
-                fileIdentity = fileIdentity,
-                scopeKinds = scopeKinds,
-                fileLength = file.textLength
-            )
-
-            return PsiDomainFileModel(
-                fileScope = FileScope(
-                    fileIdentity = FileIdentity(fileIdentity),
-                    regions = regions.sortedWith(
-                        compareBy<DomainRegion>(
-                            { it.location?.rangeStartOffset ?: 0 },
-                            { (it.location?.rangeEndOffset ?: 0) - (it.location?.rangeStartOffset ?: 0) }
-                        )
-                    ),
-                    scriptSearchRootRanges = scriptContextRegions.map { it.range.toTextSpan() }.sortedBy { it.startOffset },
-                    issues = issues.sortedBy { it.location?.rangeStartOffset ?: 0 }
-                ),
-                scriptContextRegions = scriptContextRegions.sortedBy { it.range.startOffset }
-            )
+            }
+            return snapshot()
         }
 
-        private fun walkStatement(statement: LuaStatement, phase: Phase) {
-            val call = statement.call?.takeIf { !PsiPlainXMakeCallEligibility.isProvenNonPlainOrShadowedCall(it) }
-            val identifier = call?.calledFunction
-            val functionName = identifier?.name
-            val isDescriptionPhase = phase == Phase.DESCRIPTION
+        private fun globalRegion() = DomainRegion(
+            id = stableRegionId(fileIdentity, 0, file.textLength, "PARSED", "description", "global"),
+            location = fileIdentity.toSemanticLocation(0, file.textLength),
+            domain = DomainKind.DESCRIPTION,
+            root = DomainRoot.Global,
+            evidenceSource = DomainEvidenceSource.PARSED
+        )
 
-            val openedDescriptionEntry = if (isDescriptionPhase) {
-                openDescriptionFrame(statement, call, identifier, functionName)
-            } else {
-                null
-            }
-
-            walkChildren(statement, phase)
-
-            if (!isDescriptionPhase || functionName == null) {
-                return
-            }
-
-            val shouldSelfCloseConfiguration =
-                openedDescriptionEntry != null &&
-                    openedDescriptionEntry.opensConfigurationFrame &&
-                    (DescriptionScopeCallClassifier.classify(functionName, scopeKinds)
-                        is DescriptionScopeCall.ConfigurationEntry) &&
-                    openedDescriptionEntry.isSelfClosingConfiguration
-            val shouldSelfCloseNamespace =
-                (DescriptionScopeCallClassifier.classify(functionName)
-                    is DescriptionScopeCall.NamespaceEntry) &&
-                    isSelfClosingNamespaceEntry(call)
-
-            when {
-                isDescriptionStructureEndFunction(functionName) ->
-                    closeMatchingDescriptionFrame(statement, identifier, functionName)
-
-                shouldSelfCloseConfiguration ->
-                    closeTopDescriptionFrame(statement.textRange.endOffset)
-
-                shouldSelfCloseNamespace ->
-                    closeCurrentNamespace(statement.textRange.endOffset)
-            }
+        private fun snapshot(): PsiScopeSnapshot {
+            val scripts = scriptContextRegions.sortedBy { it.range.startOffset }
+            val scope = FileScope(
+                fileIdentity = FileIdentity(fileIdentity),
+                regions = regions.sortedWith(compareBy({ it.rangeStartOffset ?: 0 }, { it.rangeEndOffset ?: 0 })),
+                scriptSearchRootRanges = scripts.map { it.range.toTextSpan() },
+                issues = issues.sortedBy { it.location?.rangeStartOffset ?: 0 }
+            )
+            return PsiScopeSnapshot(scope, scripts)
         }
 
-        private fun walkChildren(element: PsiElement, phase: Phase) {
-            element.children.forEach { child ->
-                when (child) {
-                    is LuaStatement -> walkStatement(child, phase)
-                    is LuaFunctionBody -> walkFunctionBody(child, phase)
-                    else -> walkChildren(child, phase)
+        private enum class WalkMode { DESCRIPTION, CALLBACKS_ONLY, SCRIPT }
+
+        private fun walkChildren(element: PsiElement, mode: WalkMode = WalkMode.DESCRIPTION) {
+            for (child in element.children) {
+                ProgressManager.checkCanceled()
+                when {
+                    child is LuaStatement && mode == WalkMode.DESCRIPTION -> walkStatement(child)
+                    child is LuaFunctionBody -> walkFunctionBody(child, mode)
+                    else -> walkChildren(child, mode)
                 }
             }
         }
 
-        private fun walkFunctionBody(functionBody: LuaFunctionBody, outerPhase: Phase) {
-            val block = PsiTreeUtil.getChildOfType(functionBody, LuaBlock::class.java) ?: return
-            if (outerPhase == Phase.DESCRIPTION && isDescriptionDomainFunctionBody(functionBody)) {
-                walkChildren(block, Phase.DESCRIPTION)
-                return
+        private fun walkStatement(statement: LuaStatement) {
+            when (val flow = LuaLiteralBranches.of(statement)) {
+                LuaLiteralBranches.Unconditional -> walkDescriptionStatement(statement)
+                is LuaLiteralBranches.If -> walkIf(statement, flow)
+                LuaLiteralBranches.Uncertain -> {
+                    val skipped = branchOutcome()
+                    val executed = walkPossibleBranch(statement)
+                    mergeBranches(listOf(skipped, executed), statement.textRange.endOffset)
+                }
             }
-
-            val range = functionBody.textRange
-            scriptContextRegions += PsiScriptContextRegion.from(range, block)
-            if (outerPhase == Phase.DESCRIPTION && isScriptCallback(functionBody)) {
-                regions += DomainRegion(
-                    id = stableRegionId(fileIdentity, range.startOffset, range.endOffset, "PARSED", "script", currentRoot().stableIdPart()),
-                    location = fileIdentity.toSemanticLocation(range.startOffset, range.endOffset),
-                    domain = DomainKind.SCRIPT,
-                    root = currentRoot(),
-                    evidenceSource = DomainEvidenceSource.PARSED
-                )
-                walkChildren(block, Phase.SCRIPT)
-                return
-            }
-
-            functions += LocalFunction(functionBody)
-            walkInOwnFrames(block)
         }
 
-        private fun openDescriptionFrame(
-            statement: LuaStatement,
-            call: LuaFunctionCall?,
-            identifier: LuaIdentifier?,
-            functionName: String?
-        ): XMakeConfigurationEntryCall? {
-            if (functionName == null || !isDescriptionStructureEntryFunction(functionName)) {
-                return null
-            }
+        private fun walkDescriptionStatement(statement: LuaStatement) {
+            val call = statement.call?.takeIf { it.isXMakeCallCandidate() }
+            val callee = call?.calledFunction ?: return walkChildren(statement)
+            val range = statement.textRange
+            when (val scope = DescriptionScopeCallClassifier.classify(callee.name, scopeKinds)) {
+                DescriptionScopeCall.NamespaceEntry -> {
+                    enterNamespace(call, range.startOffset)
+                    val selfClosing = LuaCallArgumentShapes.argumentKind(call, 1) == LuaCallArgumentKind.FUNCTION
+                    walkChildren(statement)
+                    if (selfClosing) closeTopNamespace(range.endOffset)
+                }
 
-            if (DescriptionScopeCallClassifier.classify(functionName) is DescriptionScopeCall.NamespaceEntry) {
-                val namespaceName = call
-                    ?.let(LuaCallArgumentShapes::firstStaticStringArgument)
-                    ?.takeIf { it.isNotBlank() }
-                openFrames.addLast(
-                    OpenDescriptionFrame.Namespace(
-                        startOffset = statement.textRange.startOffset,
-                        root = DomainRoot.Namespace(
-                            parent = currentRoot(),
-                            name = namespaceName,
-                            identity = namespaceName ?: dynamicNamespaceIdentity(statement.textRange.startOffset)
-                        )
-                    )
-                )
-                return null
-            }
+                is DescriptionScopeCall.ConfigurationEntry -> {
+                    val entry = ConfigurationEntryCallParser.parse(scope, callee.name, call)
+                    entry.entryIssueMessage?.let { reportIssue(callee, it) }
+                    if (!entry.opensScope) return walkChildren(statement)
 
-            val entryCall = ConfigurationEntryCallParser.parse(functionName, call, scopeKinds) ?: return null
-            entryCall.entryIssueMessage?.let { message ->
-                val range = identifier?.textRange ?: statement.textRange
-                issues += DescriptionScopeIssue(
-                    severity = DescriptionScopeIssue.Severity.ERROR,
-                    message = message,
-                    location = fileIdentity.toSemanticLocation(range.startOffset, range.endOffset)
-                )
-            }
+                    enterConfiguration(entry, range.startOffset)
+                    walkChildren(statement)
+                    if (entry.closesScopeOnReturn) clearConfiguration(range.endOffset)
+                }
 
-            if (!entryCall.opensConfigurationFrame) {
-                return entryCall
+                DescriptionScopeCall.NamespaceEnd -> {
+                    walkChildren(statement)
+                    if (namespaces.isEmpty()) {
+                        reportUnmatched(callee)
+                    } else {
+                        closeTopNamespace(range.endOffset, configurationEnd = range.startOffset)
+                    }
+                }
+
+                is DescriptionScopeCall.ConfigurationEnd -> {
+                    walkChildren(statement)
+                    val configuration = activeConfiguration
+                    if (configuration == null || scope.type !in configuration.possibleKinds) reportUnmatched(callee)
+                    // Even a mismatched end clears the active configuration.
+                    if (configuration != null) clearConfiguration(range.endOffset)
+                }
+
+                null -> walkChildren(statement)
             }
-            closeOpenConfiguration(statement.textRange.startOffset)
-            openFrames.addLast(
-                OpenDescriptionFrame.Configuration(
-                    startOffset = statement.textRange.startOffset,
-                    type = entryCall.type,
-                    root = currentRoot(),
-                    source = if (entryCall.usesRecoveryFrame) DomainEvidenceSource.RECOVERED else DomainEvidenceSource.PARSED
-                )
+        }
+
+        private fun enterConfiguration(entry: XMakeConfigurationEntryCall, startOffset: Int) {
+            clearConfiguration(startOffset)
+            activeConfiguration = ConfigurationScope(
+                startOffset = startOffset,
+                possibleKinds = setOf(entry.scopeKind),
+                namespaceRoot = namespaceRoot,
+                source = if (entry.isRecoveredScope) DomainEvidenceSource.RECOVERED else DomainEvidenceSource.PARSED
             )
-            return entryCall
         }
 
-        private fun closeMatchingDescriptionFrame(
-            statement: LuaStatement,
-            identifier: LuaIdentifier?,
-            functionName: String
-        ) {
-            if (DescriptionScopeCallClassifier.classify(functionName) is DescriptionScopeCall.NamespaceEnd) {
-                closeMatchingNamespaceFrame(statement, identifier, functionName)
-                return
+        private fun enterNamespace(call: LuaFunctionCall, startOffset: Int) {
+            branch?.projectUntil(startOffset)
+            val name = DomainRegionCalls.declaredName(call)
+            val namespace = DomainRoot.Namespace(
+                parent = namespaceRoot,
+                name = name,
+                identity = name ?: "<dynamic>@$startOffset"
+            )
+            namespaces.addLast(NamespaceLayer(startOffset, namespace, savedConfiguration = activeConfiguration))
+            activeConfiguration = null
+        }
+
+        private fun closeTopNamespace(endOffset: Int, configurationEnd: Int = endOffset) {
+            // A namespace callback can already have closed itself.
+            if (namespaces.isEmpty()) return
+            clearConfiguration(configurationEnd)
+            branch?.projectUntil(endOffset)
+            val layer = namespaces.removeLast()
+            if (branch == null) regions += layer.toRegion(fileIdentity, endOffset)
+            activeConfiguration = layer.savedConfiguration
+        }
+
+        private fun clearConfiguration(endOffset: Int) {
+            val projection = branch
+            if (projection != null) {
+                projection.projectUntil(endOffset)
+            } else {
+                activeConfiguration?.let { regions += it.toRegion(fileIdentity, endOffset) }
             }
+            activeConfiguration = null
+        }
 
-            val currentFrame = openFrames.lastOrNull()
-            val matches = when {
-                currentFrame is OpenDescriptionFrame.Configuration ->
-                    DescriptionScopeCallClassifier.classify(functionName, scopeKinds) ==
-                        DescriptionScopeCall.ConfigurationEnd(currentFrame.type)
-
-                else -> false
+        // At EOF or the end of a function, each saved scope encloses the namespaces it outlived.
+        private fun finishScopes(startOffset: Int, endOffset: Int) {
+            while (namespaces.isNotEmpty() && namespaces.last.startOffset >= startOffset) {
+                closeTopNamespace(endOffset)
             }
+            clearConfiguration(endOffset)
+        }
 
-            if (matches) {
-                closeTopDescriptionFrame(statement.textRange.endOffset)
-                return
+        private fun reportUnmatched(callee: LuaIdentifier) {
+            val domain = when (val scope = activeConfiguration) {
+                null -> if (namespaces.isEmpty()) "Description domain (global)" else "Description domain (namespace)"
+                else -> "configuration domain (${scope.kindNames.joinToString(" or ")})"
             }
+            reportIssue(callee, "Unmatched '${callee.name}'; current domain is $domain.")
+        }
 
-            val range = identifier?.textRange ?: statement.textRange
+        private fun reportIssue(callee: LuaIdentifier, message: String) {
+            // A branch that may never run cannot prove a pairing error.
+            if (branch != null) return
+            val range = callee.textRange
             issues += DescriptionScopeIssue(
                 severity = DescriptionScopeIssue.Severity.ERROR,
-                message = "Unmatched '$functionName'; current domain is ${describeCurrentDomain()}.",
+                message = message,
                 location = fileIdentity.toSemanticLocation(range.startOffset, range.endOffset)
             )
         }
 
-        private fun closeMatchingNamespaceFrame(
-            statement: LuaStatement,
-            identifier: LuaIdentifier?,
-            functionName: String
-        ) {
-            if (openFrames.none { it is OpenDescriptionFrame.Namespace }) {
-                val range = identifier?.textRange ?: statement.textRange
-                issues += DescriptionScopeIssue(
-                    severity = DescriptionScopeIssue.Severity.ERROR,
-                    message = "Unmatched '$functionName'; current domain is ${describeCurrentDomain()}.",
-                    location = fileIdentity.toSemanticLocation(range.startOffset, range.endOffset)
-                )
+        private fun walkFunctionBody(body: LuaFunctionBody, mode: WalkMode) {
+            val block = PsiTreeUtil.getChildOfType(body, LuaBlock::class.java) ?: return
+            val role = if (mode == WalkMode.SCRIPT) null else XMakeCallbackRoles.of(body, scopeKinds)
+            if (role is XMakeCallbackRole.DescriptionBody) {
+                walkChildren(block, mode)
                 return
             }
 
-            closeOpenConfigurations(statement.textRange.startOffset)
-            closeTopDescriptionFrame(statement.textRange.endOffset)
-        }
-
-        private fun closeOpenConfiguration(endOffset: Int) {
-            if (openFrames.lastOrNull() is OpenDescriptionFrame.Configuration) {
-                closeTopDescriptionFrame(endOffset)
-            }
-        }
-
-        private fun closeOpenConfigurations(endOffset: Int) {
-            while (openFrames.lastOrNull() is OpenDescriptionFrame.Configuration) {
-                closeTopDescriptionFrame(endOffset)
-            }
-        }
-
-        private fun closeCurrentNamespace(endOffset: Int) {
-            closeOpenConfigurations(endOffset)
-            if (openFrames.lastOrNull() is OpenDescriptionFrame.Namespace) {
-                closeTopDescriptionFrame(endOffset)
-            }
-        }
-
-        private fun closeTopDescriptionFrame(endOffset: Int) {
-            if (openFrames.isEmpty()) {
-                return
-            }
-            val frame = openFrames.removeLast()
-            regions += frame.toRegion(fileIdentity, endOffset)
-        }
-
-        /** xmake says nothing of a namespace left open where the file ends, so no issue is
-         *  raised for one here. */
-        private fun closeUnclosedFrames() {
-            while (openFrames.isNotEmpty()) {
-                regions += openFrames.removeLast().toRegion(fileIdentity, file.textLength)
-            }
-        }
-
-        private fun currentRoot(): DomainRoot =
-            openFrames.lastOrNull { it is OpenDescriptionFrame.Namespace }?.root ?: DomainRoot.Global
-
-        private fun describeCurrentDomain(): String {
-            val currentFrame = openFrames.lastOrNull()
-            return when (currentFrame) {
-                is OpenDescriptionFrame.Configuration -> "configuration domain (${currentFrame.type.toDescriptionKeyword()})"
-                is OpenDescriptionFrame.Namespace -> "Description domain (namespace)"
-                null -> "Description domain (global)"
-            }
-        }
-
-        private fun isDescriptionStructureEntryFunction(functionName: String): Boolean =
-            DescriptionScopeCallClassifier.isStructuralEntry(functionName, scopeKinds)
-
-        private fun isDescriptionStructureEndFunction(functionName: String): Boolean =
-            DescriptionScopeCallClassifier.isStructuralEnd(functionName, scopeKinds)
-
-        private fun isSelfClosingNamespaceEntry(functionCall: LuaFunctionCall?): Boolean =
-            functionCall?.let { LuaCallArgumentShapes.argumentKind(it, 1) } == LuaCallArgumentKind.FUNCTION
-
-        private fun dynamicNamespaceIdentity(startOffset: Int): String =
-            "<dynamic>@$startOffset"
-
-        private fun isDescriptionDomainFunctionBody(functionBody: LuaFunctionBody): Boolean {
-            val functionCall = PsiTreeUtil.getParentOfType(functionBody, LuaFunctionCall::class.java) ?: return false
-            if (PsiPlainXMakeCallEligibility.isProvenNonPlainOrShadowedCall(functionCall)) return false
-            val calledName = functionCall.calleeName ?: return false
-            if (DescriptionScopeCallClassifier.classify(calledName) is DescriptionScopeCall.NamespaceEntry) {
-                return LuaCallArgumentShapes.hasArgumentWhoseFirstFunctionBodyIs(functionCall, functionBody)
-            }
-            val entryCall = ConfigurationEntryCallParser.parse(calledName, functionCall, scopeKinds) ?: return false
-            if (!entryCall.opensConfigurationFrame) return false
-            return LuaCallArgumentShapes.hasArgumentWhoseFirstFunctionBodyIs(functionCall, functionBody)
-        }
-
-        private fun walkInOwnFrames(block: LuaBlock) {
-            val enclosingFrames = ArrayDeque(openFrames)
-            openFrames.removeAll { it is OpenDescriptionFrame.Configuration }
-            walkChildren(block, Phase.DESCRIPTION)
-            closeOpenConfigurations(block.textRange.endOffset)
-            openFrames.clear()
-            openFrames.addAll(enclosingFrames)
-        }
-
-        private fun isScriptCallback(functionBody: LuaFunctionBody): Boolean {
-            val call = functionBody.argumentCall() ?: return false
-            if (PsiPlainXMakeCallEligibility.isProvenNonPlainOrShadowedCall(call)) return false
-            return LuaCallArgumentShapes.hasArgumentWhoseFirstFunctionBodyIs(call, functionBody) &&
-                call.registersScript()
-        }
-    }
-
-    private enum class Phase {
-        DESCRIPTION,
-        SCRIPT
-    }
-
-    private sealed interface OpenDescriptionFrame {
-        val startOffset: Int
-        val root: DomainRoot
-
-        fun toRegion(fileIdentity: String, endOffset: Int): DomainRegion
-
-        data class Namespace(
-            override val startOffset: Int,
-            override val root: DomainRoot
-        ) : OpenDescriptionFrame {
-            override fun toRegion(fileIdentity: String, endOffset: Int): DomainRegion =
-                DomainRegion(
-                    id = stableRegionId(fileIdentity, "namespace", startOffset, endOffset.coerceAtLeast(startOffset), "PARSED", "description", root.stableIdPart()),
-                    location = fileIdentity.toSemanticLocation(startOffset, endOffset.coerceAtLeast(startOffset)),
-                    domain = DomainKind.DESCRIPTION,
-                    root = root,
+            val range = body.textRange
+            scriptContextRegions += PsiScriptContextRegion.from(range, block)
+            if (role is XMakeCallbackRole.ScriptHook) {
+                regions += DomainRegion(
+                    id = stableRegionId(fileIdentity, range.startOffset, range.endOffset, "PARSED", "script", namespaceRoot.stableIdPart()),
+                    location = fileIdentity.toSemanticLocation(range.startOffset, range.endOffset),
+                    domain = DomainKind.SCRIPT,
+                    root = namespaceRoot,
                     evidenceSource = DomainEvidenceSource.PARSED
                 )
+                walkChildren(block, WalkMode.SCRIPT)
+                return
+            }
+
+            functions += LocalFunction(body)
+            val ignored = role is XMakeCallbackRole.PlainFunction && role.ignoredByEntry
+            val bodyMode = if (mode == WalkMode.DESCRIPTION && !ignored) mode else WalkMode.CALLBACKS_ONLY
+            walkLocalFunction(block, bodyMode)
         }
 
-        data class Configuration(
-            override val startOffset: Int,
-            val type: ConfigurationDomainType,
-            override val root: DomainRoot,
-            val source: DomainEvidenceSource = DomainEvidenceSource.PARSED
-        ) : OpenDescriptionFrame {
-            override fun toRegion(fileIdentity: String, endOffset: Int): DomainRegion =
-                DomainRegion(
-                    id = stableRegionId(
-                        fileIdentity,
-                        "configuration",
-                        startOffset,
-                        endOffset.coerceAtLeast(startOffset),
-                        source.name,
-                        "configuration:${type.toDescriptionKeywordOrNull() ?: "unknown"}",
-                        root.stableIdPart()
-                    ),
-                    location = fileIdentity.toSemanticLocation(startOffset, endOffset.coerceAtLeast(startOffset)),
-                    domain = DomainKind.CONFIGURATION,
-                    configurationType = type,
-                    root = root,
-                    evidenceSource = source
-                )
+        private fun walkLocalFunction(block: LuaBlock, mode: WalkMode) = withSavedScopes {
+            // Keep the definition's namespace. Call sites supply the function's configuration later.
+            val range = block.textRange
+            activeConfiguration = null
+            if (branch != null) branch = BranchProjection(range.startOffset)
+            walkChildren(block, mode)
+            finishScopes(range.startOffset, range.endOffset)
+        }
+
+        private fun walkIf(statement: LuaStatement, flow: LuaLiteralBranches.If) {
+            flow.conditionsEvaluatedOnEveryLoad.forEach { walkChildren(it, WalkMode.CALLBACKS_ONLY) }
+            flow.blockThatAlwaysRuns?.let { return walkChildren(it) }
+
+            val outcomes = mutableListOf<BranchOutcome>()
+            for (path in flow.branches) {
+                if (path.verdict == LuaLiteralBranches.Verdict.MAYBE) outcomes += walkPossibleBranch(path.block)
+            }
+            if (flow.canSkipAll) outcomes += branchOutcome()
+            mergeBranches(outcomes, statement.textRange.endOffset)
+        }
+
+        private class BranchOutcome(val inheritedDepth: Int, val configuration: ConfigurationScope?)
+
+        private fun branchOutcome() = BranchOutcome(namespaces.size, activeConfiguration)
+
+        private fun walkPossibleBranch(element: PsiElement): BranchOutcome = withSavedScopes {
+            val range = element.textRange
+            branch = BranchProjection(range.startOffset)
+            walkChildren(element)
+            branch?.projectUntil(range.endOffset)
+
+            // Branch-local namespaces have already been projected. Only inherited layers reach the join.
+            while (namespaces.isNotEmpty() && namespaces.last.startOffset >= range.startOffset) {
+                activeConfiguration = namespaces.removeLast().savedConfiguration
+            }
+            branchOutcome()
+        }
+
+        private inline fun <T> withSavedScopes(walk: () -> T): T {
+            val savedConfiguration = activeConfiguration
+            val savedNamespaces = namespaces.toList()
+            val savedBranch = branch
+            try {
+                return walk()
+            } finally {
+                activeConfiguration = savedConfiguration
+                namespaces.clear()
+                namespaces.addAll(savedNamespaces)
+                branch = savedBranch
+            }
+        }
+
+        private fun mergeBranches(outcomes: List<BranchOutcome>, joinOffset: Int) {
+            // Close only the inherited namespaces that every path closed.
+            val depth = outcomes.maxOf { it.inheritedDepth }
+            while (namespaces.size > depth) closeTopNamespace(joinOffset)
+
+            val configurations = outcomes.mapNotNull { path ->
+                // A path that left this namespace cannot supply its configuration.
+                if (path.inheritedDepth == depth) path.configuration else activeConfiguration
+            }
+            if (configurations.isEmpty()) return clearConfiguration(joinOffset)
+            if (configurations.all { it === activeConfiguration }) return
+
+            clearConfiguration(joinOffset)
+            val recovered = configurations.any { it.source == DomainEvidenceSource.RECOVERED }
+            activeConfiguration = ConfigurationScope(
+                startOffset = joinOffset,
+                possibleKinds = configurations.flatMapTo(linkedSetOf()) { it.possibleKinds },
+                namespaceRoot = namespaceRoot,
+                source = if (recovered) DomainEvidenceSource.RECOVERED else DomainEvidenceSource.PARSED
+            )
+        }
+
+        /** Emit only changes within this path. The enclosing walk already covers inherited scopes. */
+        private inner class BranchProjection(private var segmentStart: Int) {
+            private val inheritedConfiguration = activeConfiguration
+            private val inheritedNamespace = namespaces.peekLast()
+
+            fun projectUntil(endOffset: Int) {
+                val start = segmentStart
+                if (endOffset <= start) return
+                segmentStart = endOffset
+                if (activeConfiguration === inheritedConfiguration && namespaces.peekLast() === inheritedNamespace) return
+
+                regions += activeConfiguration?.toRegion(fileIdentity, endOffset, start)
+                    ?: DomainRegion(
+                        id = stableRegionId(fileIdentity, "branch", start, endOffset, namespaceRoot.stableIdPart()),
+                        location = fileIdentity.toSemanticLocation(start, endOffset),
+                        domain = DomainKind.DESCRIPTION,
+                        root = namespaceRoot,
+                        evidenceSource = DomainEvidenceSource.PARSED
+                    )
+            }
+        }
+    }
+
+    private class ConfigurationScope(
+        val startOffset: Int,
+        val possibleKinds: Set<ConfigurationDomainType>,
+        val namespaceRoot: DomainRoot,
+        val source: DomainEvidenceSource,
+    ) {
+        val kindNames: List<String> get() = possibleKinds.map { it.toDescriptionKeyword() }.sorted()
+
+        fun toRegion(fileIdentity: String, endOffset: Int, start: Int = startOffset): DomainRegion {
+            val end = endOffset.coerceAtLeast(start)
+            return DomainRegion(
+                id = stableRegionId(
+                    fileIdentity, "configuration", start, end, source.name,
+                    "configuration:${kindNames.joinToString("|")}", namespaceRoot.stableIdPart()
+                ),
+                location = fileIdentity.toSemanticLocation(start, end),
+                domain = DomainKind.CONFIGURATION,
+                configurationType = possibleKinds.singleOrNull(),
+                root = namespaceRoot,
+                evidenceSource = source
+            )
+        }
+    }
+
+    private class NamespaceLayer(
+        val startOffset: Int,
+        val namespace: DomainRoot.Namespace,
+        val savedConfiguration: ConfigurationScope?,
+    ) {
+        fun toRegion(fileIdentity: String, endOffset: Int): DomainRegion {
+            val end = endOffset.coerceAtLeast(startOffset)
+            return DomainRegion(
+                id = stableRegionId(fileIdentity, "namespace", startOffset, end, "PARSED", "description", namespace.stableIdPart()),
+                location = fileIdentity.toSemanticLocation(startOffset, end),
+                domain = DomainKind.DESCRIPTION,
+                root = namespace,
+                evidenceSource = DomainEvidenceSource.PARSED
+            )
         }
     }
 }
@@ -422,15 +406,6 @@ internal fun DomainRoot.stableIdPart(): String = when (this) {
     DomainRoot.Global -> "global"
     is DomainRoot.Namespace -> "namespace:${identityPath.joinToString("/")}"
     DomainRoot.Unknown -> "unknown"
-}
-
-/** Whether this call registers a script callback: an `on_`/`before_`/`after_` API that no
- *  local declaration of the same name shadows. */
-internal fun LuaFunctionCall.registersScript(): Boolean {
-    val callee = calledFunction ?: return false
-    return !LuaIdentifierRoles.isMemberName(callee) &&
-        isScriptRegistration(callee.name) &&
-        LuaNameVisibilityResolver.resolveLocal(callee) == null
 }
 
 private fun TextRange.toTextSpan(): TextSpan =

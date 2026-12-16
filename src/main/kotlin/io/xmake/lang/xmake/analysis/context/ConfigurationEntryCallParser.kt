@@ -3,9 +3,13 @@ package io.xmake.lang.xmake.analysis.context
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentKind
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
+import io.xmake.lang.lua.psi.shape.LuaFirstIndexShape
+import io.xmake.lang.lua.psi.shape.LuaStaticTableConstructors
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 import io.xmake.lang.xmake.description.scope.XMakeConfigurationEntryCall
+import io.xmake.lang.xmake.description.scope.XMakeConfigurationEntryCall.BodyShape
+import io.xmake.lang.xmake.description.scope.XMakeConfigurationEntryCall.NameArgument
 
 internal object ConfigurationEntryCallParser {
     fun parse(
@@ -16,42 +20,65 @@ internal object ConfigurationEntryCallParser {
         val entry = DescriptionScopeCallClassifier.classify(functionName, scopeKinds)
             as? DescriptionScopeCall.ConfigurationEntry
             ?: return null
-        return XMakeConfigurationEntryCall(
+        return parse(entry, functionName, functionCall)
+    }
+
+    fun parse(
+        entry: DescriptionScopeCall.ConfigurationEntry,
+        functionName: String,
+        functionCall: LuaFunctionCall?,
+    ): XMakeConfigurationEntryCall =
+        XMakeConfigurationEntryCall(
             functionName = functionName,
-            type = entry.type,
+            scopeKind = entry.type,
             nameArgument = parseNameArgument(functionCall),
             bodyShape = parseBodyShape(functionCall)
         )
-    }
 
-    private fun parseNameArgument(functionCall: LuaFunctionCall?): XMakeConfigurationEntryCall.NameArgument =
+    private fun parseNameArgument(functionCall: LuaFunctionCall?): NameArgument =
         when (functionCall?.let { LuaCallArgumentShapes.argumentKind(it, 0) }) {
             LuaCallArgumentKind.STRING ->
-                XMakeConfigurationEntryCall.NameArgument.StaticString(
+                NameArgument.StaticString(
                     LuaCallArgumentShapes.firstStaticStringArgument(functionCall).orEmpty()
                 )
 
-            LuaCallArgumentKind.DYNAMIC ->
-                XMakeConfigurationEntryCall.NameArgument.Dynamic
+            LuaCallArgumentKind.DYNAMIC -> if (functionCall.arguments.first().text == "nil") {
+                NameArgument.Invalid
+            } else {
+                NameArgument.Dynamic
+            }
 
             LuaCallArgumentKind.TABLE,
             LuaCallArgumentKind.FUNCTION ->
-                XMakeConfigurationEntryCall.NameArgument.Invalid
+                NameArgument.Invalid
 
-            null -> XMakeConfigurationEntryCall.NameArgument.Missing
+            null -> if (functionCall != null && LuaCallArgumentShapes.hasStableArgumentList(functionCall)) {
+                NameArgument.Root
+            } else {
+                NameArgument.Missing
+            }
         }
 
-    private fun parseBodyShape(functionCall: LuaFunctionCall?): XMakeConfigurationEntryCall.BodyShape {
+    private fun parseBodyShape(functionCall: LuaFunctionCall?): BodyShape {
         if (functionCall == null || functionCall.arguments.size < 2) {
-            return XMakeConfigurationEntryCall.BodyShape.PERSISTENT
+            return BodyShape.PERSISTENT
         }
 
         return when (LuaCallArgumentShapes.argumentKind(functionCall, 1)) {
-            LuaCallArgumentKind.TABLE -> XMakeConfigurationEntryCall.BodyShape.TABLE
-            LuaCallArgumentKind.FUNCTION -> XMakeConfigurationEntryCall.BodyShape.FUNCTION
+            LuaCallArgumentKind.TABLE -> tableBodyShape(functionCall)
+            LuaCallArgumentKind.FUNCTION -> BodyShape.FUNCTION
             LuaCallArgumentKind.STRING,
             LuaCallArgumentKind.DYNAMIC,
-            null -> XMakeConfigurationEntryCall.BodyShape.DYNAMIC
+            null -> BodyShape.DYNAMIC
+        }
+    }
+
+    private fun tableBodyShape(call: LuaFunctionCall): BodyShape {
+        val table = requireNotNull(LuaStaticTableConstructors.table(call.arguments[1]))
+        return when (LuaStaticTableConstructors.firstIndexShape(table)) {
+            LuaFirstIndexShape.NIL -> BodyShape.TABLE
+            LuaFirstIndexShape.NON_NIL -> BodyShape.ARRAY
+            LuaFirstIndexShape.UNKNOWN -> BodyShape.DYNAMIC
         }
     }
 }

@@ -1,5 +1,10 @@
 package io.xmake.lang.xmake.analysis.context
 
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.DomainEvidenceSource
+import io.xmake.lang.xmake.analysis.lookup.DomainRegion
+import io.xmake.lang.xmake.analysis.lookup.DomainRoot
+
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.language.source.FileIdentity

@@ -1,0 +1,91 @@
+package io.xmake.lang.xmake.analysis.lookup
+
+import io.xmake.lang.xmake.catalog.api.ApiModel
+import io.xmake.lang.xmake.catalog.api.ApiType
+import io.xmake.lang.xmake.catalog.api.DomainKind
+import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
+
+/** Availability checks and diagnostic messages share the same list of allowed domains. */
+internal object ApiContextualAvailability {
+
+    fun isAvailable(api: ApiModel, context: ApiLookupView): Boolean {
+        if (context.callersUnknown) return true
+        val scopes = context.scopes()
+        return api.availabilityDomains().any { domain -> scopes.any { domain.covers(it) } }
+    }
+
+    fun describeContext(context: ApiLookupView): String =
+        context.scopes().joinToString(" or ", transform = ::describeScope)
+
+    fun describeAvailabilities(apis: Iterable<ApiModel>): List<String> =
+        apis.flatMapTo(linkedSetOf()) { api -> api.availabilityDomains().map { it.describe() } }
+            .toList()
+
+    private fun describeScope(scope: ApiLookupView): String =
+        when (scope.domain) {
+            DomainKind.DESCRIPTION ->
+                if (scope.isNamespaceRoot) DESCRIPTION_NAMESPACE_ROOT else DESCRIPTION_GLOBAL_ROOT
+
+            DomainKind.CONFIGURATION -> configurationDomain(scope.configurationType)
+            DomainKind.SCRIPT -> SCRIPT_DOMAIN
+            DomainKind.UNKNOWN -> UNKNOWN_DOMAIN
+        }
+
+    private fun configurationDomain(scopeKind: ConfigurationDomainType?): String =
+        "configuration domain (${scopeKind?.toDescriptionKeyword() ?: "all types"})"
+
+    private const val DESCRIPTION_GLOBAL_ROOT = "description domain (global root)"
+    private const val DESCRIPTION_NAMESPACE_ROOT = "description domain (namespace root)"
+    private const val SCRIPT_DOMAIN = "script domain"
+    private const val UNKNOWN_DOMAIN = "unknown domain"
+
+    private fun ApiModel.availabilityDomains(): List<AvailabilityDomain> {
+        if (isNamespaceEnd) return listOf(AvailabilityDomain.NamespaceRoot)
+        return buildList {
+            // The description root uses xmake's target scope kind.
+            val targetItem = type is ApiType.DescriptionApi.ConfigurationItem &&
+                configurationDomainType == ConfigurationDomainType.TARGET
+            if (availability.isDescriptionAvailable || targetItem) add(AvailabilityDomain.Description)
+            configurationAvailability()?.let { add(it) }
+            if (availability.isScriptAvailable) add(AvailabilityDomain.Script)
+        }
+    }
+
+    private fun ApiModel.configurationAvailability(): AvailabilityDomain.Configuration? {
+        if (type is ApiType.DescriptionApi.ConfigurationItem || type is ApiType.DescriptionApi.ConfigurationDomainEnd) {
+            if (!availability.isConfigurationAvailable) return null
+            return AvailabilityDomain.Configuration(configurationDomainType)
+        }
+
+        val visibleGlobal = type is ApiType.DescriptionApi.GlobalInterface &&
+            CrossDomainVisibleInterfaces.isGlobalInterfaceVisibleInConfigurationDomain(registration)
+        if (!visibleGlobal && !availability.isConfigurationAvailable) return null
+        return AvailabilityDomain.Configuration(scopeKind = null)
+    }
+
+    private fun AvailabilityDomain.covers(scope: ApiLookupView): Boolean = when (this) {
+        AvailabilityDomain.Description -> scope.isDescription
+        AvailabilityDomain.NamespaceRoot -> scope.isDescription && scope.isNamespaceRoot
+        is AvailabilityDomain.Configuration ->
+            scope.isConfiguration && (scopeKind == null || scope.configurationType == scopeKind)
+        AvailabilityDomain.Script -> scope.isScript
+    }
+
+    private fun AvailabilityDomain.describe(): String = when (this) {
+        AvailabilityDomain.Description -> "description domain"
+        AvailabilityDomain.NamespaceRoot -> DESCRIPTION_NAMESPACE_ROOT
+        is AvailabilityDomain.Configuration -> configurationDomain(scopeKind)
+        AvailabilityDomain.Script -> SCRIPT_DOMAIN
+    }
+
+    private sealed interface AvailabilityDomain {
+        data object Description : AvailabilityDomain
+
+        data object NamespaceRoot : AvailabilityDomain
+
+        data class Configuration(val scopeKind: ConfigurationDomainType?) : AvailabilityDomain
+
+        data object Script : AvailabilityDomain
+    }
+}

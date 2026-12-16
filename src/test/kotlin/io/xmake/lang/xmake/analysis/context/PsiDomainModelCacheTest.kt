@@ -15,7 +15,7 @@ class PsiDomainModelCacheTest : XMakeTestCase() {
             target_end()
             """.trimIndent(),
         )
-        val before = PsiDomainContextQuery.stateAt(file, myFixture.caretOffset)
+        val before = file.domainStateAt(myFixture.caretOffset)
         assertEquals(DomainKind.CONFIGURATION, before.domain)
 
         WriteCommandAction.runWriteCommandAction(project) {
@@ -27,9 +27,9 @@ class PsiDomainModelCacheTest : XMakeTestCase() {
         }
         PsiDocumentManager.getInstance(project).commitAllDocuments()
 
-        val after = PsiDomainContextQuery.stateAt(file, myFixture.caretOffset)
+        val after = file.domainStateAt(myFixture.caretOffset)
         assertEquals(DomainKind.CONFIGURATION, after.domain)
-        val regions = PsiDomainContextQuery.regions(file)
+        val regions = file.xmakeScopes().regions
         assertEquals(2, regions.count { it.domain == DomainKind.CONFIGURATION })
     }
 }

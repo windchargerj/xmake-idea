@@ -1,9 +1,11 @@
 package io.xmake.lang.xmake.analysis.catalog
 
+import io.xmake.lang.xmake.analysis.lookup.projectScopeKinds
+
 import com.intellij.openapi.util.ModificationTracker
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
-import io.xmake.lang.xmake.analysis.resolution.ApiResolutionResult
-import io.xmake.lang.xmake.analysis.resolution.QualifiedApiSelector
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
+import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.script.instances.InstanceType

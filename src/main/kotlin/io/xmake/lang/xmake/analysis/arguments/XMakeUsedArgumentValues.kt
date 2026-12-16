@@ -12,11 +12,10 @@ import io.xmake.lang.lua.psi.LuaArgs
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
 import io.xmake.lang.xmake.analysis.calls.InstancePropertyCall
-import io.xmake.lang.xmake.analysis.context.PsiDomainContextQuery
-import io.xmake.lang.xmake.analysis.description.project.XMakeDeclaredNames
+import io.xmake.lang.xmake.analysis.context.LookupContext
+import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations
 import io.xmake.lang.xmake.analysis.location.storedFileOrNull
 import io.xmake.lang.xmake.analysis.project.xmakeApi
-import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull
 import java.util.concurrent.ConcurrentHashMap
 
@@ -25,9 +24,7 @@ internal object XMakeUsedArgumentValues {
 
     private val KEY = Key.create<CachedValue<DescriptionArguments>>("xmake.used.argument.values")
 
-    /** The values the project's description files already pass to the API [apiName] for the
-     *  argument at [ordinal], in the order they are written. A parameter that takes the rest
-     *  (`set_languages("c", "c++")`) counts every string from [ordinal] on. */
+    /** Distinct strings in encounter order, including all values from [ordinal] for a variadic parameter. */
     fun collect(place: PsiElement, apiName: String, scopeName: String?, ordinal: Int): List<String> {
         val file = place.storedFileOrNull() ?: return emptyList()
         if (file.project.isDisposed) return emptyList()
@@ -42,32 +39,31 @@ internal object XMakeUsedArgumentValues {
         return arguments.valuesFor(file, apiName, scopeName, ordinal)
     }
 
-    /** The arguments the description files of one cached entry pass to their APIs, by API, the
-     *  scope the call is written in and the argument's position. One question is walked once;
-     *  the entry lives until the description, its PSI or the API catalog changes. */
+    // Each argument position needs at most one project scan per cache entry.
     private class DescriptionArguments {
 
-        private val valuesByQuestion = ConcurrentHashMap<Question, List<String>>()
+        private val valuesByArgumentKey = ConcurrentHashMap<ArgumentKey, List<String>>()
 
         fun valuesFor(place: PsiElement, apiName: String, scopeName: String?, ordinal: Int): List<String> =
-            valuesByQuestion.computeIfAbsent(Question(apiName, scopeName, ordinal)) { collect(place, it) }
+            valuesByArgumentKey.computeIfAbsent(ArgumentKey(apiName, scopeName, ordinal)) { collect(place, it) }
 
-        private fun collect(place: PsiElement, question: Question): List<String> {
-            val takesTheRest = XMakeApiSignatures.parameters(question.apiName, question.scopeName, null)
-                ?.let { XMakeApiSignatures.parameterAt(it, question.ordinal)?.takesTheRest } == true
+        private fun collect(place: PsiElement, key: ArgumentKey): List<String> {
+            val takesTheRest = XMakeApiSignatures.parameters(key.apiName, key.scopeName, null)
+                ?.let { XMakeApiSignatures.parameterAt(it, key.ordinal)?.takesTheRest } == true
             val values = ArrayList<String>()
-            XMakeDeclaredNames.visitDescriptionFiles(place) { _, file ->
+            XMakeDeclarations.visitDescriptionFiles(place) { _, file ->
                 for (call in PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java)) {
-                    if (!question.matchesScopeOf(call)) continue
+                    if (!key.matchesScopeOf(call)) continue
                     val args = PsiTreeUtil.findChildOfType(call, LuaArgs::class.java) ?: continue
                     val instanceCall = InstancePropertyCall.at(args)
                     val name = if (instanceCall != null) instanceCall.propertyApiName(args) else call.calleeName
-                    if (name != question.apiName) continue
+                    if (name != key.apiName) continue
+                    // In target:set("kind", value), the property name precedes the API arguments.
                     val arguments = args.arguments.toList()
-                    val first = if (instanceCall == null) 0 else 1
-                    val indexes = if (takesTheRest) question.ordinal until arguments.size - first else listOf(question.ordinal)
-                    for (index in indexes) {
-                        arguments.getOrNull(first + index)
+                    val offset = if (instanceCall == null) 0 else 1
+                    val last = if (takesTheRest) arguments.lastIndex - offset else key.ordinal
+                    for (index in key.ordinal..last) {
+                        arguments.getOrNull(offset + index)
                             ?.let(LuaStaticStringLiterals::exactUnescapedStaticContentText)
                             ?.let(values::add)
                     }
@@ -77,15 +73,10 @@ internal object XMakeUsedArgumentValues {
             return values.distinct()
         }
 
-        private data class Question(val apiName: String, val scopeName: String?, val ordinal: Int) {
+        private data class ArgumentKey(val apiName: String, val scopeName: String?, val ordinal: Int) {
             fun matchesScopeOf(call: LuaFunctionCall): Boolean {
                 val wanted = scopeName ?: return true
-                val state = PsiDomainContextQuery.stateAt(call)
-                val actual = when (state.domain) {
-                    DomainKind.DESCRIPTION -> "target"
-                    DomainKind.CONFIGURATION -> state.configurationType?.toDescriptionKeywordOrNull()
-                    else -> null
-                }
+                val actual = LookupContext.at(call).descriptionApiScopeKind?.toDescriptionKeywordOrNull()
                 return actual == null || actual == wanted
             }
         }

@@ -1,7 +1,8 @@
 package io.xmake.lang.xmake.analysis.context
 
+import io.xmake.lang.xmake.analysis.lookup.DomainRoot
+
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.description.scope.DescriptionScopeIssue
@@ -22,10 +23,10 @@ class XMakeDomainSurfaceTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val state = PsiDomainContextQuery.stateAt(identifier)
+        val state = identifier.domainState()
         assertEquals(keyword, DomainKind.CONFIGURATION, state.domain)
         assertEquals(keyword, expectedType, state.configurationType)
-        assertNoScopeIssues(identifier, keyword)
+        assertNoScopeIssues(keyword)
     }
 
     fun testTargetDomainProjectsConfigurationRegion() =
@@ -57,13 +58,13 @@ class XMakeDomainSurfaceTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val state = PsiDomainContextQuery.stateAt(identifier)
+        val state = identifier.domainState()
         assertEquals(DomainKind.CONFIGURATION, state.domain)
         assertTrue(
             "expected namespace root, got ${state.root}",
             state.root is DomainRoot.Namespace,
         )
-        assertNoScopeIssues(identifier, "namespace")
+        assertNoScopeIssues("namespace")
     }
 
     fun testScriptBlockBodyProjectsScriptDomain() {
@@ -77,9 +78,9 @@ class XMakeDomainSurfaceTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val state = PsiDomainContextQuery.stateAt(identifier)
+        val state = identifier.domainState()
         assertEquals("on_load body", DomainKind.SCRIPT, state.domain)
-        assertNoScopeIssues(identifier, "on_load")
+        assertNoScopeIssues("on_load")
     }
 
     fun testBeforeAndAfterScriptVariantsProjectScriptDomain() {
@@ -97,9 +98,9 @@ class XMakeDomainSurfaceTest : XMakeTestCase() {
             assertEquals(
                 "$hook body",
                 DomainKind.SCRIPT,
-                PsiDomainContextQuery.stateAt(identifier).domain,
+                identifier.domainState().domain,
             )
-            assertNoScopeIssues(identifier, hook)
+            assertNoScopeIssues(hook)
         }
     }
 
@@ -113,18 +114,18 @@ class XMakeDomainSurfaceTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val state = PsiDomainContextQuery.stateAt(identifier)
+        val state = identifier.domainState()
         assertEquals(DomainKind.DESCRIPTION, state.domain)
         assertEquals(DomainRoot.Global, state.root)
-        assertNoScopeIssues(identifier, "description")
+        assertNoScopeIssues("description")
     }
 
-    private fun assertNoScopeIssues(identifier: LuaIdentifier, label: String) {
-        val issues = PsiDomainContextQuery.stateAt(identifier).issues
+    private fun assertNoScopeIssues(label: String) {
+        val issues = myFixture.file.xmakeScopes().issues
         val messages = issues.map(DescriptionScopeIssue::message)
         assertTrue(
             "$label expected no scope issues, got $messages",
-            issues.none { it.message.contains("Unmatched") },
+            issues.isEmpty(),
         )
     }
 }

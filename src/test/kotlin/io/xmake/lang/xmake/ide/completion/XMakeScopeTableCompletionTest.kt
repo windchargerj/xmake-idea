@@ -42,6 +42,17 @@ class XMakeScopeTableCompletionTest : XMakeTestCase() {
         }
     }
 
+    fun testLanguagesIsOfferedOnceAndNeitherSetterNorAdderReintroducesAWrittenKey() {
+        code { """target("demo", {<caret>})""" }.completion {
+            item("languages").typeTextIs("target")
+            shows("kind", "files")
+        }
+        code { """target("demo", {languages = "c11", <caret>})""" }.completion {
+            shows("kind", "files")
+            hides("languages", "set_languages", "add_languages")
+        }
+    }
+
     /** A hook is offered under its own name: `on_load = function () end` reads as the call it stands for. */
     fun testHookKeepsItsOwnNameAsTheKey() {
         code {
@@ -130,6 +141,22 @@ class XMakeScopeTableCompletionTest : XMakeTestCase() {
     }
 
     // ---- tables that are not the body of a scope ----
+
+    fun testPositionalArrayDoesNotOfferScopeKeys() {
+        code {
+            """option("fast", {"item", def<caret>})"""
+        }.completion {
+            hides("default")
+        }
+    }
+
+    fun testExplicitArrayIndexDoesNotOfferScopeKeys() {
+        code {
+            """option("fast", {[1] = false, <caret>})"""
+        }.completion {
+            hides("showmenu", "default", "description")
+        }
+    }
 
     fun testOptionTableOfAnApiIsNotReadAsAScope() {
         code {

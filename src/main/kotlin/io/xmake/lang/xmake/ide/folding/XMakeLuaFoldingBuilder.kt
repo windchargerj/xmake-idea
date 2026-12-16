@@ -9,10 +9,10 @@ import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaString
-import io.xmake.lang.xmake.analysis.context.DomainRegion
+import io.xmake.lang.xmake.analysis.lookup.DomainRegion
 import io.xmake.lang.xmake.analysis.context.DomainRegionCalls
-import io.xmake.lang.xmake.analysis.context.DomainRoot
-import io.xmake.lang.xmake.analysis.context.PsiDomainContextQuery
+import io.xmake.lang.xmake.analysis.lookup.DomainRoot
+import io.xmake.lang.xmake.analysis.context.xmakeScopes
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull
 
@@ -29,7 +29,7 @@ class XMakeLuaFoldingBuilder : CustomFoldingBuilder(), DumbAware {
         quick: Boolean
     ) {
         val file = element.containingFile ?: return
-        PsiDomainContextQuery.regions(file).forEach { region ->
+        file.xmakeScopes().regions.forEach { region ->
             when (region.domain) {
                 DomainKind.CONFIGURATION -> addConfigurationDescriptor(descriptors, file, region)
                 DomainKind.SCRIPT -> addScriptDescriptor(descriptors, file, region)

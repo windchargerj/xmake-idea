@@ -1,5 +1,7 @@
 package io.xmake.lang.xmake.analysis.context
 
+import io.xmake.lang.xmake.analysis.lookup.DomainEvidenceSource
+
 import com.intellij.psi.PsiFile
 
 /** The name of a scope, to show behind the call that closes it. */
@@ -17,7 +19,7 @@ internal object ScopeClosingLabels {
      *  open, one a name computed at run time gives (`namespace(ns)`), and one the parser only
      *  recovered have none. */
     fun inFile(file: PsiFile): List<ScopeClosingLabel> =
-        PsiDomainContextQuery.regions(file).mapNotNull { region ->
+        file.xmakeScopes().regions.mapNotNull { region ->
             if (region.evidenceSource != DomainEvidenceSource.PARSED) return@mapNotNull null
             val opening = DomainRegionCalls.opening(file, region) ?: return@mapNotNull null
             val closing = DomainRegionCalls.closing(file, region) ?: return@mapNotNull null

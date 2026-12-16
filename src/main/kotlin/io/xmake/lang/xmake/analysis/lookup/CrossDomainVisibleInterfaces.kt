@@ -1,4 +1,4 @@
-package io.xmake.lang.xmake.analysis.context
+package io.xmake.lang.xmake.analysis.lookup
 
 import io.xmake.lang.xmake.catalog.api.DescriptionApiRegistration
 

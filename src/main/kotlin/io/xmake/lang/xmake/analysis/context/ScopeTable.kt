@@ -1,8 +1,10 @@
 package io.xmake.lang.xmake.analysis.context
 
+import io.xmake.lang.xmake.analysis.lookup.projectScopeKinds
+
 import com.intellij.psi.PsiElement
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.calls.PsiPlainXMakeCallEligibility
+import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.description.scope.XMakeConfigurationEntryCall
 
@@ -16,10 +18,14 @@ data class ScopeTable(
     companion object {
         /** The scope table [element] is written in; the table around it has to be the body of
          *  the scope itself, not one nested in it. */
-        fun at(element: PsiElement): ScopeTable? {
+        fun at(element: PsiElement): ScopeTable? = resolve(element, keyCompletionOffset = null)
+
+        internal fun forCompletion(element: PsiElement, offset: Int): ScopeTable? = resolve(element, offset)
+
+        private fun resolve(element: PsiElement, keyCompletionOffset: Int?): ScopeTable? {
             val fields = TableFields.around(element) ?: return null
             val argument = fields.callArgument() ?: return null
-            if (argument.position != 1 || PsiPlainXMakeCallEligibility.isProvenNonPlainOrShadowedCall(argument.call)) {
+            if (argument.position != 1 || !argument.call.isXMakeCallCandidate()) {
                 return null
             }
             val calleeName = argument.call.calleeName ?: return null
@@ -28,9 +34,14 @@ data class ScopeTable(
                 argument.call,
                 projectScopeKinds(element.project),
             ) ?: return null
-            if (entry.bodyShape != XMakeConfigurationEntryCall.BodyShape.TABLE) return null
+            when (entry.bodyShape) {
+                XMakeConfigurationEntryCall.BodyShape.TABLE -> Unit
+                XMakeConfigurationEntryCall.BodyShape.DYNAMIC ->
+                    if (keyCompletionOffset == null || !fields.isEditingIncompleteKey(keyCompletionOffset)) return null
+                else -> return null
+            }
             val name = (entry.nameArgument as? XMakeConfigurationEntryCall.NameArgument.StaticString)?.value
-            return ScopeTable(entry.type, name, fields)
+            return ScopeTable(entry.scopeKind, name, fields)
         }
 
         /** The scope table [identifier] is a key of. */

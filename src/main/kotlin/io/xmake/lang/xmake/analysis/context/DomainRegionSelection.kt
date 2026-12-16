@@ -1,5 +1,8 @@
 package io.xmake.lang.xmake.analysis.context
 
+import io.xmake.lang.xmake.analysis.lookup.DomainRegion
+import io.xmake.lang.xmake.analysis.lookup.DomainRoot
+
 import io.xmake.lang.xmake.catalog.api.DomainKind
 
 object DomainRegionSelection {

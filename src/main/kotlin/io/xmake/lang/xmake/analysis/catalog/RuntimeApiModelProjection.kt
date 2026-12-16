@@ -24,15 +24,14 @@ internal object RuntimeApiModelProjection {
         script = scriptModels(catalog),
     )
 
-    /** xmake registers one type per API; the interpreter keys scope APIs as `scope.api`. */
     private fun descriptionModels(catalog: XMakeApiCatalog): List<ApiModel> {
         val apiTypes = catalog.runtimeApiRegistrations
-            .mapNotNull { registration -> registration.apiType.takeIf(String::isNotEmpty)?.let { registration.name.value to it } }
-            .toMap()
-        val projectScopeKinds = catalog.environment.projectScopeKinds.toSet()
+            .filter { it.apiType.isNotEmpty() }
+            .associate { it.name.value to it.apiType }
+
         return buildList {
             addAll(globalInterfaceModels(catalog, apiTypes))
-            addAll(scopeApiModels(catalog, apiTypes, projectScopeKinds))
+            addAll(scopeApiModels(catalog, apiTypes))
             addAll(builtinModuleApiModels(catalog))
         }
     }
@@ -51,62 +50,43 @@ internal object RuntimeApiModelProjection {
         )
     }
 
-    /** The scope APIs: the ones the export family names first, then the ones the runtime
-     *  registers beyond it, one model per full name. */
     private fun scopeApiModels(
         catalog: XMakeApiCatalog,
         apiTypes: Map<String, String>,
-        projectScopeKinds: Set<String>,
-    ): List<ApiModel> {
-        val projected = mutableSetOf<String>()
-        return buildList {
-            addAll(exportedScopeApiModels(catalog, apiTypes, projected))
-            addAll(registeredScopeApiModels(catalog, projectScopeKinds, projected))
+    ): List<ApiModel> = buildList {
+        val seen = mutableSetOf<String>()
+
+        // Explicit exports win. Registrations only fill gaps in the exported scope APIs.
+        for (api in catalog.descriptionScopeApis) {
+            val fullName = api.value
+            val (scope, name) = fullName.splitByDot()
+            val domain = scope?.let(ConfigurationDomainType::forScopeKind) ?: continue
+            if (seen.add(fullName)) add(scopeApi(fullName, name, domain, apiTypes[fullName]))
+        }
+
+        val projectScopes = catalog.environment.projectScopeKinds.toSet()
+        for (registration in catalog.runtimeApiRegistrations) {
+            val fullName = registration.name.value
+            val (scope, name) = fullName.splitByDot()
+            if (scope == null || name.isBlank()) continue
+            val domain = ConfigurationDomainType.forScopeKind(scope) ?: continue
+            if (domain is ConfigurationDomainType.Custom && domain.keyword !in projectScopes) continue
+            if (seen.add(fullName)) add(scopeApi(fullName, name, domain, registration.apiType.ifEmpty { null }))
         }
     }
 
-    private fun exportedScopeApiModels(
-        catalog: XMakeApiCatalog,
-        apiTypes: Map<String, String>,
-        projected: MutableSet<String>,
-    ): List<ApiModel> = catalog.descriptionScopeApis.mapNotNull { apiName ->
-        val fullName = apiName.value
-        val (scopeName, name) = fullName.splitByDot()
-        val domainType = scopeName?.let(ConfigurationDomainType::forScopeKind) ?: return@mapNotNull null
-        if (!projected.add(fullName)) return@mapNotNull null
+    private fun scopeApi(fullName: String, name: String, domain: ConfigurationDomainType, apiType: String?) =
         ApiModel(
             fullName = fullName,
             name = name,
-            type = ApiType.DescriptionApi.ConfigurationItem(domainType),
+            type = ApiType.DescriptionApi.ConfigurationItem(domain),
             availability = ApiAvailability.CONFIGURATION_ONLY,
-            xmakeApiType = apiTypes[fullName],
+            xmakeApiType = apiType,
         )
-    }
-
-    private fun registeredScopeApiModels(
-        catalog: XMakeApiCatalog,
-        projectScopeKinds: Set<String>,
-        projected: MutableSet<String>,
-    ): List<ApiModel> = catalog.runtimeApiRegistrations.mapNotNull { registration ->
-        val fullName = registration.name.value
-        val (scopeName, name) = fullName.splitByDot()
-        if (scopeName == null || name.isBlank()) return@mapNotNull null
-        val domainType = ConfigurationDomainType.forScopeKind(scopeName) ?: return@mapNotNull null
-        if (domainType is ConfigurationDomainType.Custom && domainType.keyword !in projectScopeKinds) return@mapNotNull null
-        if (!projected.add(fullName)) return@mapNotNull null
-        ApiModel(
-            fullName = fullName,
-            name = name,
-            type = ApiType.DescriptionApi.ConfigurationItem(domainType),
-            availability = ApiAvailability.CONFIGURATION_ONLY,
-            xmakeApiType = registration.apiType.ifEmpty { null },
-        )
-    }
 
     private fun builtinModuleApiModels(catalog: XMakeApiCatalog): List<ApiModel> =
-        catalog.descriptionBuiltinModuleApis.mapNotNull { apiName ->
+        catalog.descriptionBuiltinModuleApis.filterNot { it.value.isBlank() }.map { apiName ->
             val fullName = apiName.value
-            if (fullName.isBlank()) return@mapNotNull null
             val (modulePath, name) = fullName.splitByDot()
             ApiModel(
                 fullName = fullName,
@@ -135,9 +115,8 @@ internal object RuntimeApiModelProjection {
         }
 
     private fun scriptBuiltinModuleApiModels(catalog: XMakeApiCatalog): List<ApiModel> =
-        catalog.scriptBuiltinModuleApis.mapNotNull { apiName ->
+        catalog.scriptBuiltinModuleApis.filterNot { it.value.isBlank() }.map { apiName ->
             val fullName = apiName.value
-            if (fullName.isBlank()) return@mapNotNull null
             val (modulePath, name) = fullName.splitByDot()
             ApiModel(
                 fullName = fullName,
@@ -148,9 +127,8 @@ internal object RuntimeApiModelProjection {
         }
 
     private fun scriptExtensionModuleApiModels(catalog: XMakeApiCatalog): List<ApiModel> =
-        catalog.scriptExtensionModuleApis.mapNotNull { apiName ->
+        catalog.scriptExtensionModuleApis.filterNot { it.value.isBlank() }.map { apiName ->
             val fullName = apiName.value
-            if (fullName.isBlank()) return@mapNotNull null
             val (modulePath, name) = fullName.splitByLastDot()
             ApiModel(
                 fullName = fullName,
@@ -161,9 +139,8 @@ internal object RuntimeApiModelProjection {
         }
 
     private fun scriptCallableModuleApiModels(catalog: XMakeApiCatalog): List<ApiModel> =
-        catalog.scriptCallableModuleApis.mapNotNull { apiName ->
+        catalog.scriptCallableModuleApis.filterNot { it.value.isBlank() }.map { apiName ->
             val modulePath = apiName.value
-            if (modulePath.isBlank()) return@mapNotNull null
             ApiModel(
                 fullName = modulePath,
                 name = modulePath.substringAfterLast('.'),

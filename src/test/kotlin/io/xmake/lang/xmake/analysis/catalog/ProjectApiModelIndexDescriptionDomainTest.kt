@@ -1,8 +1,10 @@
 package io.xmake.lang.xmake.analysis.catalog
 
-import io.xmake.lang.xmake.analysis.context.ApiContextualAvailability
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
-import io.xmake.lang.xmake.analysis.resolution.QualifiedApiSelector
+import io.xmake.lang.xmake.analysis.lookup.projectScopeKinds
+
+import io.xmake.lang.xmake.analysis.lookup.ApiContextualAvailability
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.catalog.buildProjectApiIndex
@@ -100,6 +102,12 @@ class ProjectApiModelIndexDescriptionDomainTest : TestCase() {
         )
 
         val globalPolicy = requireNotNull(lookup.findByFullName("set_policy"))
+        assertEquals(ApiType.DescriptionApi.GlobalInterface, globalPolicy.type)
+        assertTrue(ApiContextualAvailability.isAvailable(globalPolicy, ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
+        assertEquals(
+            listOf("package.set_policy", "set_policy", "target.set_policy"),
+            lookup.findByName("set_policy").map { it.fullName }.sorted(),
+        )
     }
 
     fun testTaskDomainOnlyIncludesTheTaskItems() {

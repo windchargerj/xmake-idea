@@ -1,36 +1,25 @@
 package io.xmake.lang.xmake.description.scope
 
-/** What a called name opens or closes in a description file. The names compare exactly:
- *  xmake's API names are case-sensitive, `TARGET()` is `unknown interface` to it. */
+/** Scope names are case-sensitive. Built-ins take precedence over runtime registrations. */
 object DescriptionScopeCallClassifier {
 
     const val NAMESPACE_ENTRY_NAME = "namespace"
     const val NAMESPACE_END_NAME = "namespace_end"
 
-    /** The keyword each builtin type opens a configuration scope with: the six kinds
-     *  `core/project/project.lua` loads a description for through `project._load_scope`
-     *  (target, the kind of the root (`project.interpreter`), option, rule, task, toolchain
-     *  and package). The scope kinds the project's xmake registers at runtime are judged
-     *  in [classifyRuntimeScopeKind]. */
     private val configurationEntries: Map<String, ConfigurationDomainType> =
         ConfigurationDomainType.builtins.associateBy { it.toDescriptionKeyword() }
 
     private val configurationEnds: Map<String, ConfigurationDomainType> =
-        configurationEntries.mapKeys { (keyword, type) -> "${keyword}_end" }
+        configurationEntries.mapKeys { (keyword, _) -> "${keyword}_end" }
 
     val structuralEntryNames: Set<String> =
         configurationEntries.keys + NAMESPACE_ENTRY_NAME
 
     fun structuralEntryNames(scopeKinds: Collection<String>): Set<String> {
         if (scopeKinds.isEmpty()) return structuralEntryNames
-        val names = linkedSetOf<String>()
-        names.addAll(configurationEntries.keys)
-        scopeKinds.forEach { kind ->
-            if (isModelledCustomScopeKind(kind)) {
-                names.add(kind)
-            }
-        }
-        names.add(NAMESPACE_ENTRY_NAME)
+        val names = configurationEntries.keys.toMutableSet()
+        scopeKinds.filterTo(names, ::isModelledCustomScopeKind)
+        names += NAMESPACE_ENTRY_NAME
         return names
     }
 
@@ -69,13 +58,10 @@ object DescriptionScopeCallClassifier {
         if (isModelledCustomScopeKind(name) && name in scopeKinds) {
             return DescriptionScopeCall.ConfigurationEntry(ConfigurationDomainType.Custom(name))
         }
-        if (name.endsWith("_end")) {
-            val base = name.removeSuffix("_end")
-            if (isModelledCustomScopeKind(base) && base in scopeKinds) {
-                return DescriptionScopeCall.ConfigurationEnd(ConfigurationDomainType.Custom(base))
-            }
-        }
-        return null
+        if (!name.endsWith("_end")) return null
+        val base = name.removeSuffix("_end")
+        if (!isModelledCustomScopeKind(base) || base !in scopeKinds) return null
+        return DescriptionScopeCall.ConfigurationEnd(ConfigurationDomainType.Custom(base))
     }
 
     private fun isModelledCustomScopeKind(kind: String): Boolean =

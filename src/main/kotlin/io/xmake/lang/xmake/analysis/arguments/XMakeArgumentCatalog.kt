@@ -2,7 +2,7 @@ package io.xmake.lang.xmake.analysis.arguments
 
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
-import io.xmake.lang.xmake.analysis.description.project.XMakeDeclaredNames
+import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.api.XMakeApiName
 import io.xmake.lang.xmake.catalog.api.XMakeApiValueCheckFact
@@ -62,8 +62,8 @@ internal object XMakeArgumentCatalog {
             is CatalogSnapshot.Ready -> Surface(
                 scopeApis = snapshot.value.descriptionScopeApis.map { it.value }.toHashSet(),
                 apiTypes = snapshot.value.runtimeApiRegistrations
-                    .mapNotNull { registration -> registration.apiType.takeIf(String::isNotEmpty)?.let { registration.name.value to it } }
-                    .toMap(),
+                    .filter { it.apiType.isNotEmpty() }
+                    .associate { it.name.value to it.apiType },
                 valueChecks = snapshot.value.valueEnumerations.checks,
                 runtimes = snapshot.value.valueEnumerations.runtimes.map(XMakeApiName::value),
                 xmakeVersion = snapshot.value.environment.xmakeVersion,
@@ -74,9 +74,7 @@ internal object XMakeArgumentCatalog {
     /** The parameter names of one function as the running xmake reports them. */
     data class ReflectedParameters(val names: List<String>, val takesTheRest: Boolean)
 
-    /** The parameter names the running xmake gives the function [key] of the project's catalog,
-     *  `path.join` or `target:fileconfig`; null where it gives none that says anything, or the
-     *  switch for that source is off. */
+    /** Looks up a runtime signature by full name, such as `path.join` or `target:fileconfig`. */
     fun reflectedParameters(project: Project, key: String?): ReflectedParameters? {
         if (key == null || !XMakeExperimentalSwitches.reflectedParameters) return null
         return when (val snapshot = project.xmakeCatalogSource.apiCatalog()) {
@@ -85,9 +83,7 @@ internal object XMakeArgumentCatalog {
         }
     }
 
-    /** What one signature says about the parameters: an instance method's `self` is dropped.
-     *  A name xmake only made up to take the argument (`p`, `t`) says nothing, so a signature
-     *  holding one is left alone: no names beat wrong names. */
+    /** Drop the implicit receiver and skip signatures with placeholder names such as `p` or `t`. */
     internal fun reflectedParametersOf(signature: XMakeRuntimeParameterSignature): ReflectedParameters? {
         val names = if (signature.names.firstOrNull() == "self") signature.names.drop(1) else signature.names
         if (names.any { it.length < 2 || it.startsWith('.') }) return null
@@ -100,7 +96,7 @@ internal object XMakeArgumentCatalog {
     fun valuesOf(project: Project, place: PsiElement, semantic: ArgumentSemantic): List<String> {
         semantic.declaredBy?.let { entryKeyword ->
             val builtinRules = if (semantic == ArgumentSemantic.RULE_NAME) enumeration(project) { it.builtinRules } else emptyList()
-            return (XMakeDeclaredNames.declared(place, entryKeyword) + builtinRules).distinct().sorted()
+            return (XMakeDeclarations.shortNames(place, entryKeyword) + builtinRules).distinct().sorted()
         }
         return when (semantic) {
             ArgumentSemantic.PLATFORM_NAME -> enumeration(project) { it.platforms }
@@ -132,9 +128,10 @@ internal object XMakeArgumentCatalog {
         return when (val snapshot = project.xmakeCatalogSource.apiCatalog()) {
             is CatalogSnapshot.Unavailable -> emptyList()
             is CatalogSnapshot.Ready -> snapshot.value.descriptionScopeApis
-                .map { it.value }
-                .filter { name -> prefixes.any(name::startsWith) }
-                .map { name -> prefixes.first(name::startsWith).let(name::removePrefix) }
+                .mapNotNull { api ->
+                    val name = api.value
+                    prefixes.firstOrNull(name::startsWith)?.let(name::removePrefix)
+                }
                 .distinct()
                 .sorted()
         }

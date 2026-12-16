@@ -1,6 +1,7 @@
 package io.xmake.lang.xmake.analysis.arguments
 
-import io.xmake.lang.xmake.analysis.description.project.XMakeDeclaredNames
+import io.xmake.lang.xmake.description.scope.XMakeDeclaredNameArguments
+
 
 /** What completions mean inside one string argument of an API call. */
 enum class ArgumentSemantic {
@@ -132,9 +133,13 @@ object ArgumentSemanticRegistry {
 
     /** What the [ordinal]th argument of [calleeName] is inside the scope [scopeName] names:
      *  the arguments of `add_deps` name what that scope declares, the others are read from the
-     *  tables. NONE when xmake itself names what the argument is. */
+     *  tables. NONE where the slot rule says the API names no name there, such as the
+     *  configuration table of `add_requireconfs`. */
     fun semanticsFor(calleeName: String, ordinal: Int, scopeName: String? = null): ArgumentSemantic {
-        XMakeDeclaredNames.entryKeywordOf(calleeName, scopeName)?.let { entryKeyword ->
+        val entryKeyword = XMakeDeclaredNameArguments.entryKeywordOf(calleeName, scopeName)
+        val isNameSlot = XMakeDeclaredNameArguments.isTopLevelNameAt(calleeName, ordinal) ||
+            XMakeDeclaredNameArguments.isArrayNameAt(calleeName, ordinal)
+        if (entryKeyword != null && isNameSlot) {
             return ArgumentSemantic.naming(entryKeyword) ?: ArgumentSemantic.NONE
         }
         val semantics = semanticsOf(calleeName) ?: return ArgumentSemantic.NONE

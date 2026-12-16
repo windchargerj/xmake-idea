@@ -3,7 +3,7 @@ package io.xmake.lang.xmake.analysis.catalog
 import io.xmake.lang.XMAKE_APIS_FIXTURE_V3_1_2_NAME
 import io.xmake.lang.XMAKE_SCOPE_VISIBILITY_FIXTURE_NAME
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.catalog.api.DescriptionApiRegistration
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
@@ -28,7 +28,9 @@ class XMakeScopeVisibilityRegistryTest : XMakeTestCase() {
         val scopes = setOf(ROOT) + ConfigurationDomainType.builtins.map { it.toDescriptionKeyword() }
 
         assertEquals(scopes, visibility.scopes.keys)
+        assertEquals(scopes - ROOT, visibility.refused.keys)
         visibility.scopes.forEach { (scope, accepted) ->
+            assertTrue("$scope: both accepted and refused", accepted.intersect(visibility.refused[scope].orEmpty()).isEmpty())
             val offered = lookup.availableTopLevelCallables(scopeView(scope)).map { it.name }.toSet()
 
             assertEquals("$scope: offered although xmake refuses it", emptySet<String>(), offered - accepted)
@@ -65,8 +67,8 @@ class XMakeScopeVisibilityRegistryTest : XMakeTestCase() {
 
     /** xmake resolves these, and completion still leaves them out: modules are reached as
      *  module names; `add_subdirs` and `add_subfiles` are deprecated in the interpreter; `interp_*`
-     *  are its control functions for scripts; an end call outside its own scope does nothing; and a
-     *  scope opened inside another one leaves the outer scope once it closes (`api_register_scope`). */
+     *  are its control functions for scripts. Completion suggests entries at the root and only
+     *  the matching end inside a scope, even though a mismatched end can clear the scope. */
     private fun leftOutOnPurpose(visibility: ScopeVisibility, scope: String): Set<String> = buildSet {
         addAll(visibility.modules)
         addAll(DEPRECATED_BUILTINS)
@@ -102,6 +104,8 @@ class XMakeScopeVisibilityRegistryTest : XMakeTestCase() {
         val fixture = Json.parseToJsonElement(
             File(testDataPath, XMAKE_SCOPE_VISIBILITY_FIXTURE_NAME).readText()
         ) as JsonObject
+        assertFalse("interpreter probe failed: ${fixture["errors"]}", "errors" in fixture)
+        assertEquals("target", (fixture.getValue("root_scope_kind") as JsonPrimitive).content)
         return ScopeVisibility(
             modules = fixture.getValue("modules").toNameSet(),
             scopes = fixture.getValue("scopes").jsonObject.mapValues { (_, names) -> names.toNameSet() },

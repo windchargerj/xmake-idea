@@ -1,8 +1,9 @@
 package io.xmake.lang.xmake.analysis.context
 
+import com.intellij.openapi.progress.ProgressManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
-import io.xmake.lang.lua.analysis.LuaNameVisibilityResolver
+import io.xmake.lang.lua.analysis.LuaNameVisibility
 import io.xmake.lang.lua.psi.LuaAttributeNameList
 import io.xmake.lang.lua.psi.LuaExpressionList
 import io.xmake.lang.lua.psi.LuaFunctionBody
@@ -11,12 +12,14 @@ import io.xmake.lang.lua.psi.LuaFunctionName
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.lua.psi.shape.argumentCall
-import io.xmake.lang.xmake.analysis.calls.PsiPlainXMakeCallEligibility
+import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
+import io.xmake.lang.xmake.analysis.lookup.DomainEvidenceSource
+import io.xmake.lang.xmake.analysis.lookup.DomainRegion
+import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull
 
-/** A function that is neither a scope callback nor a script callback: it runs in the scope of its caller. */
 internal class LocalFunction(val body: LuaFunctionBody)
 
 /** How the value of a function reaches the place it runs. */
@@ -26,8 +29,9 @@ internal sealed interface Use {
     data object Unfollowed : Use
 }
 
-/** The scopes the local functions of a file run in: a function that is neither a scope callback
- *  nor a script callback runs where its callers run, so its use sites say which scopes those are. */
+// null means unknown callers. An empty set means no caller has reached the function yet.
+private typealias CallingScopes = Map<LocalFunction, Set<DomainRegion>?>
+
 internal object LocalFunctionCallingScopes {
 
     fun regionsToAdd(
@@ -64,7 +68,7 @@ internal object LocalFunctionCallingScopes {
                 return identifiers.filter { identifier ->
                     identifier !== name &&
                         identifier.name == name.name &&
-                        LuaNameVisibilityResolver.resolveLocal(identifier) === name
+                        LuaNameVisibility.resolveBinding(identifier) === name
                 }.map { it.use() }
             }
 
@@ -98,25 +102,22 @@ internal object LocalFunctionCallingScopes {
             return if (index < 0) Use.Unfollowed else Use.Argument(call, index)
         }
 
-        /** A function starts with no scopes until one of its uses answers, and an unknown caller
-         *  makes it unknown. A function no caller reaches stays unknown too, so the fixed point
-         *  runs once with unknown callers propagated and once more after marking the unreached. */
-        private fun resolveCallingScopes(
-            usesByFunction: Map<LocalFunction, List<Use>>,
-        ): Map<LocalFunction, List<DomainRegion>?> {
-            var scopes: Map<LocalFunction, List<DomainRegion>?> = functions.associateWith { emptyList() }
+        private fun resolveCallingScopes(usesByFunction: Map<LocalFunction, List<Use>>): CallingScopes {
+            var scopes: CallingScopes = functions.associateWith { emptySet() }
             while (true) {
-                while (true) {
-                    val next = functions.associateWith { function ->
-                        if (scopes.getValue(function) == null) {
-                            null
-                        } else {
-                            computeScopes(usesByFunction.getValue(function), function, scopes)
-                        }
-                    }
-                    if (next == scopes) break
-                    scopes = next
+                ProgressManager.checkCanceled()
+                val next = functions.associateWith { function ->
+                    if (scopes.getValue(function) == null) return@associateWith null
+                    computeScopes(function, usesByFunction.getValue(function), scopes)
                 }
+                // Compare sets so mutually recursive calls can converge regardless of discovery order.
+                if (next != scopes) {
+                    scopes = next
+                    continue
+                }
+
+                // Only now can we mark unreachable functions unknown and propagate that to their callees.
+                ProgressManager.checkCanceled()
                 val unreached = functions.filter { scopes[it]?.isEmpty() == true }
                 if (unreached.isEmpty()) return scopes
                 scopes = scopes + unreached.associateWith { null }
@@ -124,94 +125,85 @@ internal object LocalFunctionCallingScopes {
         }
 
         private fun computeScopes(
-            uses: List<Use>,
             function: LocalFunction,
-            callingScopes: Map<LocalFunction, List<DomainRegion>?>,
-        ): List<DomainRegion>? {
+            uses: List<Use>,
+            callingScopes: CallingScopes,
+        ): Set<DomainRegion>? {
             val scopes = linkedSetOf<DomainRegion>()
             var unknown = false
             for (use in uses) {
-                when (val useScopes = scopeOf(use, function, callingScopes)) {
-                    null -> unknown = true
-                    else -> scopes += useScopes
+                val atUse = when (use) {
+                    Use.Unfollowed -> null
+                    is Use.Called -> scopeAt(use.call, function, callingScopes)
+                    is Use.Argument -> callbackScope(use)?.let { setOf(it) }
+                        ?: scopeAt(use.call, function, callingScopes)
                 }
+                if (atUse == null) unknown = true else scopes += atUse
             }
-            return if (unknown) null else scopes.toList()
+            return if (unknown) null else scopes
         }
 
-        /** The scopes at a use of [function]; null where they are not known. */
-        private fun scopeOf(
-            use: Use,
-            function: LocalFunction,
-            callingScopes: Map<LocalFunction, List<DomainRegion>?>,
-        ): List<DomainRegion>? = when (use) {
-            Use.Unfollowed -> null
-            is Use.Called -> scopeAt(use.call, function, callingScopes)
-            is Use.Argument -> {
-                val call = use.call.takeIf { !PsiPlainXMakeCallEligibility.isProvenNonPlainOrShadowedCall(it) }
-                if (call == null) return scopeAt(use.call, function, callingScopes)
-                val calleeName = call.calleeName
-                val entry = calleeName?.let { ConfigurationEntryCallParser.parse(it, call, scopeKinds) }
-                when {
-                    entry != null && entry.opensConfigurationFrame && use.index == 1 ->
-                        listOf(openedScope(entry.type, call))
-
-                    call.registersScript() -> listOf(scriptScope(call))
-                    else -> scopeAt(call, function, callingScopes)
-                }
+        private fun callbackScope(argument: Use.Argument): DomainRegion? {
+            val call = argument.call
+            if (!call.isXMakeCallCandidate()) return null
+            val entry = call.calleeName?.let { ConfigurationEntryCallParser.parse(it, call, scopeKinds) }
+            return when {
+                entry != null && entry.opensScope && argument.index == 1 ->
+                    callbackRegion(call, DomainKind.CONFIGURATION, entry.scopeKind)
+                call.registersScript() -> callbackRegion(call, DomainKind.SCRIPT)
+                else -> null
             }
+        }
+
+        private fun callbackRegion(
+            call: LuaFunctionCall,
+            domain: DomainKind,
+            scopeKind: ConfigurationDomainType? = null,
+        ): DomainRegion {
+            val offset = call.textRange.startOffset
+            val root = innermostRegionAt(offset)?.root ?: DomainRoot.Global
+            val kind = if (domain == DomainKind.SCRIPT) "script" else scopeKind?.toDescriptionKeywordOrNull() ?: "unknown"
+            return DomainRegion(
+                id = stableRegionId(fileIdentity, "function", kind, root.stableIdPart()),
+                location = fileIdentity.toSemanticLocation(offset, offset),
+                domain = domain,
+                configurationType = scopeKind,
+                root = root,
+                evidenceSource = DomainEvidenceSource.PARSED
+            )
         }
 
         private fun scopeAt(
             place: PsiElement,
             function: LocalFunction,
-            callingScopes: Map<LocalFunction, List<DomainRegion>?>,
-        ): List<DomainRegion>? {
+            callingScopes: CallingScopes,
+        ): Set<DomainRegion>? {
             val offset = place.textRange.startOffset
             val enclosing = functions.lastOrNull { it.body.textRange.contains(offset) }
             val region = innermostRegionAt(offset)
             val regionStart = region?.rangeStartOffset
             if (enclosing == null || (regionStart != null && regionStart > enclosing.body.textRange.startOffset)) {
-                return region?.let { listOf(it) }
+                return region?.let { setOf(it) }
             }
-            return if (enclosing === function) emptyList() else callingScopes[enclosing]
+            return if (enclosing === function) emptySet() else callingScopes[enclosing]
         }
-
-        private fun openedScope(type: ConfigurationDomainType, call: LuaFunctionCall): DomainRegion =
-            DomainRegion(
-                id = stableRegionId(fileIdentity, "function", type.toDescriptionKeywordOrNull() ?: "unknown", rootAt(call).stableIdPart()),
-                location = fileIdentity.toSemanticLocation(call.textRange.startOffset, call.textRange.startOffset),
-                domain = DomainKind.CONFIGURATION,
-                configurationType = type,
-                root = rootAt(call),
-                evidenceSource = DomainEvidenceSource.PARSED
-            )
-
-        private fun scriptScope(call: LuaFunctionCall): DomainRegion =
-            DomainRegion(
-                id = stableRegionId(fileIdentity, "function", "script", rootAt(call).stableIdPart()),
-                location = fileIdentity.toSemanticLocation(call.textRange.startOffset, call.textRange.startOffset),
-                domain = DomainKind.SCRIPT,
-                root = rootAt(call),
-                evidenceSource = DomainEvidenceSource.PARSED
-            )
-
-        private fun rootAt(place: PsiElement): DomainRoot =
-            innermostRegionAt(place.textRange.startOffset)?.root ?: DomainRoot.Global
 
         private fun innermostRegionAt(offset: Int): DomainRegion? =
             DomainRegionSelection.regionsAt(walkedRegions, offset, fileLength).firstOrNull()
 
-        private fun functionRegion(function: LocalFunction, callingScopes: List<DomainRegion>?): DomainRegion {
+        private fun functionRegion(function: LocalFunction, callingScopes: Set<DomainRegion>?): DomainRegion {
             val range = function.body.textRange
-            val scopes = callingScopes?.distinctBy { Triple(it.domain, it.configurationType, it.root) }
+            val scopes = callingScopes
+                ?.sortedWith(scopeOrder)
+                ?.distinctBy { Triple(it.domain, it.configurationType, it.root) }
             val primary = scopes?.firstOrNull() ?: innermostRegionAt(range.startOffset) ?: walkedRegions.first()
+            val evidence = if (scopes == null) DomainEvidenceSource.UNKNOWN else DomainEvidenceSource.PARSED
             return DomainRegion(
                 id = stableRegionId(
                     fileIdentity,
                     range.startOffset,
                     range.endOffset,
-                    if (scopes == null) "UNKNOWN" else "PARSED",
+                    evidence.name,
                     "function:${primary.domain.name.lowercase()}",
                     primary.root.stableIdPart()
                 ),
@@ -219,10 +211,25 @@ internal object LocalFunctionCallingScopes {
                 domain = primary.domain,
                 configurationType = primary.configurationType,
                 root = primary.root,
-                evidenceSource = if (scopes == null) DomainEvidenceSource.UNKNOWN else DomainEvidenceSource.PARSED,
+                evidenceSource = evidence,
                 callingScopes = scopes.orEmpty(),
                 callersUnknown = scopes == null
             )
+        }
+
+        // Keep the primary scope stable when callers are reordered.
+        private val scopeOrder: Comparator<DomainRegion> = compareBy(
+            { region -> primaryDomainRank(region.domain) },
+            { it.configurationType?.toDescriptionKeywordOrNull().orEmpty() },
+            { it.root.stableIdPart() },
+            { it.id }
+        )
+
+        private fun primaryDomainRank(domain: DomainKind): Int = when (domain) {
+            DomainKind.SCRIPT -> 0
+            DomainKind.CONFIGURATION -> 1
+            DomainKind.DESCRIPTION -> 2
+            DomainKind.UNKNOWN -> 3
         }
     }
 }

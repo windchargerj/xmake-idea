@@ -7,7 +7,7 @@ import io.xmake.lang.xmake.analysis.arguments.XMakeApiParameter
 import io.xmake.lang.xmake.analysis.arguments.XMakeApiSignatures
 import io.xmake.lang.xmake.analysis.arguments.XMakeArgumentCatalog
 import io.xmake.lang.xmake.analysis.calls.InstancePropertyCall
-import io.xmake.lang.xmake.analysis.context.PsiApiLookupContext
+import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.analysis.inference.receiver.MemberReceiverTypeInference
 import io.xmake.lang.xmake.analysis.types.XMakeType
 
@@ -48,7 +48,7 @@ internal object XMakeCallParameters {
         val type = MemberReceiverTypeInference.receiverType(
             place = receiver,
             receiverName = receiver.name,
-            context = PsiApiLookupContext.at(receiver),
+            context = LookupContext.at(receiver),
         ) as? XMakeType.Instance ?: return null
         val scope = type.instanceType.value
         val apiType = XMakeArgumentCatalog.surface(args.project)?.scopeApiType(scope, name)

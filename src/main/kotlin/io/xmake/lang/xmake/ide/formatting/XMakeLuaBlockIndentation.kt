@@ -8,9 +8,10 @@ import io.xmake.lang.lua.editor.formatting.LuaIndentWidth
 import io.xmake.lang.lua.editor.formatting.LuaFormattingIndentationPolicy
 import io.xmake.lang.lua.psi.LuaBlock
 import io.xmake.lang.lua.psi.LuaStatement
-import io.xmake.lang.xmake.analysis.context.DomainState
-import io.xmake.lang.xmake.analysis.context.PsiDomainContextQuery
-import io.xmake.lang.xmake.analysis.context.namespaceDepth
+import io.xmake.lang.xmake.analysis.lookup.DomainState
+import io.xmake.lang.xmake.analysis.context.domainState
+import io.xmake.lang.xmake.analysis.context.domainStateAt
+import io.xmake.lang.xmake.analysis.lookup.namespaceDepth
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.ide.closesScopeOnItsLine
 import io.xmake.lang.xmake.ide.endsScope
@@ -37,7 +38,7 @@ internal class XMakeLuaBlockIndentation(
         if (statement.isStructuralCall()) {
             return false
         }
-        return PsiDomainContextQuery.stateAt(statement).domain == DomainKind.CONFIGURATION
+        return statement.domainState().domain == DomainKind.CONFIGURATION
     }
 
     override fun opensStructure(statement: LuaStatement): Boolean =
@@ -60,7 +61,7 @@ internal class XMakeLuaBlockIndentation(
         }
 
         if (insertionOffset < file.textLength) {
-            return scopeIndentDepthFor(PsiDomainContextQuery.stateAt(file, insertionOffset))
+            return scopeIndentDepthFor(file.domainStateAt(insertionOffset))
         }
 
         return scopeIndentDepthFor(previousPsi)
@@ -93,7 +94,7 @@ internal class XMakeLuaBlockIndentation(
     }
 
     private fun scopeIndentDepthFor(element: PsiElement): Int =
-        scopeIndentDepthFor(PsiDomainContextQuery.stateAt(element))
+        scopeIndentDepthFor(element.domainState())
 
     private fun scopeIndentDepthFor(state: DomainState): Int =
         namespaceDepth(state.root) + when (state.domain) {

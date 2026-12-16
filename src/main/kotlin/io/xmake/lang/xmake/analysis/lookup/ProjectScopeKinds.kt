@@ -1,4 +1,4 @@
-package io.xmake.lang.xmake.analysis.context
+package io.xmake.lang.xmake.analysis.lookup
 
 import com.intellij.openapi.project.Project
 import io.xmake.lang.xmake.catalog.CatalogSnapshot

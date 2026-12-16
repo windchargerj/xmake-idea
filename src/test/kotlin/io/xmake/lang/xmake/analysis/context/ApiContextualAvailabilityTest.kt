@@ -1,5 +1,9 @@
 package io.xmake.lang.xmake.analysis.context
 
+import io.xmake.lang.xmake.analysis.lookup.ApiContextualAvailability
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.CrossDomainVisibleInterfaces
+
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.catalog.buildProjectApiIndex
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType

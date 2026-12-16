@@ -1,5 +1,10 @@
 package io.xmake.lang.xmake.analysis.context
 
+import io.xmake.lang.xmake.analysis.lookup.DomainEvidenceSource
+import io.xmake.lang.xmake.analysis.lookup.DomainRoot
+import io.xmake.lang.xmake.analysis.lookup.DomainState
+import io.xmake.lang.xmake.analysis.lookup.namespaceDepth
+
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
@@ -16,7 +21,7 @@ class PsiDomainContextNamespaceRootTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val state = PsiDomainContextQuery.stateAt(identifier)
+        val state = identifier.domainState()
         assertEquals(DomainKind.DESCRIPTION, state.domain)
         assertEquals(DomainEvidenceSource.PARSED, state.evidenceSource)
         assertTrue(state.root is DomainRoot.Namespace)
@@ -33,7 +38,7 @@ class PsiDomainContextNamespaceRootTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val regions = PsiDomainContextQuery.regions(myFixture.file)
+        val regions = myFixture.file.xmakeScopes().regions
         assertTrue(regions.any { it.domain == DomainKind.DESCRIPTION })
         assertTrue(regions.any { it.domain == DomainKind.DESCRIPTION && it.root is DomainRoot.Namespace })
         assertTrue(regions.any { it.domain == DomainKind.CONFIGURATION && it.root is DomainRoot.Namespace })
@@ -50,7 +55,7 @@ class PsiDomainContextNamespaceRootTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val state = PsiDomainContextQuery.stateAt(identifier)
+        val state = identifier.domainState()
         assertEquals(DomainKind.DESCRIPTION, state.domain)
         assertTrue(state.root is DomainRoot.Namespace)
     }
@@ -66,7 +71,7 @@ class PsiDomainContextNamespaceRootTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val state = PsiDomainContextQuery.stateAt(identifier)
+        val state = identifier.domainState()
         val innerRoot = state.namespaceRoot()
         val outerRoot = innerRoot.parent as? DomainRoot.Namespace ?: error("Expected nested namespace parent")
         assertEquals(DomainRoot.Global, outerRoot.parent)
@@ -86,7 +91,7 @@ class PsiDomainContextNamespaceRootTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val state = PsiDomainContextQuery.stateAt(identifier)
+        val state = identifier.domainState()
         assertEquals(DomainKind.DESCRIPTION, state.domain)
         val root = state.namespaceRoot()
         assertEquals(DomainRoot.Global, root.parent)
@@ -110,8 +115,8 @@ class PsiDomainContextNamespaceRootTest : XMakeTestCase() {
             .filter { it.text == "add_defines" }
             .sortedBy { it.textOffset }
 
-        val leftRoot = PsiDomainContextQuery.stateAt(identifiers.first()).namespaceRoot()
-        val rightRoot = PsiDomainContextQuery.stateAt(identifiers.last()).namespaceRoot()
+        val leftRoot = identifiers.first().domainState().namespaceRoot()
+        val rightRoot = identifiers.last().domainState().namespaceRoot()
 
         assertFalse(leftRoot == rightRoot)
         assertEquals(listOf("left"), leftRoot.identityPath)
@@ -135,7 +140,7 @@ class PsiDomainContextNamespaceRootTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val state = PsiDomainContextQuery.stateAt(identifier)
+        val state = identifier.domainState()
         val root = state.namespaceRoot()
 
         assertNull(root.name)

@@ -1,4 +1,4 @@
-package io.xmake.lang.xmake.analysis.resolution
+package io.xmake.lang.xmake.analysis.lookup
 
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath

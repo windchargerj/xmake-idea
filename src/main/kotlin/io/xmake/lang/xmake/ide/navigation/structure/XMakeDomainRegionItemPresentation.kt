@@ -15,32 +15,27 @@ import java.util.Locale
 import javax.swing.Icon
 
 class XMakeDomainRegionItemPresentation(private val element: PsiElement): ItemPresentation {
-    override fun getPresentableText(): String {
-        val calleeName = (element as? LuaFunctionCall)?.calleeName
-        val scopeKinds = element.project.xmakeApi.projectScopeKinds
-        return when (val structuralCall = calleeName?.let { DescriptionScopeCallClassifier.classify(it, scopeKinds) }) {
+    override fun getPresentableText(): String =
+        when (val call = structuralCall()) {
             DescriptionScopeCall.NamespaceEntry -> "Namespace"
-            is DescriptionScopeCall.ConfigurationEntry -> structuralCall.type.displayName()
+            is DescriptionScopeCall.ConfigurationEntry -> call.type.displayName()
             else -> element.text
         }
-    }
 
-    override fun getLocationString(): String {
-        return (element as? LuaFunctionCall)?.let(LuaCallArgumentShapes::firstArgumentDisplayText).orEmpty()
-    }
+    override fun getLocationString(): String =
+        (element as? LuaFunctionCall)?.let(LuaCallArgumentShapes::firstArgumentDisplayText).orEmpty()
 
-    override fun getIcon(unused: Boolean): Icon {
-        val calleeName = (element as? LuaFunctionCall)?.calleeName ?: return XMakeIcons.TARGET
-        return when (val structuralCall = DescriptionScopeCallClassifier.classify(
-            calleeName,
-            element.project.xmakeApi.projectScopeKinds,
-        )) {
+    override fun getIcon(unused: Boolean): Icon =
+        when (val call = structuralCall()) {
             DescriptionScopeCall.NamespaceEntry -> AllIcons.Nodes.Folder
-            is DescriptionScopeCall.ConfigurationEntry -> iconFor(structuralCall.type)
+            is DescriptionScopeCall.ConfigurationEntry -> iconFor(call.type)
             else -> XMakeIcons.TARGET
         }
-    }
 
+    private fun structuralCall(): DescriptionScopeCall? {
+        val name = (element as? LuaFunctionCall)?.calleeName ?: return null
+        return DescriptionScopeCallClassifier.classify(name, element.project.xmakeApi.projectScopeKinds)
+    }
 }
 
 private fun iconFor(type: ConfigurationDomainType): Icon =
