@@ -51,8 +51,8 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
 
         assertEquals(expected, XMakeDeclarations.keyForDeclaration(declaration))
         assertEquals(expected, XMakeDeclarations.keyForReference(stringsWithin(addDepsCalls(file).single()).single()))
-        assertEquals("a::base", XMakeDeclarations.renamedDeclarationContent(declaration, "base"))
-        assertEquals("a::base", XMakeDeclarations.renamedDeclarationContent("a::lib", "base"))
+        assertEquals("a::base", XMakeDeclarations.renamedContent(declaration, "base"))
+        assertEquals("a::base", XMakeDeclarations.renamedContent("a::lib", "base"))
         assertTrue("lib" in XMakeDeclarations.shortNames(file, "target"))
         assertFalse("a::lib" in XMakeDeclarations.shortNames(file, "target"))
     }
@@ -316,7 +316,7 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
             namespace_end()
             """.trimIndent(),
         )
-        val sharedFile = DescriptionFiles.of(file).single { it.virtualFile.path.endsWith("shared/xmake.lua") }
+        val sharedFile = requireNotNull(DescriptionModel.forPlace(file)).files.single { it.virtualFile.path.endsWith("shared/xmake.lua") }
         val sharedCall = PsiTreeUtil.findChildrenOfType(sharedFile.psi, LuaFunctionCall::class.java)
             .single { it.calleeName == "add_options" }
         val reference = stringsWithin(sharedCall).single()

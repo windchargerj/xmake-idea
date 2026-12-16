@@ -2,21 +2,34 @@ package io.xmake.lang.xmake.analysis.diagnostics
 
 import io.xmake.lang.xmake.language.source.SemanticLocation
 
-/**
- * Unified diagnostic emitted by the xmake.lua DSL overlay for IDE-facing consumers.
- *
- * This is not the official Xmake tool diagnostic model. It is the plugin's stable
- * cross-layer carrier after subsystem issues have been projected into a user-facing
- * problem report with kind, severity, and location.
- */
+/** A problem reported by the IDE analysis of an Xmake script. */
 data class XMakeDiagnostic(
     val location: SemanticLocation,
     val message: String,
     val severity: XMakeDiagnosticSeverity,
     val kind: XMakeDiagnosticKind
 ) {
-
     init {
         require(message.isNotBlank()) { "message must not be blank" }
     }
+}
+
+enum class XMakeDiagnosticSeverity {
+    WARNING,
+    ERROR
+}
+
+enum class XMakeDiagnosticKind {
+    /** Includes known APIs outside their scope and unknown scope-table keys. */
+    VALIDATION_ERROR,
+    UNRESOLVED_VARIABLE,
+    UNRESOLVED_FUNCTION,
+    DEPRECATION;
+
+    /** The editor highlights scope errors and missing names alike. */
+    val isUnresolvedFamily: Boolean
+        get() = when (this) {
+            VALIDATION_ERROR, UNRESOLVED_VARIABLE, UNRESOLVED_FUNCTION -> true
+            DEPRECATION -> false
+        }
 }

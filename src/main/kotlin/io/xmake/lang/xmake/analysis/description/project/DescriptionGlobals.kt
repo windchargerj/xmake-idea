@@ -8,15 +8,33 @@ import io.xmake.lang.lua.analysis.LuaNameVisibility
 import io.xmake.lang.lua.psi.LuaBlock
 import io.xmake.lang.lua.psi.LuaChunk
 import io.xmake.lang.lua.psi.LuaFunctionBody
+import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaStatement
+import io.xmake.lang.xmake.analysis.location.storedFileOrNull
 
-/**
- * Static candidates include uncertain branches and loops but exclude function bodies.
- * [DescriptionExecutionTrace] follows calls and records only writes known to execute.
- */
 internal object DescriptionGlobals {
 
-    /** Top-level global writes outside function bodies and provably unreachable branches. */
+    fun sourceBefore(place: PsiElement, name: String): DescriptionSource? =
+        DescriptionModel.forPlace(place)?.globalWritesBefore(place.storedFileOrNull()?.virtualFile, place.textOffset)
+            ?.firstOrNull { it.identifier.name == name }?.file
+
+    fun declarationBefore(place: PsiElement, name: String): LuaIdentifier? =
+        writesBefore(place, place.textOffset).firstOrNull { it.name == name }
+
+    fun declarationsBefore(place: PsiElement): List<LuaIdentifier> =
+        writesBefore(place, place.textOffset).distinctBy { it.name }.toList().asReversed()
+
+    fun writesBefore(place: PsiElement, offset: Int): Sequence<LuaIdentifier> {
+        val model = DescriptionModel.forPlace(place) ?: return LuaNameVisibility.environmentWritesBefore(place, offset)
+        val source = place.storedFileOrNull()?.virtualFile
+        val writes = model.globalWritesBefore(source, offset).map { it.identifier }
+        if (model.files.any { it.virtualFile == source }) return writes
+
+        // A file outside the load graph has no project checkpoint for its own edits.
+        return LuaNameVisibility.environmentWritesBefore(place, offset) + writes
+    }
+
+    /** Static candidates include uncertain branches and loops but skip function bodies. */
     fun byName(psi: PsiFile): Map<String, PsiElement> =
         PsiTreeUtil.findChildrenOfType(psi, LuaStatement::class.java).asSequence()
             .filter { PsiTreeUtil.getParentOfType(it, LuaFunctionBody::class.java) == null }

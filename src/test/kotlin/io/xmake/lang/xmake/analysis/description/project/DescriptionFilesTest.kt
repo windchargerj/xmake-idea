@@ -16,7 +16,7 @@ class DescriptionFilesTest : XMakeTestCase() {
             """.trimIndent(),
         )
 
-        val globals = DescriptionFiles.of(file).single().topLevelGlobals.keys
+        val globals = requireNotNull(DescriptionModel.forPlace(file)).files.single().topLevelGlobals.keys
         assertEquals(setOf("visible", "named"), globals)
     }
 
@@ -31,11 +31,11 @@ class DescriptionFilesTest : XMakeTestCase() {
         val reference = PsiTreeUtil.findChildrenOfType(root, LuaIdentifier::class.java).last { it.text == "helper" }
 
         val write = PsiTreeUtil.findChildrenOfType(root, LuaIdentifier::class.java).first { it.text == "helper" }
-        assertNull(DescriptionFiles.globalSourceBefore(write, "helper"))
-        assertTrue(DescriptionFiles.globalDeclarationsBefore(write).isEmpty())
-        assertEquals(root.virtualFile, DescriptionFiles.globalSourceBefore(reference, "helper")?.virtualFile)
-        assertSame(write, DescriptionFiles.globalDeclarationBefore(reference, "helper"))
-        assertEquals(listOf(write), DescriptionFiles.globalDeclarationsBefore(reference))
+        assertNull(DescriptionGlobals.sourceBefore(write, "helper"))
+        assertTrue(DescriptionGlobals.declarationsBefore(write).isEmpty())
+        assertEquals(root.virtualFile, DescriptionGlobals.sourceBefore(reference, "helper")?.virtualFile)
+        assertSame(write, DescriptionGlobals.declarationBefore(reference, "helper"))
+        assertEquals(listOf(write), DescriptionGlobals.declarationsBefore(reference))
     }
 
     fun testGlobalBeforeAnIncludeStaysVisibleToTheIncludedFile() {
@@ -53,8 +53,8 @@ class DescriptionFilesTest : XMakeTestCase() {
             .filter { it.text == "helper" }
             .minBy { it.textOffset }
 
-        assertNotNull(DescriptionFiles.globalSourceBefore(reference, "helper"))
-        val declaration = DescriptionFiles.globalDeclarationBefore(reference, "helper")
+        assertNotNull(DescriptionGlobals.sourceBefore(reference, "helper"))
+        val declaration = DescriptionGlobals.declarationBefore(reference, "helper")
         assertNotNull(declaration)
         assertEquals(firstDeclaration.textOffset, declaration?.textOffset)
         assertTrue(declaration!!.textOffset < root.text.indexOf("includes(\"sub\")"))
@@ -76,7 +76,7 @@ class DescriptionFilesTest : XMakeTestCase() {
             .filter { it.text == "helper" }
             .maxBy { it.textOffset }
 
-        val declaration = DescriptionFiles.globalDeclarationBefore(reference, "helper")
+        val declaration = DescriptionGlobals.declarationBefore(reference, "helper")
         assertNotNull(declaration)
         assertEquals(secondDeclaration.textOffset, declaration?.textOffset)
         assertTrue(declaration!!.textOffset > root.text.indexOf("includes(\"first\")"))
@@ -98,9 +98,9 @@ class DescriptionFilesTest : XMakeTestCase() {
         assertTrue("late identifiers=${references.map { it.textOffset }}", references.isNotEmpty())
         val reference = references.single()
 
-        assertNull(DescriptionFiles.globalDeclarationBefore(reference, "late"))
+        assertNull(DescriptionGlobals.declarationBefore(reference, "late"))
         assertFalse(
-            DescriptionFiles.globalDeclarationsBefore(reference)
+            DescriptionGlobals.declarationsBefore(reference)
                 .any { it.text == "late" },
         )
         assertTrue(root.text.indexOf("late = 1") > 0)
@@ -129,8 +129,21 @@ class DescriptionFilesTest : XMakeTestCase() {
         assertEquals(listOf("demo", "from_deps"), XMakeDeclarations.shortNames(file, "target"))
     }
 
-    /** The description is one root-owned model: an included file reuses the root's build instead
-     *  of producing another copy on its own PSI. */
+    fun testUnloadedFileSeesItsOwnWritesBeforeProjectGlobals() {
+        val root = myFixture.addFileToProject("xmake.lua", "shared = 1")
+        val other = myFixture.addFileToProject("other/xmake.lua", "shared = 2\nlocal seen = shared")
+        val (write, reference) = PsiTreeUtil.findChildrenOfType(other, LuaIdentifier::class.java)
+            .filter { it.text == "shared" }
+        val model = requireNotNull(DescriptionModel.forPlace(other))
+
+        assertEquals(root.virtualFile, model.files.single().virtualFile)
+        assertSame(write, DescriptionGlobals.declarationBefore(reference, "shared"))
+        assertEquals(
+            listOf(other, root),
+            DescriptionGlobals.writesBefore(reference, reference.textOffset).map { it.containingFile }.toList(),
+        )
+    }
+
     fun testAnIncludedFileReusesTheRootDescription() {
         val root = myFixture.addFileToProject(
             "xmake.lua",
@@ -140,8 +153,8 @@ class DescriptionFilesTest : XMakeTestCase() {
         )
         val sub = myFixture.addFileToProject("shared/sub.lua", "target('from_sub') target_end()")
 
-        val fromRoot = requireNotNull(DescriptionFiles.executionTrace(root))
-        val fromSub = requireNotNull(DescriptionFiles.executionTrace(sub))
+        val fromRoot = requireNotNull(DescriptionModel.forPlace(root))
+        val fromSub = requireNotNull(DescriptionModel.forPlace(sub))
 
         assertSame(fromRoot, fromSub)
         assertSame(ProjectDeclarationIndex.forPlace(root), ProjectDeclarationIndex.forPlace(sub))
@@ -150,14 +163,18 @@ class DescriptionFilesTest : XMakeTestCase() {
 
     fun testNewIncludesInvalidateTheSharedTraceAndDeclarationIndexTogether() {
         val root = myFixture.addFileToProject("xmake.lua", "includes('sub')")
+        val original = requireNotNull(DescriptionModel.forPlace(root))
         val before = ProjectDeclarationIndex.forPlace(root)
         assertTrue(before.declarationSites.isEmpty())
         val sub = myFixture.addFileToProject("sub/xmake.lua", "target('added')")
         val after = ProjectDeclarationIndex.forPlace(sub)
+        val updated = requireNotNull(DescriptionModel.forPlace(root))
+        assertNotSame(original, updated)
+        assertSame(updated.declarations, after)
         assertNotSame(before, after)
         assertSame(after, ProjectDeclarationIndex.forPlace(root))
         assertEquals("added", after.declarationSites.single().key.name)
-        assertSame(requireNotNull(DescriptionFiles.executionTrace(root)).loads.last(), after.declarationSites.single().load)
+        assertSame(updated.loads.last(), after.declarationSites.single().load)
     }
 
     fun testModuleSearchUsesLoadOrderAndIgnoresScriptAndUnreachableAdditions() {
@@ -182,6 +199,6 @@ class DescriptionFilesTest : XMakeTestCase() {
             end)
             """.trimIndent(),
         )
-        assertEquals(listOf(last, included, middle, first), DescriptionFiles.moduleDirectories(root))
+        assertEquals(listOf(last, included, middle, first), requireNotNull(DescriptionModel.forPlace(root)).moduleDirectories)
     }
 }

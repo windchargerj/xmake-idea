@@ -1,12 +1,9 @@
 package io.xmake.lang.xmake.analysis.description.project
 
 import com.intellij.openapi.progress.ProgressManager
-import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
-import com.intellij.psi.PsiFileFactory
-import com.intellij.psi.PsiManager
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.analysis.LuaLiteralBranches
 import io.xmake.lang.lua.analysis.LuaNameVisibility
@@ -21,21 +18,15 @@ import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
-import io.xmake.lang.xmake.analysis.context.ConfigurationEntryCallParser
-import io.xmake.lang.xmake.analysis.context.XMakeCallbackRole
-import io.xmake.lang.xmake.analysis.context.XMakeCallbackRoles
-import io.xmake.lang.xmake.analysis.context.domainState
+import io.xmake.lang.xmake.analysis.scopes.ConfigurationEntryCallParser
+import io.xmake.lang.xmake.analysis.scopes.XMakeCallbackRole
+import io.xmake.lang.xmake.analysis.scopes.XMakeCallbackRoles
+import io.xmake.lang.xmake.analysis.scopes.domainState
 import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
-import io.xmake.lang.xmake.language.XMakeFile
-import io.xmake.lang.xmake.language.XMakeFileType
-import io.xmake.shared.XMAKE_LUA_FILE_NAME
 
-internal fun traceDescription(placeFile: PsiFile, rootSource: VirtualFile): DescriptionExecutionTrace =
-    DescriptionTracer(placeFile).build(rootSource)
-
-private class DescriptionTracer(private val placeFile: PsiFile) {
+internal class DescriptionTracer(private val placeFile: PsiFile) {
     private val scopeKinds = projectScopeKinds(placeFile)
     private val files = linkedMapOf<VirtualFile, DescriptionSource>()
     private val activeFiles = mutableSetOf<VirtualFile>()
@@ -43,9 +34,9 @@ private class DescriptionTracer(private val placeFile: PsiFile) {
     private val moduleDirectoryAdditions = mutableListOf<ModuleDirectoryAddition>()
     private val globalWrites = mutableListOf<GlobalWriteEvent>()
 
-    fun build(rootSource: VirtualFile): DescriptionExecutionTrace {
+    fun build(rootSource: VirtualFile): DescriptionModel {
         loadFile(rootSource, namespacePath = emptyList())
-        return DescriptionExecutionTrace(
+        return DescriptionModel(
             files = files.values.toList(),
             loads = loads.toList(),
             globalWrites = globalWrites.toList(),
@@ -57,8 +48,7 @@ private class DescriptionTracer(private val placeFile: PsiFile) {
         ProgressManager.checkCanceled()
         if (!source.isValid) return
         val file = files.getOrPut(source) {
-            val psi = readDescriptionPsi(source, placeFile) ?: return
-            DescriptionSource(source, psi)
+            DescriptionSource.read(source, placeFile) ?: return
         }
 
         val skippedByCycle = !activeFiles.add(source)
@@ -147,7 +137,7 @@ private class DescriptionTracer(private val placeFile: PsiFile) {
 
             // Arguments and inline callbacks can themselves load files or change the environment.
             when (call.calleeName) {
-                in DESCRIPTION_INCLUDE_CALL_NAMES -> executeInclude(call, scope)
+                in IncludeCall.names -> executeInclude(call, scope)
                 "add_moduledirs", "add_toolchaindirs" -> if (call.isXMakeCallCandidate()) {
                     moduleDirectoryAdditions += ModuleDirectoryAddition(file.virtualFile, call)
                 }
@@ -158,7 +148,7 @@ private class DescriptionTracer(private val placeFile: PsiFile) {
 
         private fun executeInclude(call: LuaFunctionCall, scope: WriteScope) {
             val paths = IncludePathResolver.resolve(call, file.virtualFile) ?: return
-            val local = call.domainState().root.localNamespacePath()
+            val local = call.domainState().primaryScope.root.localNamespacePath()
             val namespace = if (namespacePath == null || local == null) null else namespacePath + local
             for (path in paths) {
                 for (source in path.files) loadFile(source, namespace)
@@ -221,16 +211,6 @@ private class DescriptionTracer(private val placeFile: PsiFile) {
         }
     }
 }
-
-/** Reuse the editor PSI for unsaved changes and parse plain Lua includes as Xmake on demand. */
-private fun readDescriptionPsi(source: VirtualFile, placeFile: PsiFile): PsiFile? =
-    when {
-        source == placeFile.virtualFile -> placeFile
-        !source.name.endsWith(".lua") -> null
-        else -> PsiManager.getInstance(placeFile.project).findFile(source) as? XMakeFile
-            ?: PsiFileFactory.getInstance(placeFile.project)
-                .createFileFromText(XMAKE_LUA_FILE_NAME, XMakeFileType.INSTANCE, VfsUtilCore.loadText(source))
-    }
 
 /** The body of each named function a call or callback argument can resolve to. */
 private fun functionBodiesOf(psi: PsiFile): Map<PsiElement, LuaFunctionBody> =

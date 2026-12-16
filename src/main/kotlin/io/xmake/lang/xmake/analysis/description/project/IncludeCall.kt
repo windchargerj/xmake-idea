@@ -12,30 +12,27 @@ import io.xmake.lang.lua.psi.shape.LuaStaticTableConstructors
 import io.xmake.lang.xmake.language.source.FileIdentity
 import io.xmake.lang.xmake.language.source.SemanticLocation
 
-/**
- * The location and arguments of a plain `includes(...)` call, or of `add_subdirs` or
- * `add_subfiles`, which load the same files after a deprecation warning, or of `add_plugindirs`,
- * which loads the `xmake.lua` of each directory under the ones it names.
- *
- * [IncludePathResolver] maps the arguments as written to files.
- */
+/** [IncludePathResolver] resolves the arguments of a direct include call. */
 internal data class IncludeCall(
     val location: SemanticLocation,
     val arguments: IncludeArguments,
-)
+) {
+    companion object {
+        // The legacy aliases and plugin directory loader also execute includes.
+        val names = setOf("includes", "add_subdirs", "add_subfiles", "add_plugindirs")
+    }
+}
 
 internal sealed interface IncludeArgument {
     data class ExactString(val value: String) : IncludeArgument
 
-    /** A table literal. xmake joins its positional items into the paths it loads, which are
-     *  [positionalPaths] when each of them is a string the IDE can read exactly, else null. An item
-     *  written with a key is not positional and names no path. */
+    /** Only positional strings form paths. A dynamic item makes the list unknown. */
     data class TableLiteral(val rawText: String, val positionalPaths: List<String>? = null) : IncludeArgument
 
     data class Dynamic(val rawText: String) : IncludeArgument
 }
 
-/** The arguments of one `includes` call: all of them once the list is stable, else unknown. */
+/** An incomplete argument list cannot be resolved yet. */
 internal sealed interface IncludeArguments {
     data class Complete(val values: List<IncludeArgument>) : IncludeArguments
 
@@ -52,7 +49,7 @@ internal object IncludeCallParser {
     ): IncludeCall? {
         ApplicationManager.getApplication().assertReadAccessAllowed()
         ProgressManager.checkCanceled()
-        if (!call.isDirectGlobalCall(DESCRIPTION_INCLUDE_CALL_NAMES)) {
+        if (!call.isDirectGlobalCall(IncludeCall.names)) {
             return null
         }
         return IncludeCall(

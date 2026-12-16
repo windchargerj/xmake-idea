@@ -5,12 +5,12 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.classification.identifier.NameResolutionIssue
-import io.xmake.lang.xmake.analysis.classification.identifier.StructuralIdentifierClassification
-import io.xmake.lang.xmake.analysis.context.ScopeTable
-import io.xmake.lang.xmake.analysis.context.xmakeScopes
+import io.xmake.lang.xmake.analysis.names.classification.NameResolutionIssue
+import io.xmake.lang.xmake.analysis.names.classification.ScopeCallKind
+import io.xmake.lang.xmake.analysis.scopes.ScopeTable
+import io.xmake.lang.xmake.analysis.scopes.xmakeScopes
 import io.xmake.lang.xmake.analysis.description.ownership.DescriptionProjects
-import io.xmake.lang.xmake.analysis.facts.IdentifierFacts
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierFacts
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.ide.isScopeEntryByName
@@ -39,10 +39,10 @@ class DescriptionProjectTest : XMakeTestCase() {
             assertEquals(ownsScope, entry.isScopeEntryByName())
             assertTrue(calls.single { it.calleeName == "target" }.isScopeEntryByName())
             val facts = IdentifierFacts.forElement(requireNotNull(entry.calledFunction))
-            assertEquals(ownsScope, facts.classificationKind == StructuralIdentifierClassification.CONFIGURATION_DOMAIN_ENTRY)
+            assertEquals(ownsScope, facts.classificationKind == ScopeCallKind.CONFIGURATION_DOMAIN_ENTRY)
             val key = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java).single { it.text == "title" }
             assertEquals(ownsScope, ScopeTable.keyAt(key)?.scopeKind == ConfigurationScopeKind.Custom("custom_scope"))
-            assertEquals(if (ownsScope) 2 else 1, DescriptionFiles.of(file).size)
+            assertEquals(if (ownsScope) 2 else 1, requireNotNull(DescriptionModel.forPlace(file)).files.size)
         }
 
         checkScopes(main, true)
@@ -56,7 +56,7 @@ class DescriptionProjectTest : XMakeTestCase() {
         publishRuntimeApiTypes(projectScopeKinds = listOf("custom_scope"), projectDescriptionLoaded = true)
 
         fun checkOwner(file: PsiFile, configured: Boolean) {
-            assertEquals(file.virtualFile.parent, DescriptionFiles.rootDirectory(file))
+            assertEquals(file.virtualFile.parent, DescriptionProjects.rootDirectory(file))
             assertEquals(configured, file.xmakeScopes().regions.any {
                 it.configurationScopeKind == ConfigurationScopeKind.Custom("custom_scope")
             })
@@ -83,14 +83,14 @@ class DescriptionProjectTest : XMakeTestCase() {
         source.localProjectDirectory = root.virtualFile.parent.path
         publishXMakeApis(recordedApis { it.copy(descriptionFiles = listOf(root.virtualFile.path, shared.virtualFile.path)) })
 
-        assertEquals(root.virtualFile.parent, DescriptionFiles.rootDirectory(root))
-        assertEquals(root.virtualFile.parent, DescriptionFiles.rootDirectory(shared))
-        assertSame(DescriptionFiles.executionTrace(root), DescriptionFiles.executionTrace(shared))
-        assertEquals(independent.virtualFile.parent, DescriptionFiles.rootDirectory(independent))
+        assertEquals(root.virtualFile.parent, DescriptionProjects.rootDirectory(root))
+        assertEquals(root.virtualFile.parent, DescriptionProjects.rootDirectory(shared))
+        assertSame(requireNotNull(DescriptionModel.forPlace(root)), DescriptionModel.forPlace(shared))
+        assertEquals(independent.virtualFile.parent, DescriptionProjects.rootDirectory(independent))
         assertFalse(DescriptionProjects.usesProjectCatalog(independent))
-        assertEquals(nested.virtualFile.parent, DescriptionFiles.rootDirectory(nested))
+        assertEquals(nested.virtualFile.parent, DescriptionProjects.rootDirectory(nested))
         assertFalse(DescriptionProjects.usesProjectCatalog(nested))
-        assertNull(DescriptionFiles.rootDirectory(standalone))
+        assertNull(DescriptionProjects.rootDirectory(standalone))
         assertFalse(DescriptionProjects.usesProjectCatalog(standalone))
     }
 }

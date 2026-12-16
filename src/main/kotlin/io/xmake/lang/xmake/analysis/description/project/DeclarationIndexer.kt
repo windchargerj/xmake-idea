@@ -9,8 +9,8 @@ import io.xmake.lang.lua.psi.LuaTableConstructor
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
 import io.xmake.lang.lua.psi.shape.LuaStaticTableConstructors
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
-import io.xmake.lang.xmake.analysis.context.LookupContext
-import io.xmake.lang.xmake.analysis.context.domainState
+import io.xmake.lang.xmake.analysis.scopes.LookupContext
+import io.xmake.lang.xmake.analysis.scopes.domainState
 import io.xmake.lang.xmake.analysis.description.project.ProjectDeclarationIndex.ReferenceOccurrence
 import io.xmake.lang.xmake.analysis.description.project.ProjectDeclarationIndex.ScopedReference
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationKey
@@ -20,19 +20,16 @@ import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull
 
 internal object DeclarationIndexer {
 
-    val declarationKeywords: Set<String> = setOf("target", "option", "rule", "package")
+    private val declarationKeywords: Set<String> = setOf("target", "option", "rule", "package")
     val referenceApis: Set<String> get() = XMakeDeclaredNameArguments.apis
 
-    fun referencedKind(calleeName: String, scopeKind: String?): String? =
-        XMakeDeclaredNameArguments.entryKeywordOf(calleeName, scopeKind)
-
-    fun build(trace: DescriptionExecutionTrace): ProjectDeclarationIndex {
+    fun build(loads: List<DescriptionLoadEvent>): ProjectDeclarationIndex {
         ProgressManager.checkCanceled()
         val declarations = mutableListOf<DeclarationSite>()
         val references = mutableListOf<PendingReference>()
 
         // Keep the first declaration in load order, even when an include interrupts its parent.
-        for (load in trace.loads) {
+        for (load in loads) {
             ProgressManager.checkCanceled()
             val inherited = load.namespacePath ?: continue
             for (call in load.callsInPreorder) {
@@ -46,7 +43,7 @@ internal object DeclarationIndexer {
             }
         }
 
-        return ProjectDeclarationIndex(trace.loads, declarations, references)
+        return ProjectDeclarationIndex(loads, declarations, references)
     }
 
     private fun declarationSite(
@@ -142,7 +139,7 @@ internal object DeclarationIndexer {
 
         return view.possibleScopes.map { scope ->
             val scopeKind = scope.descriptionApiScopeKind?.toDescriptionKeywordOrNull()
-            val kind = referencedKind(calleeName, scopeKind) ?: return null
+            val kind = XMakeDeclaredNameArguments.entryKeywordOf(calleeName, scopeKind) ?: return null
             val local = scope.root.localNamespacePath() ?: return null
             ReferenceScope(kind, inherited + local)
         }.distinct()

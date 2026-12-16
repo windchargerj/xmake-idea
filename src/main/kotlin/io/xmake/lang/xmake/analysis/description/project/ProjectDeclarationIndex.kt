@@ -3,7 +3,6 @@ package io.xmake.lang.xmake.analysis.description.project
 import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
-import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaString
 import io.xmake.lang.xmake.analysis.description.project.DeclarationIndexer.PendingReference
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationKey
@@ -12,7 +11,7 @@ import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.Resolv
 
 /** Repeated loads share the same PSI but may give each string a different namespace. */
 internal class ProjectDeclarationIndex internal constructor(
-    val loads: List<DescriptionLoadEvent>,
+    loads: List<DescriptionLoadEvent>,
     val declarationSites: List<DeclarationSite>,
     pendingReferences: List<PendingReference>,
 ) {
@@ -86,17 +85,7 @@ internal class ProjectDeclarationIndex internal constructor(
     internal val renameImpactCacheSize: Int get() = renameImpacts.size
 
     companion object {
-        val referenceApis: Set<String> get() = DeclarationIndexer.referenceApis
-
-        fun referencedKind(calleeName: String, scopeKind: String?): String? =
-            DeclarationIndexer.referencedKind(calleeName, scopeKind)
-
         private val EMPTY = ProjectDeclarationIndex(emptyList(), emptyList(), emptyList())
-
-        /** The declaration call containing [string], when [string] is its complete first static
-         *  argument. */
-        internal fun declarationCallOf(string: LuaString): LuaFunctionCall? =
-            DeclarationIndexer.declarationCallOf(string)
 
         fun forPlace(place: PsiElement): ProjectDeclarationIndex =
             DescriptionModel.forPlace(place)?.declarations ?: EMPTY

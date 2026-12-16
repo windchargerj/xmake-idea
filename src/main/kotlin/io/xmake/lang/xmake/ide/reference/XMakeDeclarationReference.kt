@@ -24,7 +24,7 @@ internal class XMakeDeclarationReference(
         require(XMakeQualifiedNameSyntax.isValidShortName(newElementName)) {
             "'$newElementName' is not a valid declared-name short name"
         }
-        val content = XMakeDeclarations.renamedReferenceContent(string, newElementName) ?: newElementName
+        val content = XMakeDeclarations.renamedContent(string, newElementName) ?: newElementName
         return ElementManipulators.getManipulator(string).handleContentChange(string, content) ?: referenceElement
     }
 

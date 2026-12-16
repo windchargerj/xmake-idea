@@ -3,7 +3,6 @@ package io.xmake.lang.xmake.analysis.description.project
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
-import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaString
@@ -37,17 +36,9 @@ internal object XMakeDeclarations {
         val source: VirtualFile?,
     )
 
-    /** The directory of the project's root `xmake.lua`; null when no directory
-     *  up the tree holds one. */
-    fun rootDirectory(place: PsiElement): VirtualFile? = DescriptionFiles.rootDirectory(place)
-
     /** Every API whose arguments name what the project declares. */
     val referenceApis: Set<String>
-        get() = ProjectDeclarationIndex.referenceApis
-
-    /** add_deps follows the caller's scope kind, while add_options always names options. */
-    fun referencedKind(calleeName: String, scopeKind: String?): String? =
-        ProjectDeclarationIndex.referencedKind(calleeName, scopeKind)
+        get() = DeclarationIndexer.referenceApis
 
     /** Completion shows each short name once, even when several namespaces declare it. */
     fun shortNames(place: PsiElement, kind: String): List<String> =
@@ -67,7 +58,7 @@ internal object XMakeDeclarations {
             .asSequence()
             .filter { kind == null || it.kind == kind }
             .sortedWith(
-                compareBy<DeclarationKey>(
+                compareBy(
                     { it.kind },
                     { it.namespacePath.joinToString("::") },
                     { it.name },
@@ -100,34 +91,13 @@ internal object XMakeDeclarations {
     internal fun renameImpact(place: PsiElement, key: DeclarationKey, newName: String): RenameImpact =
         ProjectDeclarationIndex.forPlace(place).renameImpact(key, newName)
 
-    /** Existing reference strings that would start naming the renamed object after [key] changes
-     *  its name to [newName]. */
-    internal fun referencesCapturedByRename(place: PsiElement, key: DeclarationKey, newName: String): List<String> =
-        renameImpact(place, key, newName).captured
-
-    /** Reference strings that refer to [key] now but would no longer refer to it after it is
-     *  renamed to [newName] and their qualified name is rewritten with it. */
-    internal fun referencesInvalidatedByRename(place: PsiElement, key: DeclarationKey, newName: String): List<String> =
-        renameImpact(place, key, newName).invalidated
-
-    /** Reference strings whose possible interpretations disagree and include [key] or would name
-     *  it after renaming, so an automatic rewrite could corrupt another calling scope. */
-    internal fun ambiguousRenameReferences(place: PsiElement, key: DeclarationKey, newName: String): List<String> =
-        renameImpact(place, key, newName).ambiguous
-
-    internal fun renamedReferenceContent(string: LuaString, newName: String): String? =
-        renamedContent(string, newName)
-
-    internal fun renamedDeclarationContent(string: LuaString, newName: String): String? =
-        renamedContent(string, newName)
-
     /** Both declarations and references keep any explicit namespace qualifier. */
-    private fun renamedContent(string: LuaString, newName: String): String? =
+    internal fun renamedContent(string: LuaString, newName: String): String? =
         LuaStaticStringLiterals.exactUnescapedStaticContentText(string)
             ?.let { withShortName(it, newName) }
 
     /** The content a declaration name takes when its short name is renamed to [newName]. */
-    internal fun renamedDeclarationContent(content: String, newName: String): String =
+    internal fun renamedContent(content: String, newName: String): String =
         withShortName(content, newName)
 
     /** Whether the project already declares an object of the same kind, namespace and [newName]. */
@@ -137,21 +107,7 @@ internal object XMakeDeclarations {
     /** Only a complete, unescaped first argument can be a declaration name. */
     fun declarationStringAt(element: PsiElement): LuaString? {
         val string = PsiTreeUtil.getParentOfType(element, LuaString::class.java, false) ?: return null
-        return string.takeIf { ProjectDeclarationIndex.declarationCallOf(it) != null }
-    }
-
-    /** The keyword whose call declares the name written in [declaration], `target`; null for
-     *  anything else. */
-    fun declarationKindOf(declaration: LuaString): String? =
-        ProjectDeclarationIndex.declarationCallOf(declaration)?.calleeName
-
-    /** Calls [visit] with every description file of the project [place] is in (the root
-     *  `xmake.lua` and every file it reaches through `includes`) until [visit] returns true. An
-     *  included `.lua` file the IDE does not associate with the xmake language is parsed on demand. */
-    fun visitDescriptionFiles(place: PsiElement, visit: (VirtualFile, PsiFile) -> Boolean) {
-        for (file in DescriptionFiles.of(place)) {
-            if (visit(file.virtualFile, file.psi)) return
-        }
+        return string.takeIf { DeclarationIndexer.declarationCallOf(it) != null }
     }
 
     /** Whether [string] is a name argument of a name API that can refer to a declaration. */

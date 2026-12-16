@@ -9,8 +9,8 @@ import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaString
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
 import io.xmake.lang.lua.psi.shape.LuaStaticTableConstructors
-import io.xmake.lang.xmake.analysis.context.domainState
-import io.xmake.lang.xmake.analysis.description.project.DESCRIPTION_INCLUDE_CALL_NAMES
+import io.xmake.lang.xmake.analysis.scopes.domainState
+import io.xmake.lang.xmake.analysis.description.project.IncludeCall
 import io.xmake.lang.xmake.analysis.description.project.IncludeCallParser
 import io.xmake.lang.xmake.analysis.description.project.IncludePathResolver
 import io.xmake.lang.xmake.language.source.FileIdentity
@@ -77,7 +77,7 @@ internal object XMakeIncludeReferenceResolver {
     private fun enclosingIncludeCall(element: LuaString): LuaFunctionCall? {
         val call = PsiTreeUtil.getParentOfType(element, LuaFunctionCall::class.java, false)
             ?: return null
-        if (call.calleeName !in DESCRIPTION_INCLUDE_CALL_NAMES) return null
+        if (call.calleeName !in IncludeCall.names) return null
         return call.takeIf { it.domainState().lookupView.allScopes { scope -> scope.isDescription || scope.isConfiguration } }
     }
 }

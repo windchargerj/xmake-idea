@@ -12,7 +12,7 @@ import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.util.concurrency.ThreadingAssertions
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.xmake.lang.lua.psi.LuaFunctionCall
-import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.language.source.FileIdentity
 import java.util.concurrent.ConcurrentHashMap
 
@@ -83,7 +83,7 @@ internal object IncludePathResolver {
                 ConcurrentHashMap<CacheKey, List<PathResolution>>(),
                 PsiModificationTracker.MODIFICATION_COUNT,
                 VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
-                project.xmakeApi.apiModificationTracker,
+                project.xmakeAnalysis.catalog.apiModificationTracker,
             )
         }
         val key = CacheKey(callerPath, call.textRange.startOffset, call.textRange.endOffset)

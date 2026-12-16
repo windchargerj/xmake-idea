@@ -1,6 +1,7 @@
 package io.xmake.lang.xmake.analysis.location
 
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiFile
 import io.xmake.lang.xmake.language.source.FileIdentity
 import io.xmake.lang.xmake.language.source.SemanticLocation
 
@@ -30,10 +31,16 @@ internal fun PsiElement?.toSemanticLocation(): SemanticLocation? {
 internal fun PsiElement.semanticFileIdentity(): FileIdentity =
     FileIdentity(semanticFileIdentityOrNull() ?: "<unknown>")
 
-/** How diagnostics and regions name a file: its path, falling back to its name; null when the
- *  file has neither. */
+/** Diagnostics prefer the virtual path and fall back to the PSI file name. */
 internal fun PsiElement.semanticFileIdentityOrNull(): String? {
     val file = containingFile ?: return null
     return file.virtualFile?.path?.takeIf(String::isNotBlank)
         ?: file.name?.takeIf(String::isNotBlank)
+}
+
+/** Completion copies may only have a virtual file through their original PSI. */
+internal fun PsiElement.storedFileOrNull(): PsiFile? {
+    val file = containingFile?.takeIf { it.isValid } ?: return null
+    if (file.virtualFile != null) return file
+    return file.originalFile.takeIf { it.isValid && it.virtualFile != null }
 }

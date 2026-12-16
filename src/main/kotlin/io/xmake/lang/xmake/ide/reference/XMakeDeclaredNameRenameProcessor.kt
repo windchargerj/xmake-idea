@@ -122,11 +122,11 @@ class XMakeDeclaredNameRenameProcessor : RenamePsiElementProcessor() {
         val declarations = XMakeDeclarations.declarationSitesOf(declaration, key)
             .map { it.string }
             .filter { it.containingFile == declarationFile || it.containingFile in usageFiles }
-            .map { StringChange(it, XMakeDeclarations.renamedDeclarationContent(it, newName) ?: newName) }
+            .map { StringChange(it, XMakeDeclarations.renamedContent(it, newName) ?: newName) }
 
         val references = XMakeDeclarations.resolvedReferences(declaration)
             .filter { it.key == key && it.string.containingFile in usageFiles }
-            .map { StringChange(it.string, XMakeDeclarations.renamedReferenceContent(it.string, newName) ?: newName) }
+            .map { StringChange(it.string, XMakeDeclarations.renamedContent(it.string, newName) ?: newName) }
 
         return (declarations + references).distinctBy { it.string }
     }

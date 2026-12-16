@@ -9,7 +9,7 @@ import com.intellij.psi.PsiReference
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaString
-import io.xmake.lang.xmake.analysis.description.project.DescriptionFiles
+import io.xmake.lang.xmake.analysis.description.project.DescriptionModel
 import io.xmake.lang.xmake.analysis.modules.ModuleSearchFilesystemPaths
 import io.xmake.project.language.XMakeApis
 import io.xmake.project.language.XMakeInstallLayout
@@ -240,7 +240,9 @@ class XMakeIncludeReferenceTest : XMakeTestCase() {
             val firstResolved = requireNotNull(resolvedFile())
             assertEquals(ModuleSearchFilesystemPaths.normalizePath(firstXpack.path), firstResolved.virtualFile?.path)
             assertTrue(
-                DescriptionFiles.of(source).any { it.virtualFile.path == ModuleSearchFilesystemPaths.normalizePath(firstXpack.path) },
+                requireNotNull(DescriptionModel.forPlace(source)).files.any {
+                    it.virtualFile.path == ModuleSearchFilesystemPaths.normalizePath(firstXpack.path)
+                },
             )
 
             publishXMakeApis(
@@ -255,7 +257,9 @@ class XMakeIncludeReferenceTest : XMakeTestCase() {
             val secondResolved = requireNotNull(resolvedFile())
             assertEquals(ModuleSearchFilesystemPaths.normalizePath(secondXpack.path), secondResolved.virtualFile?.path)
             assertTrue(
-                DescriptionFiles.of(source).any { it.virtualFile.path == ModuleSearchFilesystemPaths.normalizePath(secondXpack.path) },
+                requireNotNull(DescriptionModel.forPlace(source)).files.any {
+                    it.virtualFile.path == ModuleSearchFilesystemPaths.normalizePath(secondXpack.path)
+                },
             )
 
             // An empty mapped layout (such as SSH) stays silent instead of falling back to the host installation.

@@ -2,7 +2,7 @@ package io.xmake.lang.xmake.analysis.description.hooks
 
 
 import io.xmake.lang.lua.psi.LuaFunctionCall
-import io.xmake.lang.xmake.analysis.context.domainState
+import io.xmake.lang.xmake.analysis.scopes.domainState
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
 

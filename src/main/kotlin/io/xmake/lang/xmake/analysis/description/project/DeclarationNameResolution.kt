@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.analysis.description.project
 
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationKey
-import io.xmake.lang.xmake.analysis.lookup.DomainRoot
+import io.xmake.lang.xmake.analysis.scopes.model.DomainRoot
 
 /** The explicit qualifier and short name shared by declaration and reference strings. */
 internal data class QualifiedName(

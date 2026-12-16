@@ -10,37 +10,35 @@ import com.intellij.psi.util.CachedValue
 import com.intellij.psi.util.CachedValueProvider
 import com.intellij.psi.util.CachedValuesManager
 import io.xmake.lang.xmake.analysis.location.storedFileOrNull
-import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.language.xmakeCatalogSource
 import io.xmake.shared.XMAKE_LUA_FILE_NAME
 
-/** Ownership is needed while building scopes and tracing includes. Only inspect paths and
- *  the runtime's file list here, never the trace or the scope snapshot. */
+/** Scope construction and include tracing both need ownership, so it must depend only on paths and catalog data. */
 internal object DescriptionProjects {
-    private data class DescriptionProject(val root: VirtualFile?, val usesProjectCatalog: Boolean)
+    private data class Owner(val root: VirtualFile?, val usesProjectCatalog: Boolean)
 
-    private val PROJECT = Key.create<CachedValue<DescriptionProject>>("xmake.description.owner")
+    private val OWNER = Key.create<CachedValue<Owner>>("xmake.description.owner")
 
     fun rootDirectory(place: PsiElement): VirtualFile? = owner(place)?.root
 
     fun usesProjectCatalog(place: PsiElement): Boolean = owner(place)?.usesProjectCatalog == true
 
-    private fun owner(place: PsiElement): DescriptionProject? {
+    private fun owner(place: PsiElement): Owner? {
         val file = place.storedFileOrNull() ?: return null
         if (file.project.isDisposed) return null
-        return CachedValuesManager.getCachedValue(file, PROJECT) {
+        return CachedValuesManager.getCachedValue(file, OWNER) {
             CachedValueProvider.Result.create(
-                findProject(file),
+                findOwner(file),
                 VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
-                file.project.xmakeApi.apiModificationTracker,
+                file.project.xmakeAnalysis.catalog.apiModificationTracker,
             )
         }
     }
 
-    /** Xmake searches up to the outermost xmake.lua. An explicit project directory bounds
-     *  that walk. Only a reported include can connect a file outside it to the same project. */
-    private fun findProject(file: PsiFile): DescriptionProject {
+    /** Search for the outermost xmake.lua up to the configured root. Only reported includes can cross that boundary. */
+    private fun findOwner(file: PsiFile): Owner {
         val source = file.project.xmakeCatalogSource
         val configured = source.localProjectDirectory?.takeIf { it.isNotBlank() }?.let(FileUtil::toCanonicalPath)
         val environment = (source.apiCatalog() as? CatalogSnapshot.Ready)?.value?.environment
@@ -52,18 +50,18 @@ internal object DescriptionProjects {
             if (directory.findChild(XMAKE_LUA_FILE_NAME)?.isDirectory != false) continue
             if (configured != null && FileUtil.pathsEqual(directory.path, configured)) {
                 // A nested project absent from the runtime's load list keeps its own root.
-                if (root != null && loaded.isNotEmpty() && !reported) return DescriptionProject(root, false)
-                return DescriptionProject(directory, true)
+                if (root != null && loaded.isNotEmpty() && !reported) return Owner(root, false)
+                return Owner(directory, true)
             }
             root = directory
         }
         if (reported && configured != null) {
             val directory = virtualFile.fileSystem.findFileByPath(configured)
             if (directory?.findChild(XMAKE_LUA_FILE_NAME)?.isDirectory == false) {
-                return DescriptionProject(directory, true)
+                return Owner(directory, true)
             }
         }
         val unconfigured = configured == null && source.allowHostFallback && loaded.isEmpty()
-        return DescriptionProject(root, reported || unconfigured)
+        return Owner(root, reported || unconfigured)
     }
 }
