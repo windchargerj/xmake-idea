@@ -46,7 +46,7 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
             target_end()
             """.trimIndent(),
         )
-        val declaration = declarationArgumentString(file, "target", "a::lib")
+        val declaration = targetDeclaration(file, "a::lib")
         val expected = DeclarationKey("target", listOf("a"), "lib")
 
         assertEquals(expected, XMakeDeclarations.keyForDeclaration(declaration))
@@ -71,7 +71,7 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
         )
         val expected = DeclarationKey("target", listOf("p", "c"), "lib")
 
-        val declaration = declarationArgumentString(file, "target", "c::lib")
+        val declaration = targetDeclaration(file, "c::lib")
         assertEquals(expected, XMakeDeclarations.keyForDeclaration(declaration))
         assertEquals(expected, XMakeDeclarations.keyForReference(stringsWithin(addDepsCalls(file).single()).single()))
     }
@@ -260,30 +260,36 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
             target_end()
             """.trimIndent(),
         )
-        val declaration = declarationArgumentString(file, "target", "::lib")
+        val declaration = targetDeclaration(file, "::lib")
         val reference = stringsWithin(addDepsCalls(file).single()).single()
 
         assertNull(XMakeDeclarations.keyForDeclaration(declaration))
         assertNull(XMakeDeclarations.keyForReference(reference))
     }
 
-    fun testRenameImpactCacheStaysBoundedForOneIndexSnapshot() {
+    fun testManyRenamePreviewsStayBoundedAndPreserveCaptureWarnings() {
         val file = configureXMakeLua(
             """
             target("lib")
+            target_end()
+            target("app")
+                add_deps("name-0")
             target_end()
             """.trimIndent(),
         )
         val key = DeclarationKey("target", emptyList(), "lib")
 
         repeat(200) { index ->
-            XMakeDeclarations.renameImpact(file, key, "name-$index")
+            val impact = XMakeDeclarations.renameImpact(file, key, "name-$index")
+            assertEquals(if (index == 0) listOf("name-0") else emptyList(), impact.captured)
         }
 
-        assertEquals(128, ProjectDeclarationIndex.forPlace(file).renameImpactCacheSize)
+        assertTrue(ProjectDeclarationIndex.forPlace(file).renameImpactCacheSize <= 128)
+        assertEquals(listOf("name-0"), XMakeDeclarations.renameImpact(file, key, "name-0").captured)
     }
+
     fun testRepeatedIncludeKeepsOneObjectKey() {
-        myFixture.addFileToProject("sub/xmake.lua", """target("lib") target_end()""")
+        val sub = myFixture.addFileToProject("sub/xmake.lua", """target("lib") target_end()""")
         val file = configureXMakeLua(
             """
             includes("sub")
@@ -298,11 +304,13 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
             setOf(DeclarationKey("target", emptyList(), "lib")),
             sites.map { it.key }.toSet(),
         )
-        assertTrue(sites.all { it.load != null })
+        val declaration = PsiTreeUtil.findChildrenOfType(sub, LuaString::class.java).single()
+        assertTrue(sites.all { it.source == sub.virtualFile })
+        sites.forEach { assertSame(declaration, it.string) }
     }
 
     fun testTheSameIncludeUnderDifferentNamespacesIsConservativeForRename() {
-        myFixture.addFileToProject(
+        val shared = myFixture.addFileToProject(
             "shared/xmake.lua",
             """option("lib") option_end() add_options("lib")""",
         )
@@ -316,19 +324,19 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
             namespace_end()
             """.trimIndent(),
         )
-        val sharedFile = requireNotNull(DescriptionModel.forPlace(file)).files.single { it.virtualFile.path.endsWith("shared/xmake.lua") }
-        val sharedCall = PsiTreeUtil.findChildrenOfType(sharedFile.psi, LuaFunctionCall::class.java)
+        val sharedCall = PsiTreeUtil.findChildrenOfType(shared, LuaFunctionCall::class.java)
             .single { it.calleeName == "add_options" }
         val reference = stringsWithin(sharedCall).single()
         val impact = XMakeDeclarations.renameImpact(file, DeclarationKey("option", listOf("p"), "lib"), "base")
 
         assertNull(XMakeDeclarations.keyForReference(reference))
         assertTrue("the same reference under two namespaces must stay ambiguous", "lib" in impact.ambiguous)
-        assertEquals(2, ProjectDeclarationIndex.forPlace(file).scopedReferences.size)
-        assertEquals(
-            setOf(DeclarationKey("option", listOf("p"), "lib"), DeclarationKey("option", listOf("q"), "lib")),
-            ProjectDeclarationIndex.forPlace(file).declarationKeys,
-        )
+        val expected = listOf(DeclarationKey("option", listOf("p"), "lib"), DeclarationKey("option", listOf("q"), "lib"))
+        assertEquals(expected, XMakeDeclarations.keys(file))
+        val references = XMakeDeclarations.resolvedReferences(shared)
+        assertEquals(2, references.size)
+        assertEquals(expected.toSet(), references.map { it.key }.toSet())
+        for (resolved in references) assertSame(reference, resolved.string)
     }
 
     private fun addDepsCalls(file: XMakeFile): List<LuaFunctionCall> = callNamed(file, "add_deps")
@@ -342,12 +350,8 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
         PsiTreeUtil.findChildrenOfType(call, LuaString::class.java)
             .sortedBy { it.textRange.startOffset }
 
-    private fun declarationArgumentString(
-        file: XMakeFile,
-        keyword: String,
-        content: String,
-    ): LuaString {
-        for (call in callNamed(file, keyword)) {
+    private fun targetDeclaration(file: XMakeFile, content: String): LuaString {
+        for (call in callNamed(file, "target")) {
             val argument = call.arguments.firstOrNull() ?: continue
             val string = when (argument) {
                 is LuaString -> argument
@@ -356,6 +360,6 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
             } ?: continue
             if (LuaStaticStringLiterals.exactUnescapedStaticContentText(string) == content) return string
         }
-        error("No $keyword declaration named $content")
+        error("No target declaration named $content")
     }
 }

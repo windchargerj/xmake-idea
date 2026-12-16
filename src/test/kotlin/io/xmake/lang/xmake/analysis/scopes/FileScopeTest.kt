@@ -48,9 +48,11 @@ class FileScopeTest : TestCase() {
         )
         val scope = FileScope(fileIdentity, regions)
         assertEquals(listOf("hook", "target", "namespace", "description"), scope.regionsAt(50).map { it.id })
-        assertSame(regions.last(), scope.regionAt(50))
-        assertSame(regions.last(), scope.stateAt(50).region)
-        assertEquals(50, scope.stateAt(50).location.offset)
+        val state = scope.stateAt(50)
+        assertEquals("hook", scope.regionAt(50).id)
+        assertEquals("hook", state.region.id)
+        assertEquals(DomainKind.SCRIPT, state.primaryScope.domain)
+        assertEquals(50, state.location.offset)
     }
 
     fun testEndOffsetBelongsOnlyToFileEndingRegion() {
@@ -74,7 +76,10 @@ class FileScopeTest : TestCase() {
         assertEquals(DomainKind.DESCRIPTION, state.primaryScope.domain)
         assertEquals(DomainRoot.Unknown, state.primaryScope.root)
         assertEquals(DomainEvidenceSource.PARSED, state.region.evidenceSource)
-        assertEquals("src/xmake.lua:12:12", state.region.id)
+        assertEquals(fileIdentity, state.location.fileIdentity)
+        assertTrue(state.region.id.isNotBlank())
+        assertEquals(state.region.id, scope.regionAt(12).id)
+        assertFalse(state.region.id == scope.regionAt(13).id)
         assertEquals(12, state.location.offset)
         assertEquals(12, state.location.rangeStartOffset)
         assertEquals(12, state.location.rangeEndOffset)

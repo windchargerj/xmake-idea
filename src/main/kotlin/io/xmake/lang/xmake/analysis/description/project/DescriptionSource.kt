@@ -23,7 +23,7 @@ internal class DescriptionSource private constructor(val virtualFile: VirtualFil
                 !source.name.endsWith(".lua") -> return null
                 else -> PsiManager.getInstance(project).findFile(source) as? XMakeFile
                     ?: PsiFileFactory.getInstance(project)
-                        .createFileFromText(XMAKE_LUA_FILE_NAME, XMakeFileType.INSTANCE, VfsUtilCore.loadText(source))
+                        .createFileFromText(XMAKE_LUA_FILE_NAME, XMakeFileType, VfsUtilCore.loadText(source))
             }
             return DescriptionSource(source, psi)
         }

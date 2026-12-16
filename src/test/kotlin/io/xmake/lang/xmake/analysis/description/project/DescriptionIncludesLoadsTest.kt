@@ -231,20 +231,36 @@ class DescriptionIncludesLoadsTest : XMakeTestCase() {
         }
     }
 
-    /** A cached argument answer stays stable, then VFS structure changes invalidate it. */
-    fun testACachedAnswerIsInvalidatedByANewMatchingFile() {
-        myFixture.addFileToProject("pattern/child-a.lua", "return true")
+    fun testRepeatedWildcardQueriesDoNotRescanAnUnchangedDirectory() {
+        val source = configureProjectFile("repeat/xmake.lua", "includes(\"child*.lua\")")
+        val call = requireNotNull(callNamed(source))
+        val match = LightVirtualFile("child-a.lua")
+        var listings = 0
+        val directory = object : LightVirtualFile("repeat") {
+            override fun isDirectory() = true
+            override fun getChildren(): Array<VirtualFile> {
+                listings++
+                return arrayOf(match)
+            }
+        }
+        val caller = object : LightVirtualFile("xmake.lua") {
+            override fun getParent(): VirtualFile = directory
+        }
+
+        fun matches() = requireNotNull(IncludePathResolver.resolve(call, caller)).single().files
+        assertEquals(listOf(match), matches())
+        val initialListings = listings
+        repeat(5) { assertEquals(listOf(match), matches()) }
+        assertEquals(initialListings, listings)
+    }
+
+    fun testWildcardIncludesPickUpNewMatchesWithoutEditingTheCaller() {
+        val first = myFixture.addFileToProject("pattern/child-a.lua", "return true")
         val source = configureProjectFile("pattern/xmake.lua", "includes(\"child*.lua\")")
 
-        val first = loadsOf(source)
-        assertEquals(1, first.single().files.size)
-        assertSame(first, loadsOf(source))
-        myFixture.addFileToProject("pattern/child-b.lua", "return true")
-
-        val second = loadsOf(source)
-
-        assertNotSame(first, second)
-        assertEquals(listOf("child-a.lua", "child-b.lua"), second.single().files.map { it.name })
+        assertEquals(listOf(first.virtualFile), loadsOf(source).single().files)
+        val second = myFixture.addFileToProject("pattern/child-b.lua", "return true")
+        assertEquals(listOf(first.virtualFile, second.virtualFile), loadsOf(source).single().files)
     }
 
     fun testRequiresReadAccessAndPropagatesCancellation() {

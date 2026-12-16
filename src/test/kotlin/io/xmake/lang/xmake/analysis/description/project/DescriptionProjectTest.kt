@@ -73,9 +73,9 @@ class DescriptionProjectTest : XMakeTestCase() {
         checkOwner(other, true)
     }
 
-    fun testExplicitRootBoundsAncestorSearchAndReportedExternalIncludeSharesItsTrace() {
+    fun testReportedExternalIncludeSeesOnlyTheConfiguredProjectsTargets() {
         myFixture.addFileToProject("outer/xmake.lua", "target('outer')")
-        val root = myFixture.addFileToProject("outer/inner/xmake.lua", "includes('../../shared')")
+        val root = myFixture.addFileToProject("outer/inner/xmake.lua", "target('inner') target_end()\nincludes('../../shared')")
         val shared = myFixture.addFileToProject("shared/xmake.lua", "target('shared')")
         val independent = myFixture.addFileToProject("other/xmake.lua", "target('other')")
         val nested = myFixture.addFileToProject("outer/inner/example/xmake.lua", "target('example')")
@@ -85,7 +85,10 @@ class DescriptionProjectTest : XMakeTestCase() {
 
         assertEquals(root.virtualFile.parent, DescriptionProjects.rootDirectory(root))
         assertEquals(root.virtualFile.parent, DescriptionProjects.rootDirectory(shared))
-        assertSame(requireNotNull(DescriptionModel.forPlace(root)), DescriptionModel.forPlace(shared))
+        assertTrue(DescriptionProjects.usesProjectCatalog(shared))
+        for (file in listOf(root, shared)) {
+            assertEquals(listOf("inner", "shared"), XMakeDeclarations.shortNames(file, "target"))
+        }
         assertEquals(independent.virtualFile.parent, DescriptionProjects.rootDirectory(independent))
         assertFalse(DescriptionProjects.usesProjectCatalog(independent))
         assertEquals(nested.virtualFile.parent, DescriptionProjects.rootDirectory(nested))

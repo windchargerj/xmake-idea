@@ -8,7 +8,7 @@ import io.xmake.lang.lua.psi.LuaIdentifier
 /** Only writes and includes guaranteed to execute enter the shared description. */
 class DescriptionExecutionTraceTest : XMakeTestCase() {
 
-    fun testCallPreorderAndGlobalWriteOrderDifferForNestedCalls() {
+    fun testNestedCallWritesBecomeVisibleBeforeTheOuterFunctionsWrites() {
         val root = configureXMakeLua(
             """
             local function outer(value) outer_write = value end
@@ -17,10 +17,8 @@ class DescriptionExecutionTraceTest : XMakeTestCase() {
             local seen = outer_write
             """.trimIndent(),
         )
-        val trace = requireNotNull(DescriptionModel.forPlace(root))
-        val calls = trace.loads.single().callsInPreorder
-        assertEquals(listOf("outer", "inner"), calls.map { it.calleeName })
-        assertTrue(DescriptionGlobals.declarationsBefore(calls.last()).isEmpty())
+        val innerCall = identifiersNamed(root, "inner").last()
+        assertTrue(DescriptionGlobals.declarationsBefore(innerCall).isEmpty())
         val seen = identifiersNamed(root, "outer_write").last()
         assertEquals(listOf("inner_write", "outer_write"), DescriptionGlobals.declarationsBefore(seen).map { it.name })
     }
@@ -35,16 +33,16 @@ class DescriptionExecutionTraceTest : XMakeTestCase() {
             local seen = shared
             """.trimIndent(),
         )
-        val trace = requireNotNull(DescriptionModel.forPlace(root))
-        assertEquals(listOf(root.virtualFile, child.virtualFile), trace.files.map { it.virtualFile })
-        val (main, sub) = trace.files
-        assertEquals(listOf(main, sub, main, sub, main), trace.loads.map { it.file })
-        assertEquals(listOf(false, false, true, false, true), trace.loads.map { it.skippedByCycle })
-        assertEquals(listOf(2, 1, 0, 1, 0), trace.loads.map { it.callsInPreorder.size })
-        val seen = identifiersNamed(root, "shared").last()
-        val writes = trace.globalWritesBefore(root.virtualFile, seen.textOffset)
-        assertEquals(listOf(sub, main, sub), writes.map { it.file }.toList())
-        assertSame(sub, DescriptionGlobals.sourceBefore(seen, "shared"))
+        val childWrite = identifiersNamed(child, "shared").single()
+        val (rootWrite, seen) = identifiersNamed(root, "shared")
+        assertNull(DescriptionGlobals.declarationBefore(childWrite, "shared"))
+        assertSame(childWrite, DescriptionGlobals.declarationBefore(rootWrite, "shared"))
+        assertEquals(
+            listOf(childWrite, rootWrite, childWrite),
+            DescriptionGlobals.writesBefore(seen, seen.textOffset).toList(),
+        )
+        assertEquals(child.virtualFile, DescriptionGlobals.sourceBefore(seen, "shared")?.virtualFile)
+        assertSame(childWrite, DescriptionGlobals.declarationBefore(seen, "shared"))
     }
 
     fun testRepeatedLoadsWithoutCallsOrWritesStillUseTheFirstEntry() {
@@ -55,15 +53,14 @@ class DescriptionExecutionTraceTest : XMakeTestCase() {
             includes("sub")
             shared = 2
             includes("sub")
+            local after = shared
             """.trimIndent(),
         )
-        val trace = requireNotNull(DescriptionModel.forPlace(root))
-        val loads = trace.loads.filter { it.virtualFile == sub.virtualFile }
-        assertEquals(2, loads.size)
-        assertTrue(loads.all { !it.skippedByCycle && it.callsInPreorder.isEmpty() })
+        val (first, second, after) = identifiersNamed(root, "shared")
         val seen = identifiersNamed(sub, "shared").single()
-        assertEquals(listOf(1, 2), loads.map { it.writeCountAt(seen.textOffset) })
-        assertSame(identifiersNamed(root, "shared").first(), DescriptionGlobals.declarationBefore(seen, "shared"))
+        assertSame(first, DescriptionGlobals.declarationBefore(seen, "shared"))
+        assertEquals(listOf(first), DescriptionGlobals.writesBefore(seen, seen.textOffset).toList())
+        assertSame(second, DescriptionGlobals.declarationBefore(after, "shared"))
     }
 
     fun testMultipleAssignmentPublishesOnlyTheEnvironmentTargetsAfterTheInitializer() {
@@ -78,7 +75,8 @@ class DescriptionExecutionTraceTest : XMakeTestCase() {
         val result = identifiersNamed(file, "second").last()
         assertTrue(DescriptionGlobals.declarationsBefore(initializer).isEmpty())
         assertEquals(listOf("first", "second"), DescriptionGlobals.declarationsBefore(result).map { it.name })
-        assertEquals(setOf("first", "second"), requireNotNull(DescriptionModel.forPlace(file)).files.single().topLevelGlobals.keys)
+        val source = requireNotNull(DescriptionModel.forPlace(file)).files.single()
+        assertEquals(setOf("first", "second"), source.topLevelGlobals.keys)
     }
 
     fun testAReplacedFunctionDoesNotRunItsOldBody() {

@@ -144,37 +144,40 @@ class DescriptionFilesTest : XMakeTestCase() {
         )
     }
 
-    fun testAnIncludedFileReusesTheRootDescription() {
+    fun testRootAndIncludedLuaFileSeeEachOthersTargets() {
         val root = myFixture.addFileToProject(
             "xmake.lua",
             """
+            target("app")
+            target_end()
             includes("shared/sub.lua")
             """.trimIndent(),
         )
         val sub = myFixture.addFileToProject("shared/sub.lua", "target('from_sub') target_end()")
 
-        val fromRoot = requireNotNull(DescriptionModel.forPlace(root))
-        val fromSub = requireNotNull(DescriptionModel.forPlace(sub))
-
-        assertSame(fromRoot, fromSub)
-        assertSame(ProjectDeclarationIndex.forPlace(root), ProjectDeclarationIndex.forPlace(sub))
-        assertEquals(2, fromSub.files.size)
+        for (file in listOf(root, sub)) {
+            assertEquals(listOf("app", "from_sub"), XMakeDeclarations.shortNames(file, "target"))
+            assertEquals(
+                mapOf("app" to root.virtualFile, "from_sub" to sub.virtualFile),
+                XMakeDeclarations.declarationSites(file).associate { it.key.name to it.source },
+            )
+        }
     }
 
-    fun testNewIncludesInvalidateTheSharedTraceAndDeclarationIndexTogether() {
-        val root = myFixture.addFileToProject("xmake.lua", "includes('sub')")
-        val original = requireNotNull(DescriptionModel.forPlace(root))
-        val before = ProjectDeclarationIndex.forPlace(root)
-        assertTrue(before.declarationSites.isEmpty())
-        val sub = myFixture.addFileToProject("sub/xmake.lua", "target('added')")
-        val after = ProjectDeclarationIndex.forPlace(sub)
-        val updated = requireNotNull(DescriptionModel.forPlace(root))
-        assertNotSame(original, updated)
-        assertSame(updated.declarations, after)
-        assertNotSame(before, after)
-        assertSame(after, ProjectDeclarationIndex.forPlace(root))
-        assertEquals("added", after.declarationSites.single().key.name)
-        assertSame(updated.loads.last(), after.declarationSites.single().load)
+    fun testCreatingAMissingIncludeMakesItsGlobalsAndTargetsVisibleTogether() {
+        val root = myFixture.addFileToProject("xmake.lua", "includes('sub')\nlocal seen = shared")
+        val reference = PsiTreeUtil.findChildrenOfType(root, LuaIdentifier::class.java).single { it.text == "shared" }
+        assertNull(DescriptionGlobals.declarationBefore(reference, "shared"))
+        assertTrue(XMakeDeclarations.declarationSites(root).isEmpty())
+
+        val sub = myFixture.addFileToProject("sub/xmake.lua", "shared = 1\ntarget('added')")
+        val write = PsiTreeUtil.findChildrenOfType(sub, LuaIdentifier::class.java).single { it.text == "shared" }
+        for (file in listOf(sub, root)) {
+            val site = XMakeDeclarations.declarationSites(file).single()
+            assertEquals(XMakeDeclarations.DeclarationKey("target", emptyList(), "added"), site.key)
+            assertEquals(sub.virtualFile, site.source)
+        }
+        assertSame(write, DescriptionGlobals.declarationBefore(reference, "shared"))
     }
 
     fun testModuleSearchUsesLoadOrderAndIgnoresScriptAndUnreachableAdditions() {
@@ -199,6 +202,7 @@ class DescriptionFilesTest : XMakeTestCase() {
             end)
             """.trimIndent(),
         )
-        assertEquals(listOf(last, included, middle, first), requireNotNull(DescriptionModel.forPlace(root)).moduleDirectories)
+        val model = requireNotNull(DescriptionModel.forPlace(root))
+        assertEquals(listOf(last, included, middle, first), model.moduleDirectories)
     }
 }

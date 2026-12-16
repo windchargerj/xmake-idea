@@ -2,9 +2,10 @@ package io.xmake.lang.xmake.analysis.arguments
 
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.psi.PsiDocumentManager
+import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.XMakeTestCase
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
+import io.xmake.lang.xmake.catalog.XMakeCatalogSource
+import io.xmake.lang.xmake.language.xmakeCatalogSource
 
 class UsedArgumentValuesTest : XMakeTestCase() {
 
@@ -45,9 +46,8 @@ class UsedArgumentValuesTest : XMakeTestCase() {
         }
     }
 
-    fun testRepeatedLookupsReuseCachedValues() {
+    fun testRepeatedLookupsSeeNewIncludesFromBothFiles() {
         code {
-            file("sub/xmake.lua", """target("app") set_warnings("none") target_end()""")
             """
             includes("sub")
             target("demo")
@@ -55,12 +55,36 @@ class UsedArgumentValuesTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         }.editor {
-            val place = identifiers("set_warnings").first()
+            val place = identifiers("set_warnings").single()
+            fun warnings() = UsedArgumentValues.collect(place, "set_warnings", "target", 0)
 
-            val first = UsedArgumentValues.collect(place, "set_warnings", "target", 0)
-            val second = UsedArgumentValues.collect(place, "set_warnings", "target", 0)
-            assertSame(first, second)
+            repeat(2) { assertEquals(listOf("all"), warnings()) }
+            val sub = addFile("sub/xmake.lua", """target("app") set_warnings("none") set_warnings("all") target_end()""")
+            val expected = listOf("all", "none")
+            assertEquals(expected, warnings())
+            assertEquals(expected, UsedArgumentValues.collect(sub, "set_warnings", "target", 0))
+            assertEquals(expected, warnings())
         }
+    }
+
+    fun testRepeatedArgumentQueriesDoNotReadTheCatalogForEveryMatchingCall() {
+        val calls = List(32) { "set_warnings('none')" }
+        val sub = "target('app')\n${calls.joinToString("\n")}\ntarget_end()"
+        myFixture.addFileToProject("sub/xmake.lua", sub)
+        val root = configureXMakeLua("includes('sub')\ntarget('demo') set_warnings('all') target_end()")
+        val catalog = project.xmakeCatalogSource
+        var reads = 0
+        val source = object : XMakeCatalogSource by catalog {
+            override fun apiCatalog() = catalog.apiCatalog().also { reads++ }
+        }
+        project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, source, testRootDisposable)
+
+        fun warnings() = UsedArgumentValues.collect(root, "set_warnings", "target", 0)
+        val expected = listOf("all", "none")
+        assertEquals(expected, warnings())
+        reads = 0
+        repeat(5) { assertEquals(expected, warnings()) }
+        assertTrue("Repeated argument queries read the API catalog $reads times", reads < calls.size)
     }
 
     fun testVariadicParameterIncludesTrailingArguments() {
