@@ -1,86 +1,58 @@
 package io.xmake.lang.xmake.ide.documentation
 
+import com.intellij.codeInsight.documentation.DocumentationHintEditorPane
+import com.intellij.codeInsight.documentation.DocumentationHtmlUtil
+import com.intellij.codeInsight.documentation.DocumentationManager
+import com.intellij.codeInsight.documentation.DocumentationScrollPane
+import com.intellij.codeInsight.documentation.getDefaultFontSize
+import com.intellij.openapi.util.Disposer
+import com.intellij.ui.scale.JBUIScale
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.arguments.ArgumentCatalog
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
-import io.xmake.lang.xmake.catalog.api.ApiModel
-import java.awt.Color
-import java.awt.Font
-import javax.swing.JEditorPane
-import javax.swing.text.html.HTMLEditorKit
+import javax.swing.JLabel
 
-/**
- * How wide the quick-doc page turns out, laid out in the pane the IDE builds it in.
- *
- * The quick doc is a [JEditorPane] with the platform's `HTMLEditorKit`, and its popup sizes
- * itself to the page's preferred width, so that width is what the user sees. The markup alone
- * does not give it: the same text asks for a different width as a table than as paragraphs.
- *
- * Painting the page does not give it either. A headless layout never draws outside the width it
- * is given, so counting pixels at the edge reads as "fits" whatever the page is.
- */
 class XMakeApiDocumentationLayoutTest : XMakeTestCase() {
 
     fun testEveryPageAsksForLessWidthThanThePopupGivesIt() {
-        for (fullName in PAGES) {
-            val width = preferredWidth(pageOf(fullName))
-
-            assertTrue(
-                "$fullName: the page asks for ${width}px, more than the ${MAX_POPUP_WIDTH}px a " +
-                    "quick-doc popup can be expected to give it",
-                width <= MAX_POPUP_WIDTH,
-            )
+        // Our compactness budget in logical pixels. The IDE can open a wider popup.
+        val budget = JBUIScale.scale(620)
+        for (name in PAGES) {
+            val width = documentationPane(name).preferredSize.width
+            assertTrue("$name: quick documentation requests ${width}px, budget ${budget}px", width in 1..budget)
         }
     }
 
-    /** A page laid out in columns, or one that lines its sections up beside each other, asks for
-     *  the width of all its text with a space between; laid out in paragraphs it asks for the
-     *  width of its longest paragraph. The gap between the two is what keeps the popup narrow. */
-    fun testEveryPageAsksForALongestParagraphNotForAllItsText() {
-        for (fullName in PAGES) {
-            val page = pageOf(fullName)
-            val pageWidth = preferredWidth(page)
-            val proseWidth = preferredWidth("<p>${proseOf(page)}</p>")
+    fun testPagesFitBesideCompletionWithoutHorizontalScrolling() {
+        val width = JBUIScale.scale(DocumentationHtmlUtil.lookupDocPopupWidth)
+        for (name in PAGES) {
+            val pane = documentationPane(name)
+            pane.setSize(width, pane.preferredSize.height)
+            pane.doLayout()
+            val viewport = pane.viewport
+            viewport.doLayout()
 
-            assertTrue(
-                "$fullName: the page asks for ${pageWidth}px where all its text on one line " +
-                    "asks for ${proseWidth}px; the page is laid out as columns, not paragraphs",
-                pageWidth * 2 < proseWidth,
-            )
+            val available = viewport.extentSize.width
+            val required = viewport.view.preferredSize.width
+            assertTrue("$name: content needs ${required}px in a ${available}px viewport", required in 1..available)
         }
     }
 
-    /** The page's text with every mark removed: what the page would be as one paragraph. */
-    private fun proseOf(page: String): String {
-        val text = page.replace("<br>", " ").replace(TAG, " ")
-        return text.split(' ').filter(String::isNotBlank).joinToString(" ")
+    // Quick documentation packs the definition and wraps prose. A plain Swing editor's
+    // preferred width measures the longest unwrapped line using its own HTML stylesheet.
+    private fun documentationPane(name: String): DocumentationScrollPane {
+        val api = requireNotNull(project.xmakeAnalysis.catalog.findByFullName(name)) { "Missing test API: $name" }
+        val target = XMakeApiDocumentationTarget(api, ArgumentCatalog.installedVersion(project), project)
+        val pane = DocumentationScrollPane()
+        val editor = DocumentationHintEditorPane(project, DocumentationScrollPane.keyboardActions(pane)) { null }
+        Disposer.register(testRootDisposable, editor)
+        pane.setViewportView(editor, JLabel().apply { isVisible = false })
+        editor.applyFontProps(getDefaultFontSize())
+        editor.text = DocumentationManager.decorate(target.buildHtml(), null, null)
+        return pane
     }
-
-    private fun pageOf(fullName: String): String {
-        val api: ApiModel = requireNotNull(project.xmakeAnalysis.catalog.findByFullName(fullName)) {
-            "Missing test API: $fullName"
-        }
-        return XMakeApiDocumentationHtml.of(api, ArgumentCatalog.installedVersion(project))
-    }
-
-    /** The width the page asks for. A `JEditorPane` derives it from its document, not from the
-     *  size it was given, so this is the page's own width and nothing else. */
-    private fun preferredWidth(body: String): Int =
-        JEditorPane().apply {
-            editorKit = HTMLEditorKit()
-            isEditable = false
-            font = Font(Font.SANS_SERIF, Font.PLAIN, 12)
-            background = Color.WHITE
-            text = "<html><body>$body</body></html>"
-        }.preferredSize.width
 
     private companion object {
         val PAGES = listOf("target.set_kind", "add_requires", "get_config", "target.add_files")
-
-        val TAG = Regex("<[^>]*>")
-
-        /** The most width a page may ask for: past this the popup opens wider than the editor
-         *  beside it leaves room for. */
-        const val MAX_POPUP_WIDTH = 620
     }
 }

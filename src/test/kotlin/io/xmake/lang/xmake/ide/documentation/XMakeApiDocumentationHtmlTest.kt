@@ -25,8 +25,7 @@ class XMakeApiDocumentationHtmlTest : XMakeTestCase() {
         )
     }
 
-    /** The quick-doc popup sizes itself to the page, and a table asks for more width than the
-     *  text does (`XMakeApiDocumentationLayoutTest` measures both). */
+    /** Each parameter gets the full width of the popup, even beside the completion list. */
     fun testThePageCarriesNoTable() {
         for (fullName in listOf("target.set_strip", "add_requires", "get_config")) {
             val html = page(api(fullName))

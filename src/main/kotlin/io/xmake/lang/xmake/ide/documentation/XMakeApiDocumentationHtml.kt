@@ -8,9 +8,7 @@ import io.xmake.lang.xmake.analysis.arguments.DocumentedSignatures
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiOrigin
 
-/** The quick-doc page of an API: its call signature, then what xmake-docs states
- *  about it. The page carries no table: the popup sizes itself to the page's preferred width,
- *  and a table asks for more width than its text needs. */
+/** Keep the signature in the IDE's definition block and let descriptions wrap at the popup width. */
 internal object XMakeApiDocumentationHtml {
 
     fun of(api: ApiModel, xmakeVersion: String?, project: Project? = null): String {
