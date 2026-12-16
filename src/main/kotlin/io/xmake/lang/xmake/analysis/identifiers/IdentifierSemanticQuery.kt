@@ -2,16 +2,18 @@ package io.xmake.lang.xmake.analysis.identifiers
 
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.util.Key
-import com.intellij.openapi.util.TextRange
+import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiErrorElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.CachedValue
 import com.intellij.psi.util.CachedValueProvider
 import com.intellij.psi.util.CachedValuesManager
-import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.util.concurrency.annotations.RequiresReadLock
+import io.xmake.lang.lua.psi.LuaBlock
+import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.lua.psi.LuaReturnStatement
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnostic
 import io.xmake.lang.xmake.analysis.names.classification.IdentifierKind
@@ -47,8 +49,8 @@ internal object IdentifierSemanticQuery {
 
         val syntaxErrors = syntaxErrorsOf(file)
         val diagnostics = when {
-            syntaxErrors.hasRecoveryBefore(element.textRange.startOffset) -> emptyList()
-            validationIssue == null && element.isInStatementWithSyntaxError(syntaxErrors) -> emptyList()
+            syntaxErrors.isInsideFunctionWithBrokenHeader(element) -> emptyList()
+            validationIssue == null && syntaxErrors.hasBrokenStatement(element) -> emptyList()
             else -> IdentifierDiagnostics.diagnostics(element, facts, validationIssue)
         }
         return IdentifierSemanticView(diagnostics, classification = null)
@@ -58,44 +60,34 @@ internal object IdentifierSemanticQuery {
     private fun syntaxErrorsOf(file: PsiFile): SyntaxErrors =
         CachedValuesManager.getCachedValue(file, SYNTAX_ERRORS) {
             CachedValueProvider.Result.create(
-                SyntaxErrors(PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java).toList()),
-                PsiModificationTracker.MODIFICATION_COUNT,
+                SyntaxErrors(PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java)),
+                file,
             )
         }
 
-    // Incomplete syntax such as `target:name` makes unresolved names unreliable within the statement.
-    private fun LuaIdentifier.isInStatementWithSyntaxError(syntaxErrors: SyntaxErrors): Boolean {
-        if (syntaxErrors.isEmpty) return false
-        val statement = outermostStatement() ?: return false
-        return syntaxErrors.hasErrorInside(statement.textRange)
-    }
+    private class SyntaxErrors(errors: Collection<PsiErrorElement>) {
+        private val brokenStatements = errors.mapNotNullTo(mutableSetOf()) { it.statement() }
+        private val brokenHeaders = errors.mapNotNullTo(mutableSetOf()) { it.functionWithBrokenHeader() }
 
-    private fun LuaIdentifier.outermostStatement(): LuaStatement? {
-        var statement = PsiTreeUtil.getParentOfType(this, LuaStatement::class.java) ?: return null
-        while (true) {
-            statement = PsiTreeUtil.getParentOfType(statement, LuaStatement::class.java) ?: return statement
+        // An unfinished member access such as `target:name` only affects its own statement.
+        fun hasBrokenStatement(element: LuaIdentifier): Boolean =
+            brokenStatements.isNotEmpty() && element.statement() in brokenStatements
+
+        private fun PsiElement.statement(): PsiElement? =
+            PsiTreeUtil.getParentOfType(this, LuaStatement::class.java, LuaReturnStatement::class.java)
+
+        // A malformed parameter list can pull unrelated statements into the function's scope.
+        fun isInsideFunctionWithBrokenHeader(element: LuaIdentifier): Boolean =
+            brokenHeaders.isNotEmpty() && PsiTreeUtil.findFirstParent(element) {
+                it is LuaFunctionBody && it in brokenHeaders
+            } != null
+
+        private fun PsiErrorElement.functionWithBrokenHeader(): LuaFunctionBody? {
+            val body = PsiTreeUtil.getParentOfType(this, LuaFunctionBody::class.java, LuaBlock::class.java)
+                as? LuaFunctionBody ?: return null
+            // A missing 'end' follows the block. The statements inside still have a known scope.
+            val block = PsiTreeUtil.getChildOfType(body, LuaBlock::class.java) ?: return body
+            return body.takeIf { textRange.endOffset <= block.textRange.startOffset }
         }
-    }
-
-    private class SyntaxErrors(errors: List<PsiErrorElement>) {
-
-        // Recovery can place all later statements inside an unclosed call, changing their scope.
-        private val firstRecoveryOffset = errors.asSequence()
-            .filter { it.isRecovery() }
-            .minOfOrNull { it.textRange.startOffset }
-
-        private val ranges = errors.map { it.textRange }
-
-        val isEmpty: Boolean
-            get() = ranges.isEmpty()
-
-        fun hasRecoveryBefore(offset: Int): Boolean = firstRecoveryOffset?.let { it < offset } ?: false
-
-        fun hasErrorInside(range: TextRange): Boolean = ranges.any(range::contains)
-    }
-
-    private fun PsiErrorElement.isRecovery(): Boolean {
-        val description = errorDescription
-        return description.startsWith("<missing") || description.startsWith("extraneous input")
     }
 }

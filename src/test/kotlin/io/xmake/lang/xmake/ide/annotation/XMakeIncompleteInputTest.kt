@@ -4,8 +4,7 @@ import com.intellij.lang.annotation.HighlightSeverity
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.ide.annotation.diagnostics.XMakeSemanticProblemGroup
 
-/** Half-typed code: the parser owns the syntax error, the semantic overlay stays quiet unless it
- *  has a real xmake verdict. */
+/** Syntax recovery should preserve diagnostics wherever the Lua structure still gives a reliable scope. */
 class XMakeIncompleteInputTest : XMakeTestCase() {
 
     fun testClosingAnEmptyCallClearsTheSyntaxError() {
@@ -26,6 +25,38 @@ class XMakeIncompleteInputTest : XMakeTestCase() {
             """.trimIndent()
         }.highlighting {
             noSemanticErrors()
+        }
+    }
+
+    fun testAMissingParenBeforeALocalKeepsTheTargetScope() {
+        code {
+            """
+            target("app"
+            local visible = true
+            set_showmenu(visible)
+            unknown_after_target()
+            """.trimIndent()
+        }.highlighting {
+            onlySemanticErrorsAt("set_showmenu", "unknown_after_target")
+            semanticErrorAt("set_showmenu").contains("not available in configuration domain (target)")
+            semanticErrorAt("unknown_after_target").contains("Unresolved function")
+        }
+    }
+
+    fun testAnExtraArgumentTokenDoesNotSilenceLaterStatements() {
+        code {
+            """
+            local function f(x) end
+            f("x" true)
+            local visible = true
+            set_showmenu(visible)
+            unknown_after_call()
+            """.trimIndent()
+        }.highlighting {
+            errorAt("true")
+            onlySemanticErrorsAt("set_showmenu", "unknown_after_call")
+            semanticErrorAt("set_showmenu").contains("not available in description domain")
+            semanticErrorAt("unknown_after_call").contains("Unresolved function")
         }
     }
 
@@ -70,8 +101,7 @@ class XMakeIncompleteInputTest : XMakeTestCase() {
         }
     }
 
-    /** `on_load(function` typed and abandoned: everything after it sits in parser recovery,
-     *  so domain validation stays silent until the call closes. */
+    /** Recovery consumes target_end as part of the unfinished function header. */
     fun testCallsAfterAnUnclosedCallbackStaySilent() {
         code {
             """
@@ -85,8 +115,25 @@ class XMakeIncompleteInputTest : XMakeTestCase() {
         }
     }
 
-    /** In the option scope the same shape keeps the real verdict: on_load is not an option
-     *  API, set_showmenu is, and the unclosed call reports only as syntax. */
+    fun testABrokenParameterListOnlySilencesItsOwnCallback() {
+        code {
+            """
+            target("app")
+                on_load(function(
+                    local visible = true
+                    set_showmenu(visible)
+                    unknown_inside()
+                end)
+                set_showmenu(true)
+                unknown_outside()
+            """.trimIndent()
+        }.highlighting {
+            onlySemanticErrorsAt("set_showmenu", "unknown_outside")
+            semanticErrorAt("set_showmenu").contains("not available in configuration domain (target)")
+            semanticErrorAt("unknown_outside").contains("Unresolved function")
+        }
+    }
+
     fun testOptionScopedHalfCallbackKeepsTheRealVerdict() {
         code {
             """
@@ -100,16 +147,19 @@ class XMakeIncompleteInputTest : XMakeTestCase() {
             semanticErrorAt("on_load").contains("not available in configuration domain (option)")
         }
     }
+
     fun testAnUnclosedHookKeepsTheRealScopeError() {
         code {
             """
             target("demo")
                 on_load(function(target)
                     add_files("src/*.c")
+                    unknown_in_hook()
             """.trimIndent()
         }.highlighting {
-            onlySemanticErrorsAt("add_files")
+            onlySemanticErrorsAt("add_files", "unknown_in_hook")
             semanticErrorAt("add_files").contains("not available in script domain")
+            semanticErrorAt("unknown_in_hook").contains("Unresolved function")
         }
     }
 
