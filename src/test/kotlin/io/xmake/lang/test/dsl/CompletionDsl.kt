@@ -4,6 +4,7 @@ import com.intellij.codeInsight.completion.CompletionParameters
 import com.intellij.codeInsight.completion.CompletionResultSet
 import com.intellij.codeInsight.completion.CompletionSorter
 import com.intellij.codeInsight.completion.CompletionType
+import com.intellij.codeInsight.completion.PlainPrefixMatcher
 import com.intellij.codeInsight.completion.PrefixMatcher
 import com.intellij.codeInsight.lookup.LookupElement
 import com.intellij.openapi.editor.Editor
@@ -13,14 +14,17 @@ import com.intellij.psi.PsiFile
 import io.xmake.lang.xmake.ide.completion.XMakeCompletionContributor
 import java.lang.reflect.Proxy
 
-/** What the plugin's completion contributor answers at the caret: the values it offers, and
- *  whether it stopped the result, which the lookup does not show. */
+/** The plugin's submissions before prefix filtering and its stopHere decision.
+ *  Use [ConfiguredCodeView.completeBasic] to check what the editor actually offers. */
 class CompletionAnswer internal constructor(
-    val values: List<String>,
+    val unfilteredValues: List<String>,
     val stopped: Boolean,
-)
+) {
+    @Deprecated("Raw contributor submissions, use completeBasic() for the editor lookup", ReplaceWith("unfilteredValues"))
+    val values: List<String> get() = unfilteredValues
+}
 
-/** Runs the plugin's completion contributor alone, on the parameters the platform hands it. */
+/** Runs only the plugin, with synthetic parameters and no IntelliJ lookup. */
 internal fun ConfiguredCodeView.completionAnswer(): CompletionAnswer {
     val recording = RecordingResultSet()
     val parameters = completionParametersAt(position, file, caretOffset, editor)
@@ -28,7 +32,7 @@ internal fun ConfiguredCodeView.completionAnswer(): CompletionAnswer {
     return CompletionAnswer(recording.values, recording.isStopped)
 }
 
-/** The parameters the platform hands a completion contributor at the caret. */
+/** Synthetic parameters over the original PSI, without a completion copy or dummy identifier. */
 internal fun completionParametersAt(
     position: PsiElement,
     file: PsiFile,
@@ -48,19 +52,6 @@ internal fun completionParametersAt(
         java.lang.Boolean.TYPE
     )
     constructor.isAccessible = true
-    val completionProcess = Proxy.newProxyInstance(
-        completionProcessClass.classLoader,
-        arrayOf(completionProcessClass)
-    ) { _, method, _ ->
-        when (method.returnType) {
-            java.lang.Boolean.TYPE -> false
-            java.lang.Integer.TYPE -> 0
-            java.lang.Long.TYPE -> 0L
-            java.lang.Float.TYPE -> 0f
-            java.lang.Double.TYPE -> 0.0
-            else -> null
-        }
-    }
     return constructor.newInstance(
         position,
         file,
@@ -68,16 +59,29 @@ internal fun completionParametersAt(
         offset,
         1,
         editor,
-        completionProcess,
+        emptyCompletionProcess(completionProcessClass),
         false,
         false
     )
-        as CompletionParameters
 }
 
-/** A result set that keeps what the contributor adds and answers [CompletionResultSet.isStopped]
- *  the way the platform's own result set does. */
-private class RecordingResultSet : CompletionResultSet(PrefixMatcher.ALWAYS_TRUE, { }, null) {
+private fun emptyCompletionProcess(completionProcessClass: Class<*>): Any =
+    Proxy.newProxyInstance(
+        completionProcessClass.classLoader,
+        arrayOf(completionProcessClass)
+    ) { _, method, _ ->
+        when (method.returnType) {
+            java.lang.Boolean.TYPE -> false
+            Integer.TYPE -> 0
+            java.lang.Long.TYPE -> 0L
+            java.lang.Float.TYPE -> 0f
+            java.lang.Double.TYPE -> 0.0
+            else -> null
+        }
+    }
+
+/** All matcher views deliberately share one stop flag and record every submission. */
+private class RecordingResultSet : CompletionResultSet(PlainPrefixMatcher(""), { }, null) {
     val values = mutableListOf<String>()
 
     override fun addElement(element: LookupElement) {

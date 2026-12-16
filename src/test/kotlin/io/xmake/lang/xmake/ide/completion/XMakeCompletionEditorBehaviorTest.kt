@@ -1,11 +1,12 @@
 package io.xmake.lang.xmake.ide.completion
 
-import com.intellij.codeInsight.completion.CompletionType
 import com.intellij.codeInsight.lookup.CharFilter
 import com.intellij.codeInsight.lookup.LookupElementPresentation
 import com.intellij.codeInsight.lookup.LookupManager
 import com.intellij.codeInsight.lookup.impl.LookupImpl
+import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.lua.psi.LuaString
 import io.xmake.lang.test.dsl.CompletionView
 import io.xmake.lang.test.dsl.IdeCodeBuilder
 import io.xmake.lang.xmake.ide.completion.lookup.XMakeCompletionCharFilter
@@ -101,7 +102,7 @@ class XMakeCompletionEditorBehaviorTest : XMakeTestCase() {
 
     fun testImportedModuleMemberPrefixUsesLiveDocument() {
         fun assertJsonEncodeCompletion(source: IdeCodeBuilder.() -> String) {
-            code(source).completion {
+            code(source).completionInsertion {
                 documentContains("json.encode")
             }
         }
@@ -338,7 +339,7 @@ class XMakeCompletionEditorBehaviorTest : XMakeTestCase() {
                 """.trimIndent(),
             )
         }.completion {
-            showsWhere { it.startsWith("targetfile") || it.startsWith("basename") }
+            shows("targetfile")
             hides("set_kind", "add_files")
         }
     }
@@ -353,7 +354,7 @@ class XMakeCompletionEditorBehaviorTest : XMakeTestCase() {
                 """.trimIndent(),
             )
         }.completion {
-            showsWhere { it.startsWith("s") }
+            shows("savefile")
             hides("set_kind", "add_files")
         }
     }
@@ -420,31 +421,27 @@ class XMakeCompletionEditorBehaviorTest : XMakeTestCase() {
     fun testIncludePathCompletionOffersSiblings() {
         code {
             file("second.lua", "return true")
-            """
-            includes("se<caret>")
-            """.trimIndent()
-        }.completion {
-            // Presentation via completeBasic races with the save-triggered
-            // sync; assert the include reference data contract instead.
-            assertTrue(
-                "expected include reference at caret",
-                com.intellij.psi.util.PsiTreeUtil.getParentOfType(
-                    io.xmake.lang.test.dsl.completionPlace(myFixture),
-                    io.xmake.lang.lua.psi.LuaString::class.java,
-                    false,
-                ) != null,
-            )
+            file("setup.lua", "return true")
+            file("other.lua", "return true")
+            """includes("se<caret>")"""
+        }.editor {
+            assertNotNull(PsiTreeUtil.getParentOfType(position, LuaString::class.java, false))
+            val reference = requireNotNull(file.findReferenceAt(caretOffset))
+            val variants = reference.variants.map { it.toString() }
+            assertTrue("Expected sibling variants, got $variants", "second.lua" in variants)
+            completeBasic().shows("second.lua", "setup.lua").hides("other.lua", "xmake.lua")
         }
+    }
 
-        val reference = requireNotNull(myFixture.file.findReferenceAt(myFixture.caretOffset))
-        val variantNames = mutableListOf<String>()
-        for (variant in reference.variants) {
-            variantNames.add(variant.toString())
+    fun testSelectedIncludeReplacesTheWholePathAndKeepsTheNextArgument() {
+        code {
+            file("second.lua", "return true")
+            file("setup.lua", "return true")
+            """includes("se<caret>cond-old.lua", "other.lua")"""
+        }.completionInsertion(select = "setup.lua") {
+            documentIsExactly("""includes("setup.lua", "other.lua")""")
+            caretAfterFirst("setup.lua")
         }
-        assertTrue(
-            "expected sibling variants, got $variantNames",
-            variantNames.contains("second.lua"),
-        )
     }
 
     fun testPolicyNameCompletionOffersCatalogPoliciesForEmptyContent() {
@@ -549,11 +546,7 @@ class XMakeCompletionEditorBehaviorTest : XMakeTestCase() {
 
     /** Opens the lookup at the caret of a target block's body. */
     private fun completeInTarget(body: String) {
-        code {
-            targetBlock(body = body)
-        }.editor {
-        }
-        myFixture.complete(CompletionType.BASIC)
+        code { targetBlock(body = body) }.completion()
     }
 
     private fun tailText(body: String, item: String): String? {

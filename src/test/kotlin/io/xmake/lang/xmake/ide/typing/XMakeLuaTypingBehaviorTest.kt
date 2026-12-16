@@ -104,6 +104,20 @@ class XMakeLuaTypingBehaviorTest : XMakeTestCase() {
         }
     }
 
+    fun testTypingACallPairsAndSkipsBothDelimitersInTheEditor() {
+        code { "target<caret>" }.editor {
+            myFixture.type('(')
+            myFixture.checkResult("target(<caret>)")
+            myFixture.type('"')
+            myFixture.checkResult("""target("<caret>")""")
+            myFixture.type("demo")
+            myFixture.type('"')
+            myFixture.checkResult("""target("demo"<caret>)""")
+            myFixture.type(')')
+            myFixture.checkResult("""target("demo")<caret>""")
+        }
+    }
+
     fun testRealTypingOpenParenInOnBuildAddsSingleClosingParen() {
         code {
             """

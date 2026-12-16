@@ -1,6 +1,6 @@
 package io.xmake.lang.test.dsl
 
-import com.intellij.codeInsight.completion.CompletionType
+import com.intellij.codeInsight.CodeInsightSettings
 import com.intellij.codeInsight.daemon.impl.HighlightInfo
 import com.intellij.codeInsight.daemon.impl.HighlightInfoType
 import com.intellij.codeInsight.lookup.Lookup
@@ -34,6 +34,21 @@ import org.junit.Assert.fail
 class IdeCodeBuilder {
     private val files = mutableListOf<IdeCodeFile>()
     private var sourcePath: String = "xmake.lua"
+
+    internal fun scenario(
+        source: String,
+        fixture: CodeInsightTestFixture,
+        declaration: (String) -> LuaIdentifier,
+        elementAtCaret: () -> PsiElement,
+    ): IdeCodeScenario =
+        IdeCodeScenario(
+            fixture = fixture,
+            sourcePath = sourcePath,
+            source = source.trimIndent(),
+            files = files.toList(),
+            declaration = declaration,
+            elementAtCaret = elementAtCaret,
+        )
 
     fun file(path: String, text: String) {
         files += IdeCodeFile(path, text.trimIndent())
@@ -92,21 +107,6 @@ class IdeCodeBuilder {
         body: String,
     ): String = configurationBlock("target", name, body)
 
-    internal fun scenario(
-        source: String,
-        fixture: CodeInsightTestFixture,
-        declaration: (String) -> LuaIdentifier,
-        elementAtCaret: () -> PsiElement,
-    ): IdeCodeScenario =
-        IdeCodeScenario(
-            fixture = fixture,
-            sourcePath = sourcePath,
-            source = source.trimIndent(),
-            files = files.toList(),
-            declaration = declaration,
-            elementAtCaret = elementAtCaret,
-        )
-
     private fun configurationHook(
         kind: String,
         name: String,
@@ -141,6 +141,7 @@ class IdeCodeBuilder {
     }
 }
 
+/** Each operation configures the fixture. Use [editor] to run several actions on the same document. */
 class IdeCodeScenario internal constructor(
     private val fixture: CodeInsightTestFixture,
     private val sourcePath: String,
@@ -149,28 +150,41 @@ class IdeCodeScenario internal constructor(
     private val declaration: (String) -> LuaIdentifier,
     private val elementAtCaret: () -> PsiElement,
 ) {
-    fun completion(assertions: CompletionView.() -> Unit) {
-        val view = completion()
-        view.assertions()
+    fun editor(assertions: ConfiguredCodeView.() -> Unit) {
+        configure().assertions()
     }
+
+    fun completion(): CompletionView = configure().completeBasic()
+
+    fun completion(assertions: CompletionView.() -> Unit) {
+        completion().assertions()
+    }
+
+    /** Without [select] the platform must insert automatically. With [select] the test
+     *  must choose that exact item from the lookup, even if there is only one match. */
+    fun completionInsertion(
+        select: String? = null,
+        assertions: EditorView.() -> Unit,
+    ) {
+        configure()
+        if (select == null) {
+            val offered = fixture.completeBasic()
+            assertNull("Expected automatic insertion, got ${offered?.map { it.lookupString }}", offered)
+        } else {
+            fixture.selectCompletion(select)
+        }
+        fixture.editorView().assertions()
+    }
+
+    fun imports(): ImportLookupSubject = configure().imports()
 
     fun imports(assertions: ImportLookupSubject.() -> Unit) {
         imports().assertions()
     }
 
-    fun imports(): ImportLookupSubject {
-        val configured = configure()
-        return configured.project.importsAt(configured.xmakeFile)
-    }
+    fun atCaret(): IdeCodePositionScenario = IdeCodePositionScenario(this)
 
-    fun atCaret(): IdeCodePositionScenario =
-        IdeCodePositionScenario(this)
-
-    fun completion(): CompletionView {
-        configure()
-        fixture.completeBasic()
-        return fixture.completionView()
-    }
+    internal fun importsAtCaret(): ImportLookupSubject = configure().importsAtCaret()
 
     fun reference(assertions: ReferenceView.() -> Unit) {
         configure()
@@ -192,47 +206,20 @@ class IdeCodeScenario internal constructor(
         view.assertions()
     }
 
-    fun completionInsertion(
-        select: String? = null,
-        assertions: EditorView.() -> Unit,
-    ) {
-        configure()
-        fixture.complete(CompletionType.BASIC)
-        select?.let { fixture.selectCompletion(it) }
-        fixture.editorView().assertions()
-    }
-
-    fun editor(assertions: ConfiguredCodeView.() -> Unit) {
-        configure().assertions()
-    }
-
     fun formatting(assertions: EditorView.() -> Unit) {
-        editor {
-            format().assertions()
-        }
+        configure().format().assertions()
     }
 
     fun liveTemplate(assertions: EditorView.() -> Unit) {
-        editor {
-            expandLiveTemplate().assertions()
-        }
+        configure().expandLiveTemplate().assertions()
     }
 
     fun typing(char: Char, assertions: EditorView.() -> Unit) {
-        editor {
-            type(char).assertions()
-        }
+        configure().type(char).assertions()
     }
 
     fun folding(assertions: FoldingView.() -> Unit) {
-        editor {
-            foldings().assertions()
-        }
-    }
-
-    internal fun importsAtCaret(): ImportLookupSubject {
-        val configured = configure()
-        return configured.project.importsAt(configured.xmakeFile, configured.position)
+        configure().foldings().assertions()
     }
 
     private fun configure(): ConfiguredCodeView {
@@ -294,17 +281,17 @@ class ConfiguredCodeView internal constructor(
     fun importsAtCaret(): ImportLookupSubject =
         importsAt(position)
 
-    fun identifiers(text: String): List<LuaIdentifier> =
-        PsiTreeUtil.findChildrenOfType(xmakeFile, LuaIdentifier::class.java)
-            .filter { it.text == text }
-            .sortedBy { it.textOffset }
+    fun identifiers(text: String): List<LuaIdentifier> = identifiersMatching { it == text }
 
     fun identifiers(vararg names: String): List<LuaIdentifier> {
         val expected = names.toSet()
-        return PsiTreeUtil.findChildrenOfType(xmakeFile, LuaIdentifier::class.java)
-            .filter { it.text in expected }
-            .sortedBy { it.textOffset }
+        return identifiersMatching { it in expected }
     }
+
+    private fun identifiersMatching(matches: (String) -> Boolean): List<LuaIdentifier> =
+        PsiTreeUtil.findChildrenOfType(xmakeFile, LuaIdentifier::class.java)
+            .filter { matches(it.text) }
+            .sortedBy { it.textOffset }
 
     fun identifierAtCaret(): LuaIdentifier {
         val leaf = position
@@ -338,8 +325,10 @@ class ConfiguredCodeView internal constructor(
         )
 
     fun completeBasic(): CompletionView {
-        fixture.completeBasic()
-        return fixture.completionView()
+        // IntelliJ returns null after automatic insertion and an empty array for no matches.
+        val offered = fixture.completeBasic()
+            ?: throw AssertionError("Unexpected automatic insertion while checking candidates:\n${editor.document.text}")
+        return CompletionView(offered.map { it.lookupString }, offered.toList(), editor.document.text)
     }
 
     fun format(): EditorView {
@@ -359,8 +348,7 @@ class ConfiguredCodeView internal constructor(
         return fixture.editorView()
     }
 
-    /** Renames what the caret is on the way the Rename action does: the action checks that the
-     *  element the caret is on can be renamed before it hands it to the refactoring. */
+    /** Exercise the Rename action's eligibility check before running the refactoring. */
     fun renameAtCaret(newName: String): EditorView {
         fixture.renameElementAtCaretUsingHandler(newName)
         return fixture.editorView()
@@ -376,20 +364,13 @@ class ConfiguredCodeView internal constructor(
         fixture.editorView()
 }
 
-fun completionPlace(fixture: com.intellij.testFramework.fixtures.CodeInsightTestFixture): com.intellij.psi.PsiElement {
-    // Temporary probe hook: the leaf the caret rests on after completion setup.
-    return fixture.file.findElementAt(fixture.caretOffset)
-        ?: fixture.file.findElementAt((fixture.caretOffset - 1).coerceAtLeast(0))
-        ?: error("no element at caret")
-}
-
 class EditorView internal constructor(
     private val documentText: String,
     private val caretOffset: Int,
     private val selectionText: String?,
 ) {
     fun documentIs(expected: String, trimActual: Boolean = true): EditorView {
-        val actual = if (trimActual) documentText.trim() else documentText
+        val actual = textForComparison(trimActual)
         assertEquals(expected.trimIndent(), actual)
         return this
     }
@@ -402,28 +383,30 @@ class EditorView internal constructor(
     }
 
     fun documentStartsWith(prefix: String, trimActual: Boolean = true): EditorView {
-        val actual = if (trimActual) documentText.trim() else documentText
+        val actual = textForComparison(trimActual)
         assertTrue("Expected document to start with '$prefix':\n$actual", actual.startsWith(prefix))
         return this
     }
 
     fun documentEndsWith(suffix: String, trimActual: Boolean = true): EditorView {
-        val actual = if (trimActual) documentText.trim() else documentText
+        val actual = textForComparison(trimActual)
         assertTrue("Expected document to end with '$suffix':\n$actual", actual.endsWith(suffix))
         return this
     }
 
     fun documentContains(fragment: String, trimActual: Boolean = false): EditorView {
-        val actual = if (trimActual) documentText.trim() else documentText
+        val actual = textForComparison(trimActual)
         assertTrue("Expected document to contain '$fragment':\n$actual", actual.contains(fragment))
         return this
     }
 
     fun documentDoesNotContain(fragment: String, trimActual: Boolean = false): EditorView {
-        val actual = if (trimActual) documentText.trim() else documentText
+        val actual = textForComparison(trimActual)
         assertFalse("Expected document not to contain '$fragment':\n$actual", actual.contains(fragment))
         return this
     }
+
+    private fun textForComparison(trim: Boolean): String = if (trim) documentText.trim() else documentText
 
     fun caretAt(expectedOffset: Int): EditorView {
         assertEquals(expectedOffset, caretOffset)
@@ -514,13 +497,6 @@ class CompletionView internal constructor(
     }
 }
 
-private fun CodeInsightTestFixture.completionView(): CompletionView =
-    CompletionView(
-        items = lookupElementStrings.orEmpty(),
-        elements = lookupElements.orEmpty().toList(),
-        documentText = editor.document.text,
-    )
-
 private fun CodeInsightTestFixture.editorView(): EditorView =
     EditorView(
         documentText = editor.document.text,
@@ -529,9 +505,21 @@ private fun CodeInsightTestFixture.editorView(): EditorView =
     )
 
 private fun CodeInsightTestFixture.selectCompletion(lookupString: String) {
-    lookup?.let { lookup ->
-        lookup.currentItem = lookup.items.single { it.lookupString == lookupString }
+    val settings = CodeInsightSettings.getInstance()
+    val autoComplete = settings.AUTOCOMPLETE_ON_CODE_COMPLETION
+    try {
+        settings.AUTOCOMPLETE_ON_CODE_COMPLETION = false
+        val offered = completeBasic()
+            ?: throw AssertionError("Automatic insertion prevented selection of '$lookupString'")
+        val item = offered.singleOrNull { it.lookupString == lookupString }
+            ?: throw AssertionError("Expected one '$lookupString' in ${offered.map { it.lookupString }}")
+        val popup = lookup ?: throw AssertionError("Lookup closed before selecting '$lookupString'")
+        popup.currentItem = item
+        assertEquals("Selected completion", lookupString, popup.currentItem?.lookupString)
         finishLookup(Lookup.NORMAL_SELECT_CHAR)
+        assertNull("Lookup still open after choosing '$lookupString'", lookup)
+    } finally {
+        settings.AUTOCOMPLETE_ON_CODE_COMPLETION = autoComplete
     }
 }
 
@@ -556,12 +544,9 @@ class ReferenceView(
     private val reference: PsiReference,
     private val declaration: (String) -> LuaIdentifier,
 ) {
-    private var resolved: PsiElement? = null
-
     fun resolves(): PsiElement {
         val element = reference.resolve()
         assertNotNull("Expected reference '${reference.canonicalText}' to resolve", element)
-        resolved = element
         return requireNotNull(element)
     }
 

@@ -1,62 +1,61 @@
 package io.xmake.lang.xmake.ide.settings
 
-import com.intellij.application.options.CodeStyleAbstractConfigurable
 import com.intellij.application.options.SmartIndentOptionsEditor
-import com.intellij.application.options.TabbedLanguageCodeStylePanel
 import com.intellij.psi.codeStyle.CodeStyleSettings
 import com.intellij.psi.codeStyle.CodeStyleSettingsManager
 import com.intellij.psi.codeStyle.LanguageCodeStyleSettingsProvider
 import com.intellij.psi.codeStyle.LanguageCodeStyleSettingsProvider.SettingsType
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.language.XMakeLanguage
-import java.lang.reflect.Modifier
 
 class XMakeCodeStyleUiTest : XMakeTestCase() {
 
-    fun testRegisteredProviderCreatesMovedConfigurable() {
-        val provider = XMakeCodeStyleSettingsProvider()
-        val configurable = provider.createConfigurable(
-            CodeStyleSettingsManager.createTestSettings(null),
-            CodeStyleSettingsManager.createTestSettings(null)
-        )
+    private fun registeredProvider(): XMakeCodeStyleSettingsProvider =
+        requireNotNull(LanguageCodeStyleSettingsProvider.forLanguage(XMakeLanguage.INSTANCE) as? XMakeCodeStyleSettingsProvider)
 
-        assertSame(XMakeLanguage.INSTANCE, provider.language)
-        assertEquals(
-            XMakeCodeStyleSettingsProvider::class.java,
-            LanguageCodeStyleSettingsProvider.forLanguage(XMakeLanguage.INSTANCE)?.javaClass
-        )
-        assertTrue(configurable is XMakeCodeStyleConfigurable)
-        assertEquals("XMake Lua", configurable.displayName)
-        assertEquals("reference.settingsdialog.codestyle.xmake", configurable.helpTopic)
+    fun testRegisteredProviderOpensTheXmakeSettingsPage() {
+        val provider = registeredProvider()
+        val settings = CodeStyleSettingsManager.createTestSettings(null)
+        val configurable = provider.createConfigurable(settings, CodeStyleSettingsManager.createTestSettings(settings))
+        try {
+            assertSame(XMakeLanguage.INSTANCE, provider.language)
+            assertTrue(configurable is XMakeCodeStyleConfigurable)
+            assertEquals("XMake Lua", configurable.displayName)
+            assertEquals("reference.settingsdialog.codestyle.xmake", configurable.helpTopic)
+            assertNotNull(configurable.createComponent())
+            configurable.reset()
+            assertFalse(configurable.isModified)
+        } finally {
+            configurable.disposeUIResources()
+        }
     }
 
-    fun testRegisteredProviderStaysStatelessAndCreatesFreshUiObjects() {
-        val providerClass = XMakeCodeStyleSettingsProvider::class.java
-        assertTrue(LanguageCodeStyleSettingsProvider::class.java.isAssignableFrom(providerClass))
-        assertTrue(Modifier.isPublic(providerClass.modifiers))
-        assertTrue(Modifier.isPublic(providerClass.getDeclaredConstructor().modifiers))
-        assertTrue(providerClass.declaredFields.isEmpty())
+    fun testRegisteredProviderKeepsIndentEditorsIndependent() {
+        val provider = registeredProvider()
+        val first = provider.indentOptionsEditor
+        val second = provider.indentOptionsEditor
+        assertTrue(first is SmartIndentOptionsEditor)
+        assertTrue(second is SmartIndentOptionsEditor)
+        assertNotSame(first, second)
 
-        val provider = XMakeCodeStyleSettingsProvider()
-        val firstEditor = provider.indentOptionsEditor
-        val secondEditor = provider.indentOptionsEditor
-        assertTrue(firstEditor is SmartIndentOptionsEditor)
-        assertTrue(secondEditor is SmartIndentOptionsEditor)
-        assertNotSame(firstEditor, secondEditor)
-
-        val firstConfigurable = provider.createConfigurable(
-            CodeStyleSettingsManager.createTestSettings(null),
-            CodeStyleSettingsManager.createTestSettings(null)
-        )
-        val secondConfigurable = provider.createConfigurable(
-            CodeStyleSettingsManager.createTestSettings(null),
-            CodeStyleSettingsManager.createTestSettings(null)
-        )
-        assertNotSame(firstConfigurable, secondConfigurable)
+        val settings = CodeStyleSettingsManager.createTestSettings(null)
+        val defaults = settings.xmakeIndent()
+        val custom = CodeStyleSettingsManager.createTestSettings(settings).xmakeIndent().apply { INDENT_SIZE = 2 }
+        assertNotSame(first.createPanel(), second.createPanel())
+        first.reset(settings, custom)
+        second.reset(settings, defaults)
+        assertTrue(first.isModified(settings, defaults))
+        assertFalse(second.isModified(settings, defaults))
+        val saved = CodeStyleSettingsManager.createTestSettings(settings).xmakeIndent()
+        first.apply(settings, saved)
+        assertEquals(2, saved.INDENT_SIZE)
+        assertEquals(4, defaults.INDENT_SIZE)
+        assertFalse(first.isModified(settings, saved))
+        assertTrue(second.isModified(settings, saved))
     }
 
     fun testXmakeCodeSamplesRemainExact() {
-        val provider = XMakeCodeStyleSettingsProvider()
+        val provider = registeredProvider()
 
         assertEquals(INDENT_SAMPLE, provider.getCodeSample(SettingsType.INDENT_SETTINGS))
         assertEquals(SPACING_SAMPLE, provider.getCodeSample(SettingsType.SPACING_SETTINGS))
@@ -64,20 +63,40 @@ class XMakeCodeStyleUiTest : XMakeTestCase() {
         assertEquals(DEFAULT_SAMPLE, provider.getCodeSample(SettingsType.WRAPPING_AND_BRACES_SETTINGS))
     }
 
-    fun testMovedUiClassesKeepPlatformBaseTypesAndConstructorShape() {
-        assertTrue(CodeStyleAbstractConfigurable::class.java.isAssignableFrom(XMakeCodeStyleConfigurable::class.java))
-        assertTrue(TabbedLanguageCodeStylePanel::class.java.isAssignableFrom(XMakeCodeStylePanel::class.java))
-
-        val expectedParameters = listOf(CodeStyleSettings::class.java, CodeStyleSettings::class.java)
-        assertEquals(
-            expectedParameters,
-            XMakeCodeStyleConfigurable::class.java.declaredConstructors.single().parameterTypes.toList()
-        )
-        assertEquals(
-            expectedParameters,
-            XMakeCodeStylePanel::class.java.declaredConstructors.single().parameterTypes.toList()
-        )
+    fun testSettingsPagesApplyAndResetIndentationIndependently() {
+        val provider = registeredProvider()
+        val firstSettings = CodeStyleSettingsManager.createTestSettings(null)
+        val secondSettings = CodeStyleSettingsManager.createTestSettings(firstSettings)
+        val first = provider.createConfigurable(firstSettings, CodeStyleSettingsManager.createTestSettings(firstSettings))
+        val second = provider.createConfigurable(secondSettings, CodeStyleSettingsManager.createTestSettings(secondSettings))
+        try {
+            assertNotSame(first, second)
+            assertNotSame(first.createComponent(), second.createComponent())
+            first.reset()
+            second.reset()
+            val changed = CodeStyleSettingsManager.createTestSettings(firstSettings)
+            changed.xmakeIndent().INDENT_SIZE = 2
+            first.reset(changed)
+            assertTrue(first.isModified)
+            assertFalse(second.isModified)
+            assertEquals(4, firstSettings.xmakeIndent().INDENT_SIZE)
+            first.apply()
+            assertEquals(2, firstSettings.xmakeIndent().INDENT_SIZE)
+            assertFalse(first.isModified)
+            assertEquals(4, secondSettings.xmakeIndent().INDENT_SIZE)
+            second.reset(changed)
+            assertTrue(second.isModified)
+            second.reset()
+            assertFalse(second.isModified)
+            assertEquals(4, secondSettings.xmakeIndent().INDENT_SIZE)
+        } finally {
+            second.disposeUIResources()
+            first.disposeUIResources()
+        }
     }
+
+    private fun CodeStyleSettings.xmakeIndent() =
+        requireNotNull(getCommonSettings(XMakeLanguage.INSTANCE).indentOptions)
 
     private companion object {
         val DEFAULT_SAMPLE = """

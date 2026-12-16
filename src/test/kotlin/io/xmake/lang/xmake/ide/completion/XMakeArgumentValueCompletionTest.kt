@@ -608,12 +608,13 @@ class XMakeArgumentValueCompletionTest : XMakeTestCase() {
             """
             target("demo")
                 on_load(function (target)
-                    import("core.ba<caret>se")
+                    import("core.ba<caret>se_old")
                 end)
             target_end()
             """.trimIndent()
-        }.completionInsertion {
+        }.completionInsertion(select = "base") {
             documentContains("""import("core.base")""")
+            caretAfterFirst("core.base")
         }
     }
 
@@ -621,10 +622,10 @@ class XMakeArgumentValueCompletionTest : XMakeTestCase() {
         code {
             """
             target("demo")
-                set_kind("stat<caret>ic")
+                set_kind("stat<caret>ic_old")
             target_end()
             """.trimIndent()
-        }.completionInsertion {
+        }.completionInsertion(select = "static") {
             documentIs(
                 """
                 target("demo")
@@ -632,6 +633,7 @@ class XMakeArgumentValueCompletionTest : XMakeTestCase() {
                 target_end()
                 """.trimIndent()
             )
+            caretAfterFirst("static")
         }
     }
 
@@ -1258,8 +1260,8 @@ class XMakeArgumentValueCompletionTest : XMakeTestCase() {
             ${scope}_end()
             """.trimIndent()
         }.completion {
-            // A property the pages list one value for (`set_encodings`) shows that one.
-            shows(*values.take(2).toTypedArray())
+            assertTrue("Missing fixture values for $scope.$api", values.isNotEmpty())
+            shows(*values.toTypedArray())
         }
     }
 

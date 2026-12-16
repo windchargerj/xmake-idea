@@ -15,7 +15,7 @@ class XMakeCompletionStopTest : XMakeTestCase() {
         }.editor {
             val answer = completionAnswer()
 
-            assertEquals(listOf("src/"), answer.values)
+            assertEquals(listOf("src/"), answer.unfilteredValues)
             assertTrue("the result must stop inside a string", answer.stopped)
         }
     }
@@ -28,8 +28,18 @@ class XMakeCompletionStopTest : XMakeTestCase() {
         }.editor {
             val answer = completionAnswer()
 
-            assertTrue("the path values must be offered, got ${answer.values}", "src/" in answer.values)
+            assertTrue("the path values must be offered, got ${answer.unfilteredValues}", "src/" in answer.unfilteredValues)
             assertFalse("the names still follow outside a string", answer.stopped)
+            completeBasic().shows("src/", "set_kind").hides("target")
+        }
+    }
+
+    fun testStoppingInsideAStringDoesNotBypassTheEditorsPrefixMatcher() {
+        code { """set_kind("s<caret>")""" }.editor {
+            val answer = completionAnswer()
+            assertTrue(answer.stopped)
+            assertTrue("binary" in answer.unfilteredValues)
+            completeBasic().shows("shared", "static").hides("binary", "phony", "set_kind")
         }
     }
 }

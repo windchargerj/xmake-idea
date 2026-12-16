@@ -4,6 +4,7 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.DumbService
 import com.intellij.testFramework.DumbModeTestUtils
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.test.dsl.completionAnswer
 
 class XMakeCompletionDumbModeSmokeTest : XMakeTestCase() {
 
@@ -174,6 +175,23 @@ class XMakeCompletionDumbModeSmokeTest : XMakeTestCase() {
             """,
             unexpected = listOf("check.auto_ignore_flags", "compatibility.version", "core")
         )
+    }
+
+    fun testDumbMemberAccessStopsWordCompletionFromInsertingAnUnrelatedName() {
+        code {
+            targetHook(body = "local fixtureName = 42\nmath.fi<caret>")
+        }.editor {
+            runInDumbModeOnEdt {
+                assertTrue(DumbService.getInstance(project).isDumb)
+                val before = editor.document.text
+                val offset = caretOffset
+                val answer = completionAnswer()
+                assertTrue(answer.unfilteredValues.isEmpty())
+                assertTrue("Member access must stop other contributors", answer.stopped)
+                completeBasic().empty()
+                view().documentIsExactly(before).caretAt(offset)
+            }
+        }
     }
 
     fun testStringAndMemberAccessContextsDoNotOfferFallbackInDumbMode() {

@@ -16,8 +16,12 @@ import io.xmake.lang.test.dsl.IdeCodeScenario
 import io.xmake.lang.xmake.analysis.arguments.XMakeDocsSignatures
 import io.xmake.lang.xmake.analysis.modules.ModuleSearchFilesystemPaths
 import io.xmake.lang.xmake.analysis.modules.XMakeModuleSearchEnvironment
+import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
+import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
+import io.xmake.lang.xmake.catalog.api.XMakeInstallLayoutFact
+import io.xmake.lang.xmake.catalog.api.XMakeRuntimeApiFacts
 import io.xmake.lang.xmake.catalog.policy.XMakePolicyCatalog
 import io.xmake.lang.xmake.catalog.policy.XMakePolicyDefinition
 import io.xmake.lang.xmake.catalog.policy.XMakePolicyName
@@ -29,7 +33,6 @@ import io.xmake.lang.xmake.language.XMakeFile
 import io.xmake.lang.xmake.language.luaDialect
 import io.xmake.project.language.XMakeApiValueCheck
 import io.xmake.project.language.XMakeApis
-import io.xmake.project.language.XMakeInstallLayout
 import io.xmake.project.language.XMakePolicies
 import io.xmake.project.language.XMakeRuntimeApiRegistration
 import java.io.File
@@ -60,18 +63,17 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
         loadXMakeApis()
     }
 
-    /** The directories of the xmake installation the tests read: the ones `import` searches and
-     *  the one `@builtin/` includes name. */
-    private fun xmakeDirectoriesForTests(): Array<String> =
-        (XMakeModuleSearchEnvironment.environmentRoots.mapNotNull { it.localPath } +
-            XMakeModuleSearchEnvironment.findXMakeDirectory()?.let { ModuleSearchFilesystemPaths.pathOf(it, "includes") })
-            .filterNotNull()
-            .toTypedArray()
+    private fun xmakeDirectoriesForTests(): Array<String> = buildList<String> {
+        XMakeModuleSearchEnvironment.environmentRoots.mapNotNullTo(this) { it.localPath }
+        val installation = XMakeModuleSearchEnvironment.findXMakeDirectory()
+        if (installation != null) {
+            add(ModuleSearchFilesystemPaths.pathOf(installation, "includes"))
+        }
+    }.toTypedArray()
 
     override fun tearDown() {
         try {
-            // The test framework keeps its project for the whole run: the Lua dialect a test
-            // fixed would outlive its class.
+            // The fixture project is shared across test classes.
             project.luaDialect.loadState(ProjectLuaDialect.State())
         } finally {
             super.tearDown()
@@ -87,7 +89,6 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
         }
     }
 
-    /** The answer of the xmake the recorded fixtures come from. */
     private fun recordedApis(): XMakeApis {
         val jsonFile = File(testDataPath, XMAKE_APIS_FIXTURE_NAME)
         require(jsonFile.exists()) { "$XMAKE_APIS_FIXTURE_NAME not found at $testDataPath" }
@@ -104,34 +105,30 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
         return Json.decodeFromString<XMakePolicies>(jsonFile.readText())
     }
 
-    /** The recorded answer of the xmake the fixtures come from, with [transform] applied. */
     protected fun recordedApis(transform: (XMakeApis) -> XMakeApis = { it }): XMakeApis = transform(recordedApis())
 
+    private val catalogSource: FakeXMakeCatalogSource
+        get() = project.service<XMakeCatalogSource>() as? FakeXMakeCatalogSource
+            ?: error("XMakeTestCase API fixture requires FakeXMakeCatalogSource")
+
     protected fun publishXMakeApis(apis: XMakeApis) {
-        val source = project.service<XMakeCatalogSource>()
-        require(source is FakeXMakeCatalogSource) {
-            "XMakeTestCase API fixture requires FakeXMakeCatalogSource"
-        }
-        source.publishApi(apis.toTestCatalog())
+        catalogSource.publishApi(apis.toTestCatalog())
     }
 
-    /** A directory of the test's own under the system's temporary directory, deleted when the
-     *  test ends. One made by hand and registered with nobody stays behind after every run. */
+    /** Registers cleanup with the fixture, including when a test fails. */
     protected fun temporaryDirectory(prefix: String): File =
         Files.createTempDirectory(prefix).toFile().also { directory ->
             Disposer.register(testRootDisposable) { directory.deleteRecursively() }
         }
 
-    /** An xmake installation of the test's own, so that no test reads the one of the machine:
-     *  [files] are written under its program directory by their path, and the catalog names the
-     *  installation on top of the apis it had, adding the directories `import` searches under
-     *  its `modules` and `core/sandbox/modules/import`. It goes with the test. Returns its
-     *  program directory. */
+    /** Installs [files] relative to a temporary Xmake program directory and publishes its import paths. */
     protected fun publishInstallation(vararg files: Pair<String, String>): File {
-        val root = Files.createTempDirectory("xmake-own-installation-").toFile()
-        Disposer.register(testRootDisposable) { root.deleteRecursively() }
+        val source = catalogSource
+        val current = (source.apiCatalog() as? CatalogSnapshot.Ready)?.value
+            ?: error("Publish an API catalog before adding an installation")
+        val root = temporaryDirectory("xmake-own-installation-")
         VfsRootAccess.allowRootAccess(testRootDisposable, root.absolutePath)
-        val programDirectory = File(root, "share/xmake")
+        val programDirectory = File(root, "share/xmake").apply { mkdirs() }
         files.forEach { (path, text) ->
             val file = File(programDirectory, path).apply {
                 parentFile.mkdirs()
@@ -139,16 +136,34 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
             }
             assertNotNull("no VFS file under $path", LocalFileSystem.getInstance().refreshAndFindFileByIoFile(file))
         }
-        publishXMakeApis(
-            recordedApis().copy(
-                installLayout = XMakeInstallLayout(
-                    programDirectory = programDirectory.path,
-                    moduleDirectories = listOf("modules", "core/sandbox/modules/import").map { File(programDirectory, it).path },
-                ),
-            ),
+        val installation = XMakeInstallLayoutFact(
+            programDirectory = programDirectory.path,
+            moduleDirectories = listOf("modules", "core/sandbox/modules/import").map { File(programDirectory, it).path },
         )
+        source.publishApi(current.withInstallation(installation))
         return programDirectory
     }
+
+    /** Copy the actual published snapshot, including changes made directly on the fake source. */
+    private fun XMakeApiCatalog.withInstallation(installation: XMakeInstallLayoutFact): XMakeApiCatalog =
+        XMakeApiCatalog.from(
+            XMakeRuntimeApiFacts(
+                descriptionBuiltinApis = descriptionBuiltinApis,
+                descriptionBuiltinModuleApis = descriptionBuiltinModuleApis,
+                descriptionScopeApis = descriptionScopeApis,
+                scriptBuiltinApis = scriptBuiltinApis,
+                scriptBuiltinModuleApis = scriptBuiltinModuleApis,
+                scriptExtensionModuleApis = scriptExtensionModuleApis,
+                scriptCallableModuleApis = scriptCallableModuleApis,
+                scriptInstanceApis = scriptInstanceApis,
+                runtimeApiRegistrations = runtimeApiRegistrations,
+                rootApiRegistrations = rootApiRegistrations,
+                sourcesOk = sourcesOk,
+                parameterSignatures = parameterSignatures,
+                valueEnumerations = valueEnumerations,
+                environment = environment.copy(installation = installation),
+            ),
+        )
 
     /** An installation with the modules `import("core")` reaches, where the one of xmake has
      *  them: `core` is a directory under `modules`, and `core.base.json` lies where `import`
@@ -160,11 +175,7 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
         )
 
     protected fun clearApiCatalog() {
-        val source = project.service<XMakeCatalogSource>()
-        require(source is FakeXMakeCatalogSource) {
-            "XMakeTestCase API fixture requires FakeXMakeCatalogSource"
-        }
-        source.clearApi()
+        catalogSource.clearApi()
     }
 
     /** Publishes the runtime fixture plus what the typed dump adds on a real
@@ -207,22 +218,16 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
     }
 
     private fun installCatalogFixtures(apis: XMakeApis, policies: XMakePolicies) {
-        val source = FakeXMakeCatalogSource().apply {
-            publishApi(apis.toTestCatalog())
-            publishPolicy(
-                XMakePolicyCatalog.from(
-                    XMakeRuntimePolicyFacts(
-                        policies.map { policy ->
-                            XMakePolicyDefinition(
-                                name = XMakePolicyName(policy.name),
-                                description = policy.description,
-                                valueSchema = XMakePolicyValueSchema.Unknown,
-                            )
-                        },
-                    ),
-                ),
+        val source = FakeXMakeCatalogSource()
+        source.publishApi(apis.toTestCatalog())
+        val definitions = policies.map { policy ->
+            XMakePolicyDefinition(
+                name = XMakePolicyName(policy.name),
+                description = policy.description,
+                valueSchema = XMakePolicyValueSchema.Unknown,
             )
         }
+        source.publishPolicy(XMakePolicyCatalog.from(XMakeRuntimePolicyFacts(definitions)))
         project.registerOrReplaceServiceInstance(
             XMakeCatalogSource::class.java,
             source,
