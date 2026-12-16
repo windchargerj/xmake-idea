@@ -25,9 +25,10 @@ internal class IdentifierClassifier(private val element: LuaIdentifier) {
 
         val context = LookupContext.forIdentifier(element)
         val resolution = IdentifierResolution(element, context)
-        if (resolution.isNestedCallQualifier) {
-            // In a.b.c() only c is called. The root a can still be an unresolved variable.
-            val issue = if (resolution.isUnresolvedNestedQualifier()) {
+        // Only the root of a.b.c() is a variable reference.
+        if (resolution.callSyntax == LuaCallSyntax.Qualifier) return IdentifierFacts(null)
+        if (resolution.callSyntax == LuaCallSyntax.ReceiverRoot) {
+            val issue = if (resolution.isUnresolvedReceiverRoot()) {
                 reportableIssue(NameResolutionIssue.UNRESOLVED_VARIABLE, context)
             } else null
             return IdentifierFacts(issue)
