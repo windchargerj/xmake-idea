@@ -128,7 +128,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
 
             assertEquals(0, source.refreshesAskedForCount)
             assertEquals(0, source.dumpsRunCount)
-            assertEquals(XMakeCatalogLatestAttempt.NeverAttempted, source.apiCatalogRefreshState().latestAttempt)
+            assertEquals("Not refreshed yet.", source.lastRefreshResult())
 
             TrustedProjects.setProjectTrusted(project, true)
             val deadline = System.currentTimeMillis() + 10_000
@@ -137,7 +137,11 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
                 Thread.sleep(20)
             }
 
-            assertEquals(XMakeCatalogLatestAttempt.Failure(XMakeCatalogRefreshFailureKind.NO_TOOLKIT_SELECTED), source.apiCatalogRefreshState().latestAttempt)
+            assertTrue(source.editorsShowNoXmake())
+            assertEquals(
+                "Last refresh failed (no build profile selects an xmake); no API catalog until a refresh succeeds.",
+                source.lastRefreshResult(),
+            )
             assertEquals(0, source.dumpsRunCount)
         } finally {
             if (previous == null) System.clearProperty(property) else System.setProperty(property, previous)
@@ -190,6 +194,75 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         )
     }
 
+    fun testPublishedCatalogAndRefreshSummaryKeepTheirValuesWhenTheDumpChanges() {
+        val statuses = mutableMapOf("scope" to true)
+        val parameters = mutableListOf("name", "options")
+        val files = mutableListOf("/project/xmake.lua")
+        val modules = mutableListOf("/second", "/first")
+        val scopes = mutableListOf("custom")
+        val values = mutableListOf("debug")
+        val windows = mutableListOf("windows")
+        val errors = mutableListOf("policies: unavailable")
+        val dump = XMakeApis(
+            sourcesOk = statuses,
+            signatures = mapOf("target" to XMakeApiParamSignature(nparams = 2, params = parameters)),
+            descriptionFiles = files,
+            installLayout = XMakeInstallLayout(moduleDirectories = modules),
+            projectScopeKinds = scopes,
+            apiValueChecks = listOf(XMakeApiValueCheck("target", "mode", values, windows)),
+            errors = errors,
+            xmakeVersion = "3.1",
+        )
+        source.recordApiSuccess(source.nextApiGeneration(), dump)
+        val published = source.apiSnapshot()
+        statuses["scope"] = false
+        parameters.clear()
+        files.clear()
+        modules.reverse()
+        scopes.clear()
+        values.clear()
+        windows.clear()
+        errors.clear()
+
+        val catalog = (published.catalog as CatalogSnapshot.Ready).value
+        assertEquals(mapOf("scope" to true), catalog.sourcesOk)
+        assertEquals(listOf("name", "options"), catalog.parameterSignatures.getValue("target").names)
+        val environment = requireNotNull(published.environment)
+        assertEquals(listOf("/project/xmake.lua"), environment.descriptionFiles)
+        assertEquals(listOf("/second", "/first"), environment.installation?.moduleDirectories)
+        assertEquals(listOf("custom"), environment.projectScopeKinds)
+        val check = catalog.valueEnumerations.checks.single()
+        assertEquals(listOf(XMakeApiName("debug")), check.values)
+        assertEquals(listOf(XMakeApiName("windows")), check.windowsClValues)
+        assertEquals(
+            "Last refresh: OK, 3.1; the xmake in use answered incompletely: policies: unavailable.",
+            source.lastRefreshResult(),
+        )
+
+        source.recordApiFailure(source.nextApiGeneration(), XMakeCatalogRefreshFailureKind.JSON_PARSE)
+        assertEquals(published, source.apiSnapshot())
+        assertEquals(
+            "Last refresh failed (the answer of xmake could not be read); the previous answer is still in use.",
+            source.lastRefreshResult(),
+        )
+        source.recordApiSuccess(source.nextApiGeneration(), dump)
+        assertTrue(source.apiCatalog().revision.value > published.catalog.revision.value)
+        assertEquals("Last refresh: OK, 3.1.", source.lastRefreshResult())
+        assertEquals(listOf("/second", "/first"), environment.installation?.moduleDirectories)
+        assertEquals(listOf("/first", "/second"), source.apiSnapshot().environment?.installation?.moduleDirectories)
+    }
+
+    fun testDiagnosticChangesUpdateSettingsWithoutInvalidatingTheApi() {
+        val dump = XMakeApis(xmakeVersion = "3.1", errors = listOf("policies: unavailable"))
+        source.recordApiSuccess(source.nextApiGeneration(), dump)
+        val before = source.apiSnapshot()
+        assertTrue(source.lastRefreshResult().contains("policies: unavailable"))
+
+        assertFalse(source.recordApiSuccess(source.nextApiGeneration(), dump.copy(errors = emptyList())))
+        assertEquals(before, source.apiSnapshot())
+        assertEquals("Last refresh: OK, 3.1.", source.lastRefreshResult())
+    }
+
     fun testStaleApiGenerationCannotOverwriteLatestSuccess() {
         val older = source.nextApiGeneration()
         val newer = source.nextApiGeneration()
@@ -207,9 +280,10 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
             ),
         )
 
-        val state = source.apiCatalogRefreshState()
-        assertEquals(newer, state.generation)
-        assertEquals(listOf("new"), state.lastSuccess?.payload?.descriptionBuiltinApis)
+        assertFalse(source.recordApiFailure(newer, XMakeCatalogRefreshFailureKind.JSON_PARSE))
+        assertEquals("Last refresh: OK.", source.lastRefreshResult())
+        val catalog = (source.apiCatalog() as CatalogSnapshot.Ready).value
+        assertEquals(listOf(XMakeApiName("new")), catalog.descriptionBuiltinApis)
     }
 
     /** A refresh that fails after its dump answered does not turn the answer into a failure:
@@ -219,7 +293,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         source.recordApiSuccess(generation, XMakeApis(descriptionBuiltinApis = listOf("known")))
 
         assertFalse(source.recordApiFailure(generation, XMakeCatalogRefreshFailureKind.NON_ZERO_EXIT))
-        assertEquals(XMakeCatalogLatestAttempt.Success, source.apiCatalogRefreshState().latestAttempt)
+        assertEquals("Last refresh: OK.", source.lastRefreshResult())
     }
 
     /** A query that threw fails of what the executor reports: the project refusing the xmake
@@ -342,8 +416,9 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         repeat(5) {
             source.apiCatalog()
             source.policyCatalog()
-            assertFalse(source.allowHostFallback)
-            assertNull(source.localProjectDirectory)
+            val snapshot = source.apiSnapshot()
+            assertFalse(snapshot.allowHostFallback)
+            assertNull(snapshot.localProjectDirectory)
         }
         assertEquals(0, source.refreshesAskedForCount)
     }
@@ -449,7 +524,8 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
             assertTrue(source.refreshesAskedForCount > requests)
             assertTrue(source.apiCatalog() is CatalogSnapshot.Unavailable)
             assertTrue(source.policyCatalog() is CatalogSnapshot.Unavailable)
-            assertNull(source.apiCatalogRefreshState().lastSuccess)
+            assertNull(source.apiSnapshot().environment)
+            assertEquals("Not refreshed yet.", source.lastRefreshResult())
             assertFalse(source.recordApiSuccess(late, answer))
             source.recordApiFailure(source.nextApiGeneration(), XMakeCatalogRefreshFailureKind.NON_ZERO_EXIT)
             assertTrue(source.apiCatalog() is CatalogSnapshot.Unavailable)
@@ -459,7 +535,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
             assertFalse(source.recordApiSuccess(late, answer))
             assertFalse(source.recordApiFailure(late, XMakeCatalogRefreshFailureKind.JSON_PARSE))
             assertSame(ready, source.apiCatalog())
-            assertEquals(XMakeCatalogLatestAttempt.Success, source.apiCatalogRefreshState().latestAttempt)
+            assertEquals("Last refresh: OK.", source.lastRefreshResult())
         } finally {
             runs.selectedConfiguration = original
             runs.removeConfiguration(settings)
@@ -482,7 +558,8 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
             assertFalse(source.recordApiSuccess(generation, answer))
             assertTrue(source.apiCatalog() is CatalogSnapshot.Unavailable)
             assertTrue(source.policyCatalog() is CatalogSnapshot.Unavailable)
-            assertNull(source.apiCatalogRefreshState().lastSuccess)
+            assertNull(source.apiSnapshot().environment)
+            assertEquals("Waiting for the selected xmake to answer.", source.lastRefreshResult())
         }
         try {
             checkSwitch {
@@ -634,7 +711,8 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         // Returning to A cannot resurrect its old answer or inherit B's failure.
         project.xmakeBuildProfiles.replaceProfiles(listOf(profile))
         assertTrue(source.apiCatalog() is CatalogSnapshot.Unavailable)
-        assertNull(source.apiCatalogRefreshState().lastSuccess)
+        assertNull(source.apiSnapshot().environment)
+        assertEquals("Not refreshed yet.", source.lastRefreshResult())
         source.recordApiSuccess(source.nextApiGeneration(), XMakeApis())
         source.recordApiFailure(source.nextApiGeneration(), XMakeCatalogRefreshFailureKind.NON_ZERO_EXIT)
         assertEquals(
@@ -738,10 +816,8 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         }
 
         assertTrue(expected in told)
-        assertEquals(
-            XMakeCatalogLatestAttempt.Failure(XMakeCatalogRefreshFailureKind.NO_TOOLKIT_SELECTED),
-            source.apiCatalogRefreshState().latestAttempt,
-        )
+        assertTrue(source.editorsShowNoXmake())
+        assertEquals(expected, source.lastRefreshResult())
     }
 
     /** xmake registers `option.add_includedirs` and `toolchain.add_linkdirs` with two types and

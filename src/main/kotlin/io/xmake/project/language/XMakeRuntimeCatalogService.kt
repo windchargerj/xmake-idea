@@ -13,6 +13,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.ui.EditorNotifications
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.CatalogSnapshotTransitions
+import io.xmake.lang.xmake.catalog.ProjectApiSnapshot
 import io.xmake.lang.xmake.catalog.XMakeCatalogListener
 import io.xmake.lang.xmake.catalog.XMakeCatalogListeners
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
@@ -78,13 +79,7 @@ class XMakeRuntimeCatalogService(private val project: Project) : XMakeCatalogSou
         project.runWhenTrusted(this) { requestRefresh() }
     }
 
-    override val allowHostFallback: Boolean
-        get() = published.context?.allowHostFallback == true
-
-    override val localProjectDirectory: String?
-        get() = published.context?.localProjectDirectory
-
-    override fun apiCatalog(): CatalogSnapshot<XMakeApiCatalog> = published.apis
+    override fun apiSnapshot(): ProjectApiSnapshot = published.apiSnapshot
 
     override fun policyCatalog(): CatalogSnapshot<XMakePolicyCatalog> = published.policies
 
@@ -94,7 +89,7 @@ class XMakeRuntimeCatalogService(private val project: Project) : XMakeCatalogSou
 
     override fun lastRefreshResult(): String {
         val current = published
-        return current.refresh.settingsSummary(current.apis is CatalogSnapshot.Ready)
+        return current.refresh.settingsSummary(current.apiSnapshot.environment)
     }
 
     override fun dispose() {
@@ -252,31 +247,22 @@ class XMakeRuntimeCatalogService(private val project: Project) : XMakeCatalogSou
     internal fun nextApiGeneration(): Long = synchronized(stateLock) { ++latestGeneration }
 
     internal fun recordApiSuccess(generation: Long, payload: XMakeApis): Boolean {
-        val answer = payload.snapshot()
-        val apiCatalog = answer.toApiCatalog()
-        val policyCatalog = answer.policies?.toPolicyCatalog()
+        val apiCatalog = payload.toApiCatalog()
+        val policyCatalog = payload.policies?.toPolicyCatalog()
+        val success = XMakeCatalogRefreshState.Success(generation, buildList { addAll(payload.errors) })
         return record(generation) { previous ->
             previous.copy(
                 apis = CatalogSnapshotTransitions.ready(previous.apis, apiCatalog),
                 policies = policyCatalog?.let { CatalogSnapshotTransitions.ready(previous.policies, it) }
                     ?: previous.policies.unavailable(),
-                refresh = XMakeCatalogRefreshState(
-                    generation = generation,
-                    latestAttempt = XMakeCatalogLatestAttempt.Success,
-                    lastSuccess = XMakeCatalogRefreshSuccess(answer, generation),
-                ),
+                refresh = success,
             )
         }
     }
 
     internal fun recordApiFailure(generation: Long, kind: XMakeCatalogRefreshFailureKind): Boolean =
         record(generation) { previous ->
-            previous.copy(
-                refresh = previous.refresh.copy(
-                    generation = generation,
-                    latestAttempt = XMakeCatalogLatestAttempt.Failure(kind),
-                ),
-            )
+            previous.copy(refresh = XMakeCatalogRefreshState.Failure(generation, kind))
         }
 
     private inline fun record(generation: Long, update: (PublishedCatalogs) -> PublishedCatalogs): Boolean {
@@ -311,30 +297,30 @@ class XMakeRuntimeCatalogService(private val project: Project) : XMakeCatalogSou
 
     override fun editorsShowNoXmake(): Boolean = published.noXMake
 
-    internal fun apiCatalogRefreshState(): XMakeCatalogRefreshState<XMakeApis> = published.refresh
-
     private data class PublishedCatalogs(
         val context: XMakeRuntimeContext? = null,
         val apis: CatalogSnapshot<XMakeApiCatalog> = UNAVAILABLE,
         val policies: CatalogSnapshot<XMakePolicyCatalog> = UNAVAILABLE,
-        val refresh: XMakeCatalogRefreshState<XMakeApis> = XMakeCatalogRefreshState(),
+        val refresh: XMakeCatalogRefreshState = XMakeCatalogRefreshState.NeverAttempted,
     ) {
+        val apiSnapshot = ProjectApiSnapshot(
+            catalog = apis,
+            allowHostFallback = context?.allowHostFallback == true,
+            localProjectDirectory = context?.localProjectDirectory,
+        )
+
         val engine: XMakeEngineCapabilitiesFact?
-            get() = (apis as? CatalogSnapshot.Ready)?.value?.environment?.engine
+            get() = apiSnapshot.environment?.engine
 
         val noXMake: Boolean
-            get() = refresh.latestAttempt ==
-                XMakeCatalogLatestAttempt.Failure(XMakeCatalogRefreshFailureKind.NO_TOOLKIT_SELECTED)
+            get() = refresh is XMakeCatalogRefreshState.Failure &&
+                refresh.kind == XMakeCatalogRefreshFailureKind.NO_TOOLKIT_SELECTED
 
         fun withoutAnswer(context: XMakeRuntimeContext?) = PublishedCatalogs(
             context = context,
             apis = apis.unavailable(),
             policies = policies.unavailable(),
-            refresh = XMakeCatalogRefreshState(
-                latestAttempt = if (refresh.latestAttempt == XMakeCatalogLatestAttempt.Success) {
-                    XMakeCatalogLatestAttempt.Success
-                } else XMakeCatalogLatestAttempt.NeverAttempted,
-            ),
+            refresh = refresh.onRuntimeChange(),
         )
     }
 

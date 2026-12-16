@@ -6,9 +6,9 @@ import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.scopes.domainStateAt
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
+import io.xmake.lang.xmake.catalog.ProjectApiSnapshot
 import io.xmake.lang.xmake.catalog.XMakeCatalogListener
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
-import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
 import io.xmake.lang.xmake.catalog.toTestCatalog
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.language.xmakeCatalogSource
@@ -148,12 +148,35 @@ class ProjectApiIndexReloadTest : XMakeTestCase() {
         assertFalse(lookup.isRuntimeCatalogReady)
     }
 
+    fun testEnvironmentChangesInvalidateAnUnavailableApiWithoutChangingItsRevision() {
+        val source = FakeXMakeCatalogSource(allowHostFallback = false)
+        project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, source, testRootDisposable)
+        val tracker = project.xmakeAnalysis.catalog.apiModificationTracker
+        val unavailable = source.apiSnapshot()
+        val initial = tracker.modificationCount
+
+        source.localProjectDirectory = "/first"
+        val configured = tracker.modificationCount
+        assertTrue(configured > initial)
+        source.allowHostFallback = true
+        val local = tracker.modificationCount
+        assertTrue(local > configured)
+        source.localProjectDirectory = "/other"
+        val moved = tracker.modificationCount
+        assertTrue(moved > local)
+        source.localProjectDirectory = "/other"
+        assertEquals(moved, tracker.modificationCount)
+        assertEquals(unavailable.catalog, source.apiCatalog())
+        assertNull(unavailable.localProjectDirectory)
+        assertFalse(unavailable.allowHostFallback)
+    }
+
     fun testEquivalentUnavailableSnapshotsKeepFallbackDeclarationsWithoutExcessivePolling() {
         var reads = 0
         val source = object : XMakeCatalogSource {
-            override fun apiCatalog(): CatalogSnapshot<XMakeApiCatalog> {
+            override fun apiSnapshot(): ProjectApiSnapshot {
                 check(++reads <= 4) { "An index lookup kept polling an unavailable catalog" }
-                return CatalogSnapshot.Unavailable()
+                return ProjectApiSnapshot(CatalogSnapshot.Unavailable(), allowHostFallback = false, localProjectDirectory = null)
             }
 
             override fun policyCatalog() = CatalogSnapshot.Unavailable()
@@ -165,8 +188,10 @@ class ProjectApiIndexReloadTest : XMakeTestCase() {
         project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, source, testRootDisposable)
         val lookup = project.xmakeAnalysis.catalog
 
+        val before = reads
         val first = lookup.apiDeclarationSnapshot()
         val second = lookup.apiDeclarationSnapshot()
+        assertEquals("Each query should read one complete publication", 2, reads - before)
         assertEquals(first.modificationCount, second.modificationCount)
         assertTrue(first.models.any { it.fullName == "target" })
         assertEquals(first.models, second.models)

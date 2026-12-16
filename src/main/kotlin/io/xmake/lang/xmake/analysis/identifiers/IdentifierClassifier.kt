@@ -107,7 +107,7 @@ internal class IdentifierClassifier(private val element: LuaIdentifier) {
                     ApiContextualAvailability.availabilityOf(it, apiContext) == Availability.UNKNOWN
             }
         }
-        if (api.isProjectDescriptionLoaded == true && DescriptionProjects.usesProjectCatalog(element)) return false
+        if (DescriptionProjects.runtimeEnvironment(element)?.projectDescriptionLoaded == true) return false
         return apiContext.anyScope { it.isDescription }
     }
 }

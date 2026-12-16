@@ -75,6 +75,7 @@ class UsedArgumentValuesTest : XMakeTestCase() {
         val catalog = project.xmakeCatalogSource
         var reads = 0
         val source = object : XMakeCatalogSource by catalog {
+            override fun apiSnapshot() = catalog.apiSnapshot().also { reads++ }
             override fun apiCatalog() = catalog.apiCatalog().also { reads++ }
         }
         project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, source, testRootDisposable)

@@ -32,57 +32,68 @@ class XMakeRuntimeApiFacts(
     parameterSignatures: Map<String, XMakeRuntimeParameterSignature> = emptyMap(),
 ) {
     private val snapshot = XMakeRuntimeApiFactSnapshot(
-        descriptionBuiltinApis = descriptionBuiltinApis.toList(),
-        descriptionBuiltinModuleApis = descriptionBuiltinModuleApis.toList(),
-        descriptionScopeApis = descriptionScopeApis.toList(),
-        scriptBuiltinApis = scriptBuiltinApis.toList(),
-        scriptBuiltinModuleApis = scriptBuiltinModuleApis.toList(),
-        scriptExtensionModuleApis = scriptExtensionModuleApis.toList(),
-        scriptCallableModuleApis = scriptCallableModuleApis.toList(),
-        scriptInstanceApis = scriptInstanceApis.toList(),
-        runtimeApiRegistrations = runtimeApiRegistrations.toList(),
-        rootApiRegistrations = rootApiRegistrations.toList(),
-        sourcesOk = sourcesOk,
-        valueEnumerations = valueEnumerations,
-        environment = environment,
-        parameterSignatures = parameterSignatures,
+        descriptionBuiltinApis = descriptionBuiltinApis.immutableCopy(),
+        descriptionBuiltinModuleApis = descriptionBuiltinModuleApis.immutableCopy(),
+        descriptionScopeApis = descriptionScopeApis.immutableCopy(),
+        scriptBuiltinApis = scriptBuiltinApis.immutableCopy(),
+        scriptBuiltinModuleApis = scriptBuiltinModuleApis.immutableCopy(),
+        scriptExtensionModuleApis = scriptExtensionModuleApis.immutableCopy(),
+        scriptCallableModuleApis = scriptCallableModuleApis.immutableCopy(),
+        scriptInstanceApis = scriptInstanceApis.immutableCopy(),
+        runtimeApiRegistrations = runtimeApiRegistrations.immutableCopy(),
+        rootApiRegistrations = rootApiRegistrations.immutableCopy(),
+        sourcesOk = buildMap { putAll(sourcesOk) },
+        valueEnumerations = valueEnumerations.immutableCopy(),
+        environment = environment.copy(
+            installation = environment.installation?.let { layout ->
+                layout.copy(moduleDirectories = layout.moduleDirectories.immutableCopy())
+            },
+            projectScopeKinds = environment.projectScopeKinds.immutableCopy(),
+            descriptionFiles = environment.descriptionFiles.immutableCopy(),
+        ),
+        parameterSignatures = buildMap(parameterSignatures.size) {
+            for ((name, signature) in parameterSignatures) {
+                put(name, signature.copy(names = signature.names.immutableCopy()))
+            }
+        },
     )
 
     val descriptionBuiltinApis: List<XMakeApiName>
-        get() = snapshot.descriptionBuiltinApis.toList()
+        get() = snapshot.descriptionBuiltinApis
 
     val descriptionBuiltinModuleApis: List<XMakeApiName>
-        get() = snapshot.descriptionBuiltinModuleApis.toList()
+        get() = snapshot.descriptionBuiltinModuleApis
 
     val descriptionScopeApis: List<XMakeApiName>
-        get() = snapshot.descriptionScopeApis.toList()
+        get() = snapshot.descriptionScopeApis
 
     val scriptBuiltinApis: List<XMakeApiName>
-        get() = snapshot.scriptBuiltinApis.toList()
+        get() = snapshot.scriptBuiltinApis
 
     val scriptBuiltinModuleApis: List<XMakeApiName>
-        get() = snapshot.scriptBuiltinModuleApis.toList()
+        get() = snapshot.scriptBuiltinModuleApis
 
     val scriptExtensionModuleApis: List<XMakeApiName>
-        get() = snapshot.scriptExtensionModuleApis.toList()
+        get() = snapshot.scriptExtensionModuleApis
 
     val scriptCallableModuleApis: List<XMakeApiName>
-        get() = snapshot.scriptCallableModuleApis.toList()
+        get() = snapshot.scriptCallableModuleApis
 
     val scriptInstanceApis: List<XMakeApiName>
-        get() = snapshot.scriptInstanceApis.toList()
+        get() = snapshot.scriptInstanceApis
 
     val runtimeApiRegistrations: List<XMakeRuntimeApiRegistrationFact>
-        get() = snapshot.runtimeApiRegistrations.toList()
+        get() = snapshot.runtimeApiRegistrations
 
     val rootApiRegistrations: List<String>
-        get() = snapshot.rootApiRegistrations.toList()
+        get() = snapshot.rootApiRegistrations
 
     val sourcesOk: Map<String, Boolean>
         get() = snapshot.sourcesOk
 
     val valueEnumerations: XMakeValueEnumerations
         get() = snapshot.valueEnumerations
+
     val environment: XMakeRuntimeEnvironment
         get() = snapshot.environment
 
@@ -94,6 +105,24 @@ class XMakeRuntimeApiFacts(
 
     override fun hashCode(): Int = snapshot.hashCode()
 }
+
+// Freeze caller-owned collections once. Order and repeated entries matter in the raw facts.
+private fun <T> List<T>.immutableCopy(): List<T> = buildList(size) { addAll(this@immutableCopy) }
+
+private fun XMakeValueEnumerations.immutableCopy(): XMakeValueEnumerations = copy(
+    platforms = platforms.immutableCopy(),
+    archs = archs.immutableCopy(),
+    modes = modes.immutableCopy(),
+    toolchains = toolchains.immutableCopy(),
+    tools = tools.immutableCopy(),
+    runtimes = runtimes.immutableCopy(),
+    builtinRules = builtinRules.immutableCopy(),
+    checks = buildList(checks.size) {
+        for (check in checks) {
+            add(check.copy(values = check.values.immutableCopy(), windowsClValues = check.windowsClValues.immutableCopy()))
+        }
+    },
+)
 
 private data class XMakeRuntimeApiFactSnapshot(
     val descriptionBuiltinApis: List<XMakeApiName>,

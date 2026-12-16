@@ -4,14 +4,23 @@ import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
 import io.xmake.lang.xmake.catalog.policy.XMakePolicyCatalog
 
 class FakeXMakeCatalogSource(
-    override var allowHostFallback: Boolean = true,
-    override var localProjectDirectory: String? = null,
+    allowHostFallback: Boolean = true,
+    localProjectDirectory: String? = null,
 ) : XMakeCatalogSource {
-    private var apiSnapshot: CatalogSnapshot<XMakeApiCatalog> = CatalogSnapshot.Unavailable()
+    @Volatile
+    private var current = ProjectApiSnapshot(CatalogSnapshot.Unavailable(), allowHostFallback, localProjectDirectory)
     private var policySnapshot: CatalogSnapshot<XMakePolicyCatalog> = CatalogSnapshot.Unavailable()
     private val listeners = XMakeCatalogListeners()
 
-    override fun apiCatalog(): CatalogSnapshot<XMakeApiCatalog> = apiSnapshot
+    var allowHostFallback: Boolean
+        get() = current.allowHostFallback
+        set(value) { current = current.copy(allowHostFallback = value) }
+
+    var localProjectDirectory: String?
+        get() = current.localProjectDirectory
+        set(value) { current = current.copy(localProjectDirectory = value) }
+
+    override fun apiSnapshot(): ProjectApiSnapshot = current
 
     override fun policyCatalog(): CatalogSnapshot<XMakePolicyCatalog> = policySnapshot
 
@@ -20,14 +29,14 @@ class FakeXMakeCatalogSource(
     override fun removeCatalogListener(listener: XMakeCatalogListener) = listeners.remove(listener)
 
     fun publishApi(value: XMakeApiCatalog) {
-        val next = CatalogSnapshotTransitions.ready(apiSnapshot, value)
-        val changed = next !== apiSnapshot
-        apiSnapshot = next
-        if (changed) listeners.tell()
+        val next = CatalogSnapshotTransitions.ready(current.catalog, value)
+        if (next === current.catalog) return
+        current = current.copy(catalog = next)
+        listeners.tell()
     }
 
     fun clearApi() {
-        apiSnapshot = CatalogSnapshot.Unavailable()
+        current = current.copy(catalog = CatalogSnapshot.Unavailable())
         listeners.tell()
     }
 

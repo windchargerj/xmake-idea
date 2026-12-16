@@ -18,8 +18,6 @@ internal interface ProjectApiCatalog {
 
     val projectScopeKinds: List<String>
 
-    val isProjectDescriptionLoaded: Boolean?
-
     fun apiDeclarationModels(): List<ApiModel>
 
     fun apiDeclarationSnapshot(): ApiDeclarationSnapshot

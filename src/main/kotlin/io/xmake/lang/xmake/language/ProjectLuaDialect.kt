@@ -18,7 +18,6 @@ import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.util.FileContentUtilCore
 import io.xmake.lang.lua.dialect.LuaDialect
 import io.xmake.lang.lua.dialect.LuaSyntax
-import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.api.XMakeEngineCapabilitiesFact
 import java.util.concurrent.atomic.AtomicLong
 
@@ -92,9 +91,7 @@ class ProjectLuaDialect(private val project: Project) :
     }
 
     private fun reportedEngine(): ReportedEngine? {
-        val environment = (project.xmakeCatalogSource.apiCatalog() as? CatalogSnapshot.Ready)
-            ?.value?.environment
-            ?: return null
+        val environment = project.xmakeCatalogSource.apiSnapshot().environment ?: return null
         val engine = environment.engine ?: return null
         return ReportedEngine(engine.toSyntax(), environment.xmakeVersion)
     }

@@ -1,7 +1,6 @@
 package io.xmake.lang.xmake.analysis.modules
 
 import com.intellij.openapi.project.Project
-import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.api.XMakeInstallLayoutFact
 import io.xmake.lang.xmake.catalog.api.XMakeRuntimeEnvironment
 import io.xmake.lang.xmake.language.xmakeCatalogSource
@@ -61,9 +60,8 @@ internal object XMakeModuleSearchEnvironment {
 
     fun installation(project: Project): ModuleInstallation {
         if (project.isDisposed) return ModuleInstallation.Unavailable
-        val source = project.xmakeCatalogSource
-        val layout = (source.apiCatalog() as? CatalogSnapshot.Ready)?.value?.environment?.installation
-        return installation(layout, source.allowHostFallback)
+        val snapshot = project.xmakeCatalogSource.apiSnapshot()
+        return installation(snapshot.environment?.installation, snapshot.allowHostFallback)
     }
 
     private fun installation(layout: XMakeInstallLayoutFact?, allowHostFallback: Boolean): ModuleInstallation =
@@ -114,9 +112,8 @@ internal object XMakeModuleSearchEnvironment {
      *  description wherever it lies. */
     fun isOutsideDescriptions(project: Project, path: String): Boolean {
         if (project.isDisposed) return false
-        val source = project.xmakeCatalogSource
-        val environment = (source.apiCatalog() as? CatalogSnapshot.Ready)?.value?.environment
-        return isOutsideDescriptions(path, environment, allowHostFallback = source.allowHostFallback, ignoreCase = isWindows)
+        val snapshot = project.xmakeCatalogSource.apiSnapshot()
+        return isOutsideDescriptions(path, snapshot.environment, snapshot.allowHostFallback, ignoreCase = isWindows)
     }
 
     internal fun isOutsideDescriptions(

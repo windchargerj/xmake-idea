@@ -28,41 +28,24 @@ internal fun failureKindOf(error: Exception): XMakeCatalogRefreshFailureKind = w
     else -> XMakeCatalogRefreshFailureKind.PROCESS_OUTPUT
 }
 
-internal sealed interface XMakeCatalogLatestAttempt {
-    data object NeverAttempted : XMakeCatalogLatestAttempt
+/** Only completed attempts own a generation. A change of runtime withdraws the old diagnostics. */
+internal sealed interface XMakeCatalogRefreshState {
+    val generation: Long get() = 0
 
-    data object Success : XMakeCatalogLatestAttempt
+    data object NeverAttempted : XMakeCatalogRefreshState
+    data object WaitingForRuntime : XMakeCatalogRefreshState
 
-    data class Failure(val kind: XMakeCatalogRefreshFailureKind) : XMakeCatalogLatestAttempt
+    data class Success(override val generation: Long, val errors: List<String>) : XMakeCatalogRefreshState
+    data class Failure(override val generation: Long, val kind: XMakeCatalogRefreshFailureKind) : XMakeCatalogRefreshState
+
+    fun onRuntimeChange(): XMakeCatalogRefreshState = when (this) {
+        is Success, WaitingForRuntime -> WaitingForRuntime
+        is Failure, NeverAttempted -> NeverAttempted
+    }
 }
-
-internal data class XMakeCatalogRefreshSuccess<T>(
-    val payload: T,
-    val generation: Long,
-)
-
-internal data class XMakeCatalogRefreshState<T>(
-    val generation: Long = 0,
-    val latestAttempt: XMakeCatalogLatestAttempt = XMakeCatalogLatestAttempt.NeverAttempted,
-    val lastSuccess: XMakeCatalogRefreshSuccess<T>? = null,
-)
 
 internal sealed interface XMakeCatalogDecodeResult<out T> {
     data class Success<T>(val value: T) : XMakeCatalogDecodeResult<T>
 
     data class Failure(val kind: XMakeCatalogRefreshFailureKind) : XMakeCatalogDecodeResult<Nothing>
 }
-
-internal fun XMakeApis.snapshot(): XMakeApis = copy(
-    descriptionBuiltinApis = descriptionBuiltinApis.toList(),
-    descriptionBuiltinModuleApis = descriptionBuiltinModuleApis.toList(),
-    scriptInstanceApis = scriptInstanceApis.toList(),
-    scriptExtensionModuleApis = scriptExtensionModuleApis.toList(),
-    scriptCallableModuleApis = scriptCallableModuleApis.toList(),
-    descriptionScopeApis = descriptionScopeApis.toList(),
-    scriptBuiltinApis = scriptBuiltinApis.toList(),
-    scriptBuiltinModuleApis = scriptBuiltinModuleApis.toList(),
-    runtimeApiRegistrations = runtimeApiRegistrations.toList(),
-    descriptionFiles = descriptionFiles.toList(),
-    policies = policies?.toList(),
-)

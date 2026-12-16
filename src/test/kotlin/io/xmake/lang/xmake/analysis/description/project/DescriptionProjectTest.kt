@@ -85,15 +85,16 @@ class DescriptionProjectTest : XMakeTestCase() {
 
         assertEquals(root.virtualFile.parent, DescriptionProjects.rootDirectory(root))
         assertEquals(root.virtualFile.parent, DescriptionProjects.rootDirectory(shared))
-        assertTrue(DescriptionProjects.usesProjectCatalog(shared))
+        val environment = requireNotNull(source.apiSnapshot().environment)
         for (file in listOf(root, shared)) {
+            assertEquals(environment, DescriptionProjects.runtimeEnvironment(file))
             assertEquals(listOf("inner", "shared"), XMakeDeclarations.shortNames(file, "target"))
         }
         assertEquals(independent.virtualFile.parent, DescriptionProjects.rootDirectory(independent))
-        assertFalse(DescriptionProjects.usesProjectCatalog(independent))
+        assertNull(DescriptionProjects.runtimeEnvironment(independent))
         assertEquals(nested.virtualFile.parent, DescriptionProjects.rootDirectory(nested))
-        assertFalse(DescriptionProjects.usesProjectCatalog(nested))
+        assertNull(DescriptionProjects.runtimeEnvironment(nested))
         assertNull(DescriptionProjects.rootDirectory(standalone))
-        assertFalse(DescriptionProjects.usesProjectCatalog(standalone))
+        assertNull(DescriptionProjects.runtimeEnvironment(standalone))
     }
 }

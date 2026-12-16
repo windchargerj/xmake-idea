@@ -1,18 +1,28 @@
 package io.xmake.lang.xmake.catalog
 
 import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
+import io.xmake.lang.xmake.catalog.api.XMakeRuntimeEnvironment
 import io.xmake.lang.xmake.catalog.policy.XMakePolicyCatalog
 import java.util.concurrent.CopyOnWriteArrayList
 
+/** One publication. Project paths and host discovery can change even before the runtime answers. */
+data class ProjectApiSnapshot(
+    val catalog: CatalogSnapshot<XMakeApiCatalog>,
+    /** Only a local project without a selected toolkit may discover Xmake on the IDE host. */
+    val allowHostFallback: Boolean,
+    /** The locally readable project directory, or null when no local path is known. */
+    val localProjectDirectory: String?,
+) {
+    val environment: XMakeRuntimeEnvironment?
+        get() = (catalog as? CatalogSnapshot.Ready)?.value?.environment
+}
+
 /** API and policy snapshots from the selected Xmake runtime. */
 interface XMakeCatalogSource {
-    /** Host discovery is only valid when no toolkit or remote environment supplies the runtime. */
-    val allowHostFallback: Boolean get() = true
+    /** Capture once when a decision depends on both catalog data and the selected environment. */
+    fun apiSnapshot(): ProjectApiSnapshot
 
-    /** The locally readable project directory, or null when no local path is known. */
-    val localProjectDirectory: String? get() = null
-
-    fun apiCatalog(): CatalogSnapshot<XMakeApiCatalog>
+    fun apiCatalog(): CatalogSnapshot<XMakeApiCatalog> = apiSnapshot().catalog
 
     fun policyCatalog(): CatalogSnapshot<XMakePolicyCatalog>
 

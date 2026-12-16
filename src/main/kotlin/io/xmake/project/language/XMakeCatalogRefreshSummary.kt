@@ -1,25 +1,26 @@
 package io.xmake.project.language
 
-internal fun XMakeCatalogRefreshState<XMakeApis>.settingsSummary(servesAnAnswer: Boolean): String =
-    when (val attempt = latestAttempt) {
-        XMakeCatalogLatestAttempt.NeverAttempted -> "Not refreshed yet."
-        XMakeCatalogLatestAttempt.Success ->
-            if (servesAnAnswer) successSummary(lastSuccess?.payload)
-            else "Waiting for the selected xmake to answer."
-        is XMakeCatalogLatestAttempt.Failure ->
-            "Last refresh failed (${attempt.kind.reason()}); " +
-                if (servesAnAnswer) "the previous answer is still in use." else "no API catalog until a refresh succeeds."
+import io.xmake.lang.xmake.catalog.api.XMakeRuntimeEnvironment
+
+internal fun XMakeCatalogRefreshState.settingsSummary(environment: XMakeRuntimeEnvironment?): String =
+    when (this) {
+        XMakeCatalogRefreshState.NeverAttempted -> "Not refreshed yet."
+        XMakeCatalogRefreshState.WaitingForRuntime -> "Waiting for the selected xmake to answer."
+        is XMakeCatalogRefreshState.Success -> successSummary(checkNotNull(environment), errors)
+        is XMakeCatalogRefreshState.Failure ->
+            "Last refresh failed (${kind.reason()}); " +
+                if (environment != null) "the previous answer is still in use." else "no API catalog until a refresh succeeds."
     }
 
-private fun successSummary(answer: XMakeApis?): String = buildString {
+private fun successSummary(environment: XMakeRuntimeEnvironment, errors: List<String>): String = buildString {
     append("Last refresh: OK")
-    answer?.xmakeVersion?.let { append(", $it") }
-    if (answer?.projectDescriptionLoaded == false) {
+    environment.xmakeVersion?.let { append(", $it") }
+    if (environment.projectDescriptionLoaded == false) {
         append("; the project's description did not load, so the scope kinds are xmake's own")
     }
-    if (!answer?.errors.isNullOrEmpty()) {
+    if (errors.isNotEmpty()) {
         append("; the xmake in use answered incompletely: ")
-        answer.errors.joinTo(this, "; ")
+        errors.joinTo(this, "; ")
     }
     append('.')
 }
