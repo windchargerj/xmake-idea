@@ -8,85 +8,78 @@ import junit.framework.TestCase
 
 class XMakeModuleSearchEnvironmentTest : TestCase() {
 
-    /** `os.programdir()` comes from `XMAKE_PROGRAM_DIR`; where the environment names none, it is
-     *  the directory of the `xmake` the PATH names, the first one. `XMAKE_DIR` is no variable of
-     *  xmake's. */
-    fun testProgramDirectoryReadsXmakeProgramDirAlone() {
-        val root = Files.createTempDirectory("xmake-program-dir-").toFile()
+    private fun withTempDirectory(test: (File) -> Unit) {
+        val root = Files.createTempDirectory("xmake-environment-").toAbsolutePath().normalize().toFile()
         try {
-            val empty = File(root, "empty").apply { mkdirs() }
-            val bin = File(root, "bin").apply { mkdirs() }
-            val later = File(root, "later").apply { mkdirs() }
-            listOf(bin, later).forEach { directory ->
-                File(directory, "xmake").createNewFile()
-                File(directory, "xmake.exe").createNewFile()
-            }
-            val path = listOf(empty.path, bin.path, later.path).joinToString(File.pathSeparator)
-
-            assertEquals(
-                "C:/Tools/xmake",
-                XMakeModuleSearchEnvironment.programDirectory(
-                    mapOf("XMAKE_PROGRAM_DIR" to "C:\\Tools\\xmake", "XMAKE_DIR" to "C:\\Nowhere", "PATH" to path)::get,
-                ),
-            )
-            assertEquals(
-                ModuleSearchFilesystemPaths.normalizePath(bin.path),
-                XMakeModuleSearchEnvironment.programDirectory(mapOf("XMAKE_DIR" to "C:\\Nowhere", "PATH" to path)::get),
-            )
-            assertNull(XMakeModuleSearchEnvironment.programDirectory(mapOf("XMAKE_DIR" to "C:\\Nowhere", "PATH" to empty.path)::get))
-            assertNull(XMakeModuleSearchEnvironment.programDirectory(mapOf("XMAKE_DIR" to "C:\\Nowhere")::get))
+            test(root)
         } finally {
             root.deleteRecursively()
         }
     }
 
-    /** xmake searches, in this order, the modules `XMAKE_MODULES_DIR` names, the global ones,
-     *  the installation's and its core's, as the `module_directories` of its dump list them. */
-    fun testTheEnvironmentRootsAreTheModuleDirectoriesThatExistThere() {
-        val root = Files.createTempDirectory("xmake-env-roots-").toFile()
-        try {
-            val installation = File(root, "tools/xmake").apply { mkdirs() }
-            val programModules = File(installation, "modules").apply { mkdirs() }
-            val coreImport = File(installation, "core/sandbox/modules/import").apply { mkdirs() }
-            val globalModules = File(root, "home/.xmake/modules").apply { mkdirs() }
-            val namedModules = File(root, "named-modules").apply { mkdirs() }
-            val env = mapOf(
-                "XMAKE_PROGRAM_DIR" to installation.path,
-                "XMAKE_MODULES_DIR" to namedModules.path,
-            )
-            val home = File(root, "home").path
+    private val programName = if (File.separatorChar == '\\') "xmake.exe" else "xmake"
 
-            assertEquals(
-                listOf(
-                    ModuleSearchFilesystemPaths.normalizePath(namedModules.path) to ModuleSearchRootSource.XMAKE_ENV_MODULES,
-                    ModuleSearchFilesystemPaths.normalizePath(globalModules.path) to ModuleSearchRootSource.XMAKE_GLOBAL_MODULES,
-                    ModuleSearchFilesystemPaths.normalizePath(programModules.path) to ModuleSearchRootSource.XMAKE_MODULES,
-                    ModuleSearchFilesystemPaths.normalizePath(coreImport.path) to ModuleSearchRootSource.XMAKE_CORE_IMPORT_MODULES,
-                ),
-                XMakeModuleSearchEnvironment.environmentRoots(env::get, home).map { it.localPath to it.source },
-            )
-        } finally {
-            root.deleteRecursively()
-        }
+    fun testProgramDirectoryReadsXmakeProgramDirAlone() = withTempDirectory { root ->
+        val program = root.resolve("installed xmake").apply { mkdir() }
+        val bin = root.resolve("bin").apply { mkdir() }
+        assertTrue(bin.resolve(programName).createNewFile())
+        val env = mapOf(
+            "XMAKE_PROGRAM_DIR" to program.path,
+            "XMAKE_DIR" to root.path,
+            "PATH" to bin.path,
+        )
+
+        assertEquals(program.invariantSeparatorsPath, XMakeModuleSearchEnvironment.programDirectory(env::get))
+        assertNull(XMakeModuleSearchEnvironment.programDirectory(mapOf("XMAKE_DIR" to root.path)::get))
     }
 
-    /** A directory the environment names that is not there is no root, and an environment that
-     *  names no xmake has none. */
-    fun testTheEnvironmentLeavesOutDirectoriesThatAreNotThereAndHasNoneWithoutXmake() {
-        val root = Files.createTempDirectory("xmake-env-none-").toFile()
-        try {
-            val installation = File(root, "tools/xmake").apply { mkdirs() }
-            val named = mapOf(
-                "XMAKE_PROGRAM_DIR" to installation.path,
-                "XMAKE_MODULES_DIR" to File(root, "not-there").path,
-            )
-            val home = File(root, "home").path
+    fun testPathUsesTheFirstProgramFileAndSkipsADirectoryWithTheSameName() = withTempDirectory { root ->
+        val decoy = root.resolve("decoy")
+        assertTrue(decoy.resolve(programName).mkdirs())
+        val first = root.resolve("first").apply { mkdir() }
+        val later = root.resolve("later").apply { mkdir() }
+        assertTrue(first.resolve(programName).createNewFile())
+        assertTrue(later.resolve(programName).createNewFile())
+        val path = listOf(decoy, first, later).joinToString(File.pathSeparator) { it.path }
+        val env = mapOf("XMAKE_PROGRAM_DIR" to " ", "XMAKE_DIR" to later.path, "PATH" to path)
 
-            assertTrue(XMakeModuleSearchEnvironment.environmentRoots(named::get, home).isEmpty())
-            assertTrue(XMakeModuleSearchEnvironment.environmentRoots(emptyMap<String, String>()::get, home).isEmpty())
-        } finally {
-            root.deleteRecursively()
-        }
+        assertEquals(first.invariantSeparatorsPath, XMakeModuleSearchEnvironment.programDirectory(env::get))
+        assertNull(XMakeModuleSearchEnvironment.programDirectory(mapOf("PATH" to decoy.path)::get))
+    }
+
+    fun testTheEnvironmentRootsAreTheModuleDirectoriesThatExistThere() = withTempDirectory { root ->
+        val installation = root.resolve("tools/xmake")
+        val programModules = installation.resolve("modules").apply { mkdirs() }
+        val coreImport = installation.resolve("core/sandbox/modules/import").apply { mkdirs() }
+        val home = root.resolve("home")
+        val globalModules = home.resolve(".xmake/modules").apply { mkdirs() }
+        val namedModules = root.resolve("named-modules").apply { mkdir() }
+        val env = mapOf(
+            "XMAKE_PROGRAM_DIR" to installation.path,
+            "XMAKE_MODULES_DIR" to namedModules.path,
+        )
+
+        assertEquals(
+            listOf(
+                namedModules.invariantSeparatorsPath to ModuleSearchRootSource.XMAKE_ENV_MODULES,
+                globalModules.invariantSeparatorsPath to ModuleSearchRootSource.XMAKE_GLOBAL_MODULES,
+                programModules.invariantSeparatorsPath to ModuleSearchRootSource.XMAKE_MODULES,
+                coreImport.invariantSeparatorsPath to ModuleSearchRootSource.XMAKE_CORE_IMPORT_MODULES,
+            ),
+            XMakeModuleSearchEnvironment.environmentRoots(env::get, home.path).map { it.localPath to it.source },
+        )
+    }
+
+    fun testTheEnvironmentLeavesOutMissingDirectoriesAndHasNoRootsWithoutXmake() = withTempDirectory { root ->
+        val installation = root.resolve("tools/xmake").apply { mkdirs() }
+        val modules = root.resolve("modules")
+        val env = mapOf("XMAKE_PROGRAM_DIR" to installation.path, "XMAKE_MODULES_DIR" to modules.path)
+
+        assertTrue(XMakeModuleSearchEnvironment.environmentRoots(env::get, root.path).isEmpty())
+
+        assertTrue(modules.mkdir())
+        val withoutProgram = mapOf("XMAKE_MODULES_DIR" to modules.path)
+        assertTrue(XMakeModuleSearchEnvironment.environmentRoots(withoutProgram::get, root.path).isEmpty())
     }
 
     private val configuredEnvironment = XMakeRuntimeEnvironment(
@@ -132,6 +125,7 @@ class XMakeModuleSearchEnvironmentTest : TestCase() {
     }
 
     fun testDriveLetterCaseFollowsTheSamePolicyAsDirectoryNames() {
+        // Compare two spellings only. Neither path needs to be absolute on the test host.
         val environment = XMakeRuntimeEnvironment(
             installation = XMakeInstallLayoutFact(programDirectory = "C:\\Tools\\xmake"),
         )
@@ -172,44 +166,47 @@ class XMakeModuleSearchEnvironmentTest : TestCase() {
         assertFalse(isOutsideDescriptions(path, ignoreCase = true, environment = null))
     }
 
-    /** `global.directory()` puts `.xmake` under `XMAKE_GLOBALDIR`. */
-    fun testGlobalDirectoryLiesUnderXmakeGlobaldir() {
-        val directory = XMakeModuleSearchEnvironment.windowsGlobalDirectory(
-            env = { name -> mapOf("XMAKE_GLOBALDIR" to "D:\\xmake-home", "LOCALAPPDATA" to "C:\\Users\\u\\AppData\\Local")[name] },
-            home = "C:\\Users\\u",
+    fun testGlobalDirectoryLiesUnderXmakeGlobaldir() = withTempDirectory { root ->
+        val customHome = root.resolve("custom home").apply { mkdir() }
+        val roaming = root.resolve("roaming")
+        assertTrue(roaming.resolve(".xmake").mkdirs())
+        val env = mapOf(
+            "XMAKE_GLOBALDIR" to customHome.path,
+            "APPDATA" to roaming.path,
+            "LOCALAPPDATA" to root.resolve("local").path,
         )
+        val expected = customHome.resolve(".xmake").invariantSeparatorsPath
 
-        assertEquals("D:/xmake-home/.xmake", directory)
+        assertEquals(expected, XMakeModuleSearchEnvironment.globalDirectory(env::get, root.path))
+        assertEquals(expected, XMakeModuleSearchEnvironment.windowsGlobalDirectory(env::get, root.path))
     }
 
-    /** On Windows xmake keeps the old `%APPDATA%/.xmake` while it exists. */
-    fun testGlobalDirectoryOnWindowsKeepsTheOldAppdataLayoutWhileItExists() {
-        val oldLayout = Files.createTempDirectory("xmake-old-layout").resolve(".xmake")
-        Files.createDirectory(oldLayout)
-        try {
-            val env = mapOf("APPDATA" to oldLayout.parent.toString(), "LOCALAPPDATA" to "C:\\Users\\u\\AppData\\Local")
+    fun testGlobalDirectoryOnWindowsKeepsTheOldAppdataLayoutWhileItExists() = withTempDirectory { root ->
+        val roaming = root.resolve("roaming")
+        val oldLayout = roaming.resolve(".xmake").apply { mkdirs() }
+        val env = mapOf("APPDATA" to roaming.path, "LOCALAPPDATA" to root.resolve("local").path)
 
-            assertEquals(
-                ModuleSearchFilesystemPaths.normalizePath(oldLayout.toString()),
-                XMakeModuleSearchEnvironment.windowsGlobalDirectory(env::get, home = "C:\\Users\\u"),
-            )
-        } finally {
-            Files.delete(oldLayout)
-            Files.delete(oldLayout.parent)
-        }
+        assertEquals(
+            oldLayout.invariantSeparatorsPath,
+            XMakeModuleSearchEnvironment.windowsGlobalDirectory(env::get, root.path),
+        )
     }
 
-    /** `~` is `%LOCALAPPDATA%` to xmake on Windows, and `%APPDATA%` counts on no other system. */
-    fun testGlobalDirectoryUsesLocalAppdataOnWindowsAndTheHomeDirectoryElsewhere() {
-        val env = mapOf("APPDATA" to "C:\\Users\\u\\AppData\\Roaming", "LOCALAPPDATA" to "C:\\Users\\u\\AppData\\Local")
+    fun testGlobalDirectoryUsesLocalAppdataOnWindowsAndTheHomeDirectoryElsewhere() = withTempDirectory { root ->
+        val home = root.resolve("home").apply { mkdir() }
+        val roaming = root.resolve("roaming")
+        assertTrue(roaming.mkdir())
+        val local = root.resolve("local").apply { mkdir() }
+        val env = mapOf("APPDATA" to roaming.path, "LOCALAPPDATA" to local.path)
 
+        // The roaming directory exists, but it has no legacy .xmake directory.
         assertEquals(
-            "C:/Users/u/AppData/Local/.xmake",
-            XMakeModuleSearchEnvironment.windowsGlobalDirectory(env::get, home = "C:\\Users\\u"),
+            local.resolve(".xmake").invariantSeparatorsPath,
+            XMakeModuleSearchEnvironment.windowsGlobalDirectory(env::get, home.path),
         )
-        assertEquals(
-            "C:/Users/u/.xmake",
-            XMakeModuleSearchEnvironment.globalDirectory(env::get, home = "C:\\Users\\u"),
-        )
+        val expectedHome = home.resolve(".xmake").invariantSeparatorsPath
+        assertEquals(expectedHome, XMakeModuleSearchEnvironment.globalDirectory(env::get, home.path))
+        val withoutLocal = mapOf("APPDATA" to roaming.path)
+        assertEquals(expectedHome, XMakeModuleSearchEnvironment.windowsGlobalDirectory(withoutLocal::get, home.path))
     }
 }

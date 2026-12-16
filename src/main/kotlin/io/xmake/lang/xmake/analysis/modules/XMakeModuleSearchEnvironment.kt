@@ -147,16 +147,13 @@ internal object XMakeModuleSearchEnvironment {
 
     private val SCRIPT_AND_SCOPE_DIRECTORIES = listOf(MODULES_DIRECTORY_NAME, "core", "platforms", "languages")
 
-    /** The first directory of the PATH that holds an `xmake`. */
+    /** A directory named after the program must not hide a later installation on PATH. */
     internal fun findXMakeInPath(env: (String) -> String?): String? {
-        val pathEnv = env("PATH") ?: return null
-        val pathSeparator = if (isWindows) ';' else ':'
         val xmakeName = if (isWindows) "xmake.exe" else "xmake"
-
-        return pathEnv.split(pathSeparator).firstNotNullOfOrNull { dir ->
-            val candidate = File(dir, xmakeName)
-            if (candidate.exists()) ModuleSearchFilesystemPaths.normalizePath(dir) else null
-        }
+        return env("PATH")
+            ?.splitToSequence(File.pathSeparatorChar)
+            ?.firstOrNull { directory -> File(directory, xmakeName).isFile }
+            ?.let(ModuleSearchFilesystemPaths::normalizePath)
     }
 
     internal fun programDirectory(env: (String) -> String?): String? =
