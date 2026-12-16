@@ -21,6 +21,7 @@ internal class DescriptionModel(
     val files: List<DescriptionSource>,
     val loads: List<DescriptionLoadEvent>,
     private val globalWrites: List<LuaIdentifier>,
+    private val shadowedCalls: Set<LuaFunctionCall>,
     moduleDirectoryAdditions: List<ModuleDirectoryAddition>,
 ) {
     val declarations: ProjectDeclarationIndex by lazy(LazyThreadSafetyMode.PUBLICATION) {
@@ -47,6 +48,12 @@ internal class DescriptionModel(
     companion object {
         private val KEY = Key.create<CachedValue<DescriptionModel>>("xmake.description.project")
 
+        /** A repeated call site remains a builtin candidate if any load used it as one. */
+        fun isAlwaysShadowed(call: LuaFunctionCall): Boolean {
+            val model = forPlace(call) ?: return false
+            return call in model.shadowedCalls && model.loads.none { call in it.builtinCallsInPreorder }
+        }
+
         fun forPlace(place: PsiElement): DescriptionModel? {
             val file = place.storedFileOrNull() ?: return null
             if (file.project.isDisposed) return null
@@ -67,11 +74,15 @@ internal class DescriptionModel(
     }
 }
 
-/** After [endOffset] in this load, the first [writeCount] global writes have run. */
+/** At [visibleFrom] in this load, the first [writeCount] global writes have run. */
 internal data class GlobalWriteCheckpoint(
-    val endOffset: Int,
+    val visibleFrom: Int,
     val writeCount: Int,
-)
+    /** Inline callback writes stay inside their body until the call returns. */
+    val visibleUntil: Int? = null,
+) {
+    fun appliesAt(offset: Int): Boolean = visibleFrom <= offset && (visibleUntil == null || offset < visibleUntil)
+}
 
 /** One load, including a skipped cycle. Loading the same source again creates a new occurrence. */
 internal class DescriptionLoadEvent(
@@ -81,7 +92,7 @@ internal class DescriptionLoadEvent(
     /** A recursive include records the edge without entering the file again. */
     val skippedByCycle: Boolean,
     /** Declaration indexing visits a call before its arguments and callbacks within this load. */
-    val callsInPreorder: List<LuaFunctionCall>,
+    val builtinCallsInPreorder: List<LuaFunctionCall>,
     private val writesAtEntry: Int,
     private val timeline: List<GlobalWriteCheckpoint>,
 ) {
@@ -89,5 +100,5 @@ internal class DescriptionLoadEvent(
 
     /** Checkpoints follow execution order. Several writes can share the same outer call site. */
     fun writeCountAt(offset: Int): Int =
-        timeline.lastOrNull { it.endOffset <= offset }?.writeCount ?: writesAtEntry
+        timeline.lastOrNull { it.appliesAt(offset) }?.writeCount ?: writesAtEntry
 }

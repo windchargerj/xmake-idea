@@ -68,7 +68,13 @@ internal object IncludePathResolver {
     fun resolve(call: LuaFunctionCall, caller: VirtualFile): List<PathResolution>? {
         ThreadingAssertions.assertReadAccess()
         ProgressManager.checkCanceled()
-        if (!call.isValid) return null
+        if (!call.isValid || DescriptionModel.isAlwaysShadowed(call)) return null
+        return resolveBuiltin(call, caller)
+    }
+
+    /** Cache only the path expansion. A repeated load can bind the same call differently. */
+    @RequiresReadLock
+    fun resolveBuiltin(call: LuaFunctionCall, caller: VirtualFile): List<PathResolution>? {
         val project = call.project
         if (project.isDisposed) return null
         val file = call.containingFile ?: return null
@@ -100,7 +106,7 @@ internal object IncludePathResolver {
         directory: VirtualFile,
         callerPath: String,
     ): List<PathResolution>? {
-        val arguments = IncludeCallParser.parse(call, FileIdentity(callerPath))
+        val arguments = IncludeCallParser.parseBuiltin(call, FileIdentity(callerPath))
             ?.arguments as? IncludeArguments.Complete
             ?: return null
         val pluginDirectories = call.calledFunction?.name == "add_plugindirs"

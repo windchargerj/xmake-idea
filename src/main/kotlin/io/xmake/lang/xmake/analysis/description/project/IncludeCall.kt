@@ -46,7 +46,12 @@ internal object IncludeCallParser {
     fun parse(
         call: LuaFunctionCall,
         fileIdentity: FileIdentity,
-    ): IncludeCall? {
+    ): IncludeCall? =
+        parseBuiltin(call, fileIdentity)?.takeUnless { DescriptionModel.isAlwaysShadowed(call) }
+
+    /** The load walk has resolved the callee and cannot query the model it is building. */
+    @RequiresReadLock
+    fun parseBuiltin(call: LuaFunctionCall, fileIdentity: FileIdentity): IncludeCall? {
         ApplicationManager.getApplication().assertReadAccessAllowed()
         ProgressManager.checkCanceled()
         if (!call.isDirectGlobalCall(IncludeCall.names)) {

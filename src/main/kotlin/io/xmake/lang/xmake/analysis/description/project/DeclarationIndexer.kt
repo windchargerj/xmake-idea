@@ -32,9 +32,9 @@ internal object DeclarationIndexer {
         for (load in loads) {
             ProgressManager.checkCanceled()
             val inherited = load.namespacePath ?: continue
-            for (call in load.callsInPreorder) {
+            for (call in load.builtinCallsInPreorder) {
                 ProgressManager.checkCanceled()
-                if (!call.isValid || !call.isXMakeCallCandidate()) continue
+                if (!call.isValid) continue
                 val callee = call.calleeName ?: continue
                 when (callee) {
                     in declarationKeywords -> declarationSite(call, callee, load, inherited)?.let { declarations += it }
@@ -85,8 +85,8 @@ internal object DeclarationIndexer {
     internal fun declarationCallOf(string: LuaString): LuaFunctionCall? {
         if (LuaStaticStringLiterals.exactUnescapedStaticContentRange(string) == null) return null
         val call = PsiTreeUtil.getParentOfType(string, LuaFunctionCall::class.java, false) ?: return null
-        if (!call.isXMakeCallCandidate()) return null
         if (call.calleeName !in declarationKeywords) return null
+        if (!call.isXMakeCallCandidate() || DescriptionModel.isAlwaysShadowed(call)) return null
         return call.takeIf { exactFirstStringArgument(it) === string }
     }
 
@@ -117,6 +117,8 @@ internal object DeclarationIndexer {
     internal fun localLookupsFor(string: LuaString): List<NameLookup>? {
         if (DescriptionGlobals.isDefinitelyNotExecuted(string)) return null
         val call = PsiTreeUtil.getParentOfType(string, LuaFunctionCall::class.java, false) ?: return null
+        if (call.calleeName !in referenceApis) return null
+        if (!call.isXMakeCallCandidate() || DescriptionModel.isAlwaysShadowed(call)) return null
         val scopes = referenceScopes(call, emptyList()) ?: return null
         if (referenceStringsOf(call).none { it === string }) return null
         val content = LuaStaticStringLiterals.exactUnescapedStaticContentText(string) ?: return null
@@ -130,8 +132,6 @@ internal object DeclarationIndexer {
     /** A single unknown caller prevents a reliable interpretation of the argument. */
     private fun referenceScopes(call: LuaFunctionCall, inherited: List<String>): List<ReferenceScope>? {
         val calleeName = call.calleeName ?: return null
-        if (calleeName !in referenceApis) return null
-        if (!call.isXMakeCallCandidate()) return null
         if (DescriptionGlobals.isDefinitelyNotExecuted(call)) return null
 
         val view = LookupContext.at(call)
