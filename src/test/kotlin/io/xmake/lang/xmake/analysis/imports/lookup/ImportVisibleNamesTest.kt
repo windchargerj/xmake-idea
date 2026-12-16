@@ -9,7 +9,7 @@ import io.xmake.lang.XMakeTestCase
  * xmake import forms such as configured aliases, default short names, and
  * anonymous imports suppressing those default names.
  *
- * Inherited-import behavior lives in [ImportInheritedExposureTest].
+ * Inherited-import behavior lives in [ImportInheritanceTest].
  */
 class ImportVisibleNamesTest : XMakeTestCase() {
 
@@ -55,8 +55,8 @@ class ImportVisibleNamesTest : XMakeTestCase() {
             )
         }.imports {
             importsExactly("core.base.json")
-                .visibleName("json1").isOnlyUnqualifiedFrom("core.base.json")
-                .visibleName("json2").isOnlyUnqualifiedFrom("core.base.json")
+                .visibleName("json1").isCaptureOnlyFrom("core.base.json")
+                .visibleName("json2").isCaptureOnlyFrom("core.base.json")
                 .visibleName("json").fromImport("core.base.json")
         }
     }

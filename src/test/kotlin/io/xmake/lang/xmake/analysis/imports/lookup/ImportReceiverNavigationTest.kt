@@ -8,12 +8,9 @@ import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiElement
 import io.xmake.lang.XMakeTestCase
 
-/**
- * Receiver binding-destination coverage exposed through the import lookup surface.
- */
-class ImportBindingDestinationLookupTest : XMakeTestCase() {
+class ImportReceiverNavigationTest : XMakeTestCase() {
 
-    fun testImportLookupReturnsAddImportsBindingDestinationOrigin() {
+    fun testReceiverNavigatesToTheAddImportsCall() {
         val file = configureXMakeLua(
             """
             target("demo")
@@ -28,11 +25,11 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
         val identifier = identifierAtCaret()
 
         val view = project.testImportLookup().viewAt(file, identifier)
-        val binding = view.resolveReceiverName("json")?.primary
+        val module = view.resolveReceiverModule("json")
 
-        assertEquals("core.base.json", binding?.module?.modulePathText)
+        assertEquals("core.base.json", module?.modulePathText)
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            val declaration = view.importCallOf(requireNotNull(binding))
+            val declaration = view.receiverImportCall("json")
             assertTrue(declaration != null && declaration.isValid)
             assertEquals("""add_imports("core.base.json")""", declaration?.text)
         }
@@ -50,10 +47,10 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
             """.trimIndent()
         )
         val view = project.testImportLookup().viewAt(file)
-        val destination = requireNotNull(view.resolveReceiverName("json")).primary
+        assertNotNull(view.resolveReceiverModule("json"))
 
         val failure = ApplicationManager.getApplication().executeOnPooledThread<Throwable?> {
-            runCatching { view.importCallOf(destination) }.exceptionOrNull()
+            runCatching { view.receiverImportCall("json") }.exceptionOrNull()
         }.get()
 
         assertTrue("raw declaration lookup must require caller read access", failure is AssertionError)
@@ -72,9 +69,9 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
         )
         val lookup = project.testImportLookup()
         val view = lookup.viewAt(file)
-        val destination = requireNotNull(view.resolveReceiverName("json")).primary
+        assertNotNull(view.resolveReceiverModule("json"))
         val oldDeclaration = ReadAction.computeBlocking<PsiElement, RuntimeException> {
-            requireNotNull(view.importCallOf(destination))
+            requireNotNull(view.receiverImportCall("json"))
         }
         val oldRange = ReadAction.computeBlocking<TextRange, RuntimeException> { oldDeclaration.textRange }
         val document = requireNotNull(PsiDocumentManager.getInstance(project).getDocument(file))
@@ -86,7 +83,7 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
 
         assertFalse(ReadAction.computeBlocking<Boolean, RuntimeException> { oldDeclaration.isValid })
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            val sameViewDeclaration = view.importCallOf(destination)
+            val sameViewDeclaration = view.receiverImportCall("json")
             assertNotSame(oldDeclaration, sameViewDeclaration)
             assertTrue(sameViewDeclaration == null || sameViewDeclaration.isValid)
         }
@@ -100,9 +97,9 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
         PsiDocumentManager.getInstance(project).commitDocument(document)
 
         val refreshedView = lookup.viewAt(file)
-        val refreshedDestination = requireNotNull(refreshedView.resolveReceiverName("json")).primary
+        assertEquals("core.base.option", refreshedView.resolveReceiverModule("json")?.modulePathText)
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            val refreshedDeclaration = requireNotNull(refreshedView.importCallOf(refreshedDestination))
+            val refreshedDeclaration = requireNotNull(refreshedView.receiverImportCall("json"))
             assertTrue(refreshedDeclaration.isValid)
             assertTrue(
                 refreshedDeclaration.text.contains("core.base.option")
@@ -110,12 +107,13 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
         }
     }
 
-    fun testResolveBindingDestinationUsesLatestVisibleDeclarationForDuplicateBinding() {
+    fun testDuplicateImportsNavigateToTheLatestVisibleCall() {
         val file = configureXMakeLua(
             """
             target("demo")
                 on_load(function (target)
                     import("core.base.json")
+                    json.encode({})
                     import("core.base.json")
                     json.encode({})
                 end)
@@ -123,46 +121,42 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val view = project.testImportLookup().viewAt(file)
-        val destinations = requireNotNull(view.resolveUnqualifiedName("json"))
-
-        assertEquals("core.base.json", destinations.primary.module.modulePathText)
-        assertEquals(1, destinations.shadowed.size)
-        val earlier = destinations.shadowed.single()
-        assertEquals("core.base.json", earlier.module.modulePathText)
+        val lookup = project.testImportLookup()
         ReadAction.computeBlocking<Unit, RuntimeException> {
             val call = """import("core.base.json")"""
-            assertEquals(file.text.lastIndexOf(call), view.importCallOf(destinations.primary)?.textOffset)
-            assertEquals(file.text.indexOf(call), view.importCallOf(earlier)?.textOffset)
+            val earlier = lookup.viewAt(file, file.findElementAt(file.text.indexOf("json.encode")))
+            val later = lookup.viewAt(file, file.findElementAt(file.text.lastIndexOf("json.encode")))
+            assertEquals("core.base.json", earlier.resolveReceiverModule("json")?.modulePathText)
+            assertEquals("core.base.json", later.resolveReceiverModule("json")?.modulePathText)
+            assertEquals(file.text.indexOf(call), earlier.receiverImportCall("json")?.textOffset)
+            assertEquals(file.text.lastIndexOf(call), later.receiverImportCall("json")?.textOffset)
+            assertEquals(1, later.importedModules.size)
         }
-        assertTrue(destinations.conflicts.isEmpty())
     }
 
-    fun testResolveBindingDestinationsKeepConflictingModulesForSameBoundName() {
-        val file = configureXMakeLua(
-            """
-            target("demo")
-                on_load(function (target)
+    fun testConflictingAliasChangesResolutionAndNavigationOnlyAfterRebinding() {
+        code {
+            targetHook(
+                body = """
                     import("core.base.json")
+                    json.encode({})
                     import("core.base.option", {alias = "json"})
                     json.showmenu()
-                end)
-            target_end()
-            """.trimIndent()
-        )
-
-        val view = project.testImportLookup().viewAt(file)
-        listOf(
-            requireNotNull(view.resolveReceiverName("json")),
-            requireNotNull(view.resolveUnqualifiedName("json")),
-        ).forEach { destinations ->
-            assertEquals("core.base.option", destinations.primary.module.modulePathText)
-            assertTrue(destinations.shadowed.isEmpty())
-            assertEquals(listOf("core.base.json"), destinations.conflicts.map { it.module.modulePathText })
+                """
+            )
+        }.editor {
+            val uses = identifiers("json")
+            val lookup = project.testImportLookup()
+            val before = lookup.viewAt(xmakeFile, uses.first())
+            val after = lookup.viewAt(xmakeFile, uses.last())
+            assertEquals("core.base.json", before.resolveReceiverModule("json")?.modulePathText)
+            assertEquals("core.base.option", after.resolveReceiverModule("json")?.modulePathText)
+            assertEquals("""import("core.base.json")""", before.receiverImportCall("json")?.text)
+            assertEquals("""import("core.base.option", {alias = "json"})""", after.receiverImportCall("json")?.text)
         }
     }
 
-    fun testSameAliasWithDifferentRootDirsIsConflictNotShadow() {
+    fun testSameAliasWithDifferentRootDirsNavigatesToTheLaterImport() {
         code {
             file("mods/a/hello.lua", luaModule("from_a"))
             file("mods/b/hello.lua", luaModule("from_b"))
@@ -174,11 +168,11 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
             )
         }.editor {
             val view = project.testImportLookup().viewAt(xmakeFile)
-            val destinations = requireNotNull(view.resolveUnqualifiedName("h"))
-
-            assertEquals(listOf("from_b"), destinations.primary.module.apis.map { it.name })
-            assertTrue(destinations.shadowed.isEmpty())
-            assertEquals(listOf("from_a"), destinations.conflicts.single().module.apis.map { it.name })
+            val modules = view.importedModules
+            assertEquals(listOf("from_a", "from_b"), modules.flatMap { it.apis }.map { it.name })
+            assertEquals(2, modules.map { it.resolutionKey }.distinct().size)
+            assertSame(modules.last(), view.resolveReceiverModule("h"))
+            assertEquals("""import("hello", {rootdir = "mods/b", alias = "h"})""", view.receiverImportCall("h")?.text)
         }
     }
 
@@ -193,12 +187,10 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
             )
         }.editor {
             val view = project.testImportLookup().viewAt(xmakeFile)
-            val destinations = requireNotNull(view.resolveUnqualifiedName("h"))
-
-            assertEquals(listOf("from_a"), destinations.primary.module.apis.map { it.name })
-            assertEquals(1, destinations.shadowed.size)
-            assertTrue(destinations.conflicts.isEmpty())
-            assertEquals(destinations.primary.module.resolutionKey, destinations.shadowed.single().module.resolutionKey)
+            val module = view.importedModules.single()
+            assertEquals(listOf("from_a"), module.apis.map { it.name })
+            assertSame(module, view.resolveReceiverModule("h"))
+            assertEquals("""import("hello", {rootdir = "./mods/a", alias = "h"})""", view.receiverImportCall("h")?.text)
         }
     }
 
@@ -216,10 +208,8 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
         val view = project.testImportLookup().viewAt(file)
 
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            val first = requireNotNull(view.resolveReceiverName("first")).primary
-            val second = requireNotNull(view.resolveReceiverName("second")).primary
-            assertEquals("import(\"core.base.json\", {alias = \"first\"})", view.importCallOf(first)?.text)
-            assertEquals("import(\"core.base.json\", {alias = \"second\"})", view.importCallOf(second)?.text)
+            assertEquals("import(\"core.base.json\", {alias = \"first\"})", view.receiverImportCall("first")?.text)
+            assertEquals("import(\"core.base.json\", {alias = \"second\"})", view.receiverImportCall("second")?.text)
         }
     }
 
@@ -237,10 +227,8 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
         val view = project.testImportLookup().viewAt(file)
 
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            val json = requireNotNull(view.resolveReceiverName("json")).primary
-            assertEquals("import(\"core.base.json\")", view.importCallOf(json)?.text)
-            val inherited = requireNotNull(view.resolveReceiverName("_super")).primary
-            assertEquals("inherit(\"core.base.json\")", view.importCallOf(inherited)?.text)
+            assertEquals("import(\"core.base.json\")", view.receiverImportCall("json")?.text)
+            assertEquals("inherit(\"core.base.json\")", view.receiverImportCall("_super")?.text)
         }
     }
 }

@@ -3,7 +3,7 @@ package io.xmake.lang.xmake.analysis.imports.lookup
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
-import io.xmake.lang.xmake.analysis.context.PsiScopeSnapshot
+import io.xmake.lang.xmake.analysis.scopes.PsiScopeSnapshot
 import io.xmake.lang.xmake.language.source.SemanticLocation
 
 internal data class ImportScanRootEntry(

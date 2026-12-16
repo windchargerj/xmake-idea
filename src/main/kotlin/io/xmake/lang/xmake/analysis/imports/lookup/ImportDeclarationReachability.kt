@@ -1,12 +1,12 @@
 package io.xmake.lang.xmake.analysis.imports.lookup
 
 import com.intellij.psi.PsiElement
-import io.xmake.lang.xmake.analysis.context.domainState
-import io.xmake.lang.xmake.analysis.context.enclosingConfigurationRegion
+import io.xmake.lang.xmake.analysis.scopes.domainState
+import io.xmake.lang.xmake.analysis.scopes.enclosingConfigurationRegion
 import io.xmake.lang.xmake.analysis.imports.syntax.PsiAddImport
 import io.xmake.lang.xmake.analysis.imports.syntax.PsiImport
 import io.xmake.lang.xmake.analysis.imports.syntax.PsiModuleImport
-import io.xmake.lang.xmake.analysis.lookup.DomainRegion
+import io.xmake.lang.xmake.analysis.scopes.model.DomainRegion
 import io.xmake.lang.xmake.language.XMakeFile
 
 internal object ImportDeclarationReachability {
@@ -41,7 +41,7 @@ internal object ImportDeclarationReachability {
         if (targetScopeKind != place.enclosingConfigurationRegion()?.configurationScopeKind) return false
 
         val state = call.domainState()
-        return state.root == place.domainState().root && state.region.contains(place.textOffset)
+        return state.primaryScope.root == place.domainState().primaryScope.root && state.region.contains(place.textOffset)
     }
 
     private fun DomainRegion.contains(offset: Int): Boolean {

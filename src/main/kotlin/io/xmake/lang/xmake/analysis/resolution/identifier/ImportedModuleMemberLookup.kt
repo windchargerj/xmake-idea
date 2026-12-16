@@ -2,8 +2,8 @@ package io.xmake.lang.xmake.analysis.resolution.identifier
 
 import com.intellij.psi.PsiElement
 import com.intellij.util.concurrency.annotations.RequiresReadLock
-import io.xmake.lang.xmake.analysis.catalog.ProjectApiSemantics
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.imports.lookup.ModuleInScope
 import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
@@ -13,7 +13,7 @@ import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.script.modules.ModulePath
 
 internal class ImportedModuleMemberLookup(
-    private val lookup: ProjectApiSemantics
+    private val lookup: ProjectApiCatalog
 ) {
 
     @RequiresReadLock

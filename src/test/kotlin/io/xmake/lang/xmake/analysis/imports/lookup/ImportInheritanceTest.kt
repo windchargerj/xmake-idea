@@ -3,13 +3,11 @@ package io.xmake.lang.xmake.analysis.imports.lookup
 import io.xmake.lang.XMakeTestCase
 
 /**
- * Inherited import exposure coverage for the central import lookup view.
- *
  * An inherited module joins the importing scope twice: its functions become reachable
  * unqualified, and the module itself is bound as `_super`, the name xmake gives an inherited
  * import that is not anonymous.
  */
-class ImportInheritedExposureTest : XMakeTestCase() {
+class ImportInheritanceTest : XMakeTestCase() {
 
     fun testInheritBindsTheModuleAsSuper() {
         code {
@@ -57,7 +55,7 @@ class ImportInheritedExposureTest : XMakeTestCase() {
         }
     }
 
-    fun testInheritedApiExposuresTrackShadowedDuplicates() {
+    fun testRepeatedInheritanceExposesOneCallable() {
         code {
             targetHook(
                 body = """
@@ -66,16 +64,15 @@ class ImportInheritedExposureTest : XMakeTestCase() {
                     encode({})
                 """
             )
-        }.imports {
-            importsExactly("core.base.json").inheritsExactly("core.base.json")
-            inheritedApi("encode").isExposedAs(
-                primary = "core.base.json.encode",
-                shadowed = listOf("core.base.json.encode"),
-            )
+        }.editor {
+            imports().importsExactly("core.base.json").inheritsExactly("core.base.json")
+            imports().inheritedApi("encode").isExposedAs("core.base.json.encode")
+            val view = project.testImportLookup().viewAt(xmakeFile)
+            assertEquals(1, view.inheritedCallableApis.count { it.name == "encode" })
         }
     }
 
-    fun testImportLookupExposesLookupViewAtLocation() {
+    fun testInheritedFunctionIsVisibleAtItsCallSite() {
         code {
             targetHook(
                 body = """
@@ -88,7 +85,7 @@ class ImportInheritedExposureTest : XMakeTestCase() {
         }
     }
 
-    fun testInheritedApiExposuresTrackConflictsAcrossModules() {
+    fun testFirstInheritedFunctionWinsWhileSuperUsesTheLastModule() {
         code {
             file("modules/alpha.lua", luaModule("shared"))
             file("modules/beta.lua", luaModule("shared"))
@@ -100,22 +97,33 @@ class ImportInheritedExposureTest : XMakeTestCase() {
                     shared()
                 """
             )
-        }.imports {
-            inheritsExactly("alpha", "beta")
+        }.editor {
+            imports().inheritsExactly("alpha", "beta")
                 .visibleName("_super").fromImport("beta")
-            inheritedApi("shared").isExposedAs(
-                primary = "alpha.shared",
-                conflicts = listOf("beta.shared"),
-            )
+            imports().inheritedApi("shared").isExposedAs("alpha.shared")
+            val view = project.testImportLookup().viewAt(xmakeFile)
+            assertEquals(listOf("alpha.shared", "beta.shared"), view.inheritedCallableApis.map { it.fullName })
         }
     }
 
-    fun testInheritShorthandFeedsCentralInheritedModuleExposure() {
+    fun testInheritShorthandBindsSuperAndInheritsTheModule() {
         code {
             targetHook(body = """inherit("core.base.json")""")
         }.imports {
             inheritsExactly("core.base.json")
                 .visibleName("_super").fromImport("core.base.json")
+        }
+    }
+
+    fun testParentCallableFallbackOnlyBindsTheCapturedReturnValue() {
+        code {
+            file("modules/corepack.lua", luaModule("callable"))
+            targetHook(body = """local run = import("modules.corepack.callable", {inherit = true})""")
+        }.imports {
+            importsExactly("modules.corepack.callable").inheritsExactly()
+                .visibleName("run").isCaptureOnlyFrom("modules.corepack.callable")
+                .visibleName("_super").isNotVisible()
+                .inheritedApi("callable").isNotExposed()
         }
     }
 

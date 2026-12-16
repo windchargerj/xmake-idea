@@ -3,7 +3,7 @@ package io.xmake.lang.xmake.analysis.imports.lookup.path
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaFunctionCall
-import io.xmake.lang.xmake.analysis.description.project.DescriptionFiles
+import io.xmake.lang.xmake.analysis.description.project.DescriptionModel
 import io.xmake.lang.xmake.analysis.imports.syntax.PsiScriptImportCallParser
 import io.xmake.lang.xmake.analysis.modules.ImportModuleFileResolver
 import io.xmake.lang.xmake.analysis.modules.LocalModuleSearch
@@ -30,7 +30,7 @@ class ImportPathLookup internal constructor(
                 scriptDirectory = ImportModuleFileResolver.scriptDirectoryOf(position),
                 rootDir = importCall?.let(PsiScriptImportCallParser::resolveRootDir),
                 noLocal = importCall?.let(PsiScriptImportCallParser::resolveNoLocal) ?: false,
-                moduleDirectories = position?.let(DescriptionFiles::moduleDirectories).orEmpty(),
+                moduleDirectories = position?.let { DescriptionModel.forPlace(it) }?.moduleDirectories.orEmpty(),
             ),
             extensionChildModules = extensionChildModulesProvider(normalizedParentPath)
         )

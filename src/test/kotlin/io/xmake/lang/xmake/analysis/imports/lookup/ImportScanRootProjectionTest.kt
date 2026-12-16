@@ -5,10 +5,10 @@ import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.context.FileScope
-import io.xmake.lang.xmake.analysis.context.PsiScopeSnapshot
-import io.xmake.lang.xmake.analysis.context.PsiScriptContextRegion
-import io.xmake.lang.xmake.analysis.context.XMakePsiDomainInterpreter
+import io.xmake.lang.xmake.analysis.scopes.FileScope
+import io.xmake.lang.xmake.analysis.scopes.PsiScopeSnapshot
+import io.xmake.lang.xmake.analysis.scopes.PsiScriptContextRegion
+import io.xmake.lang.xmake.analysis.scopes.XMakePsiDomainInterpreter
 import io.xmake.lang.xmake.language.source.FileIdentity
 
 class ImportScanRootProjectionTest : XMakeTestCase() {

@@ -4,15 +4,9 @@ import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.catalog.testProjectApiIndex
 import io.xmake.lang.xmake.analysis.modules.findIndexedModuleExports
 
-/**
- * Central import lookup view coverage for resolved imported-module views.
- *
- * These tests protect the editor-facing lookup/read surface. They do not define
- * official xmake module visibility semantics.
- */
-class ImportLookupResolvedModuleViewTest : XMakeTestCase() {
+class ImportedModuleExportsTest : XMakeTestCase() {
 
-    fun testCentralImportLookupReturnsResolvedImportModuleViews() {
+    fun testReceiverExposesIndexedModuleApis() {
         val indexed = requireNotNull(project.testProjectApiIndex().findIndexedModuleExports("core.base.json"))
         assertEquals("core.base.json", indexed.modulePathText)
 
@@ -30,7 +24,7 @@ class ImportLookupResolvedModuleViewTest : XMakeTestCase() {
         }
     }
 
-    fun testLocalResolvedImportModuleViewCarriesDeclarations() {
+    fun testLocalModuleExportsNavigateToSourceDeclarations() {
         code {
             file("modules/hello_decl.lua", luaModule("greet"))
             targetHook(

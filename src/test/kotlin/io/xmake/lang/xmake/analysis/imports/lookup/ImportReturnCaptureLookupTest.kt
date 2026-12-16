@@ -1,17 +1,38 @@
 package io.xmake.lang.xmake.analysis.imports.lookup
 
+import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.lua.psi.LuaFunctionCall
 
-/**
- * Import return-capture visible-name coverage exposed through the import lookup surface.
- */
 class ImportReturnCaptureLookupTest : XMakeTestCase() {
+
+    fun testSameNamedLocalsResolveByInitializerAndIgnoreUnassignedImports() {
+        code {
+            targetHook(
+                body = """
+                    local value = import("core.base.json")
+                    import("core.base.json")
+                    local value = import("core.base.option")
+                """
+            )
+        }.editor {
+            val calls = PsiTreeUtil.findChildrenOfType(xmakeFile, LuaFunctionCall::class.java)
+                .filter { it.calledFunction?.name == "import" }
+                .sortedBy { it.textOffset }
+            val view = project.testImportLookup().viewAt(xmakeFile)
+            assertEquals(3, calls.size)
+            assertEquals("core.base.json", view.resolveReturnCaptureModule(calls[0])?.modulePathText)
+            assertNull(view.resolveReturnCaptureModule(calls[1]))
+            assertEquals("core.base.option", view.resolveReturnCaptureModule(calls[2])?.modulePathText)
+            assertNull(view.resolveReceiverModule("value"))
+        }
+    }
 
     fun testTracksLocalImportReturnAlias() {
         code {
             targetHook(body = """local optmod = import("core.base.option")""")
         }.imports {
-            visibleName("optmod").isOnlyUnqualifiedFrom("core.base.option")
+            visibleName("optmod").isCaptureOnlyFrom("core.base.option")
                 .visibleName("option").fromImport("core.base.option")
         }
     }
@@ -20,7 +41,7 @@ class ImportReturnCaptureLookupTest : XMakeTestCase() {
         code {
             targetHook(body = """local j = import("core.base.option", {anonymous = true})""")
         }.imports {
-            visibleName("j").isOnlyUnqualifiedFrom("core.base.option")
+            visibleName("j").isCaptureOnlyFrom("core.base.option")
                 .visibleName("option").isNotVisible()
         }
     }
@@ -51,8 +72,8 @@ class ImportReturnCaptureLookupTest : XMakeTestCase() {
                 """
             )
         }.atCaret().imports {
-            visibleName("first").isOnlyUnqualifiedFrom("core.base.json")
-                .visibleName("second").isOnlyUnqualifiedFrom("core.base.option")
+            visibleName("first").isCaptureOnlyFrom("core.base.json")
+                .visibleName("second").isCaptureOnlyFrom("core.base.option")
                 .visibleName("json").fromImport("core.base.json")
                 .visibleName("option").fromImport("core.base.option")
                 .visibleName("const").isNotVisible()
@@ -72,7 +93,7 @@ class ImportReturnCaptureLookupTest : XMakeTestCase() {
         code {
             targetHook(body = """local import = import("core.base.json")""")
         }.imports {
-            visibleName("import").isOnlyUnqualifiedFrom("core.base.json")
+            visibleName("import").isCaptureOnlyFrom("core.base.json")
                 .visibleName("json").fromImport("core.base.json")
         }
     }

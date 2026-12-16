@@ -2,7 +2,7 @@ package io.xmake.lang.xmake.analysis.imports.lookup
 
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
-import io.xmake.lang.xmake.analysis.context.withScopeSnapshot
+import io.xmake.lang.xmake.analysis.scopes.withScopeSnapshot
 
 internal object PsiImportScanRootQuery {
 

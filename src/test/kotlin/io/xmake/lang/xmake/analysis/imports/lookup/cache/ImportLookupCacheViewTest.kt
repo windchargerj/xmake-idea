@@ -40,6 +40,29 @@ class ImportLookupCacheViewTest : XMakeTestCase() {
         }
     }
 
+    fun testRepeatedQueriesAtOneUseSiteShareTheReceiverIndex() {
+        code {
+            targetHook(
+                body = """
+                    import("core.base.json")
+                    json.encode({})
+                    import("core.base.option", {alias = "json"})
+                    json.showmenu()
+                """
+            )
+        }.editor {
+            val entry = FileImportCache.forFile(xmakeFile)
+            val uses = identifiers("json")
+            val first = entry.importsAt(uses.first())
+            assertEquals("core.base.json", first.resolveReceiverModule("json")?.modulePathText)
+            assertSame(first, entry.importsAt(uses.first()))
+            val second = entry.importsAt(uses.last())
+            assertEquals("core.base.option", second.resolveReceiverModule("json")?.modulePathText)
+            assertSame(second, entry.importsAt(uses.last()))
+            assertEquals("core.base.json", entry.importsAt(uses.first()).resolveReceiverModule("json")?.modulePathText)
+        }
+    }
+
     fun testImportOnlyReachesUsesAfterItsDeclarationInTheSameHook() {
         code {
             targetHook(

@@ -9,31 +9,21 @@ import junit.framework.TestCase
 
 class PsiImportBindingProjectionTest : TestCase() {
 
-    fun testModuleBindingUsesBasenameAndPreservesRootNoLocalAndCaptureOrder() {
-        val bindings = PsiModuleImport(
+    fun testModuleBindingUsesBasenameAndPreservesRootNoLocalAndCaptureName() {
+        val binding = PsiModuleImport(
             spec = ModuleImportSpec(
                 modulePath = ModulePath("core.base.json"),
                 rootDir = "modules",
                 noLocal = true,
             ),
             assignmentName = "localJson",
-        ).bindingsInScope()
+        ).bindingInScope()
 
-        assertEquals(2, bindings.size)
-        with(bindings[0]) {
-            assertEquals(ModulePath("core.base.json"), modulePath)
-            assertFalse(isReturnCapture)
-            assertEquals("json", bindingName)
-            assertEquals("modules", rootDir)
-            assertTrue(noLocal)
-        }
-        with(bindings[1]) {
-            assertEquals(ModulePath("core.base.json"), modulePath)
-            assertTrue(isReturnCapture)
-            assertEquals("localJson", bindingName)
-            assertEquals("modules", rootDir)
-            assertTrue(noLocal)
-        }
+        assertEquals(ModulePath("core.base.json"), binding.modulePath)
+        assertEquals("json", binding.receiverName)
+        assertEquals("localJson", binding.captureName)
+        assertEquals("modules", binding.rootDir)
+        assertTrue(binding.noLocal)
     }
 
     fun testConfiguredAliasOverridesDefaultBasename() {
@@ -42,27 +32,27 @@ class PsiImportBindingProjectionTest : TestCase() {
                 modulePath = ModulePath("core.base.json"),
                 configuredAlias = "js",
             ),
-        ).bindingsInScope().single()
+        ).bindingInScope()
 
-        assertEquals("js", binding.bindingName)
+        assertEquals("js", binding.receiverName)
     }
 
     fun testAnAnonymousImportBindsNoName() {
         val binding = PsiModuleImport(
             spec = ModuleImportSpec(modulePath = ModulePath("anonymous.module"), anonymous = true),
-        ).bindingsInScope().single()
+        ).bindingInScope()
 
-        assertFalse(binding.isReturnCapture)
-        assertNull(binding.bindingName)
+        assertNull(binding.captureName)
+        assertNull(binding.receiverName)
     }
 
     fun testAnInheritedImportBindsSuperWhateverItsAlias() {
         val binding = PsiModuleImport(
             spec = ModuleImportSpec(modulePath = ModulePath("inherited.module"), inheritsApis = true, configuredAlias = "js"),
-        ).bindingsInScope().single()
+        ).bindingInScope()
 
-        assertFalse(binding.isReturnCapture)
-        assertEquals("_super", binding.bindingName)
+        assertNull(binding.captureName)
+        assertEquals("_super", binding.receiverName)
         assertTrue(binding.inheritsApis)
     }
 
@@ -70,11 +60,11 @@ class PsiImportBindingProjectionTest : TestCase() {
         val binding = PsiAddImport(
             modulePath = ModulePath("core.base.json"),
             targetScopeKind = ConfigurationScopeKind.TARGET,
-        ).bindingsInScope().single()
+        ).bindingInScope()
 
         assertEquals(ModulePath("core.base.json"), binding.modulePath)
-        assertEquals("json", binding.bindingName)
-        assertFalse(binding.isReturnCapture)
+        assertEquals("json", binding.receiverName)
+        assertNull(binding.captureName)
         assertTrue(binding.noLocal)
         assertFalse(binding.inheritsApis)
     }

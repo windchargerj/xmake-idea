@@ -4,9 +4,9 @@ import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
 import io.xmake.lang.xmake.analysis.imports.lookup.ImportsInScope
-import io.xmake.lang.xmake.analysis.imports.lookup.InheritedApiExposures
 import io.xmake.lang.xmake.analysis.imports.lookup.ModuleInScope
 import io.xmake.lang.xmake.analysis.imports.lookup.cache.FileImportCache
+import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.language.XMakeFile
 
 class ImportLookup internal constructor(
@@ -27,12 +27,6 @@ class ImportLookup internal constructor(
             FileImportCache.forFile(file).importsAt(place)
         }
 
-    fun listInheritedModules(
-        file: XMakeFile,
-        place: PsiElement? = null
-    ): List<ModuleInScope> =
-        viewAt(file, place).inheritedModules
-
     fun findReceiverModule(
         file: XMakeFile,
         receiverName: String,
@@ -40,10 +34,10 @@ class ImportLookup internal constructor(
     ): ModuleInScope? =
         viewAt(file, place).resolveReceiverModule(receiverName)
 
-    fun findInheritedApiExposures(
+    fun findInheritedApi(
         file: XMakeFile,
         name: String,
         place: PsiElement? = null
-    ): InheritedApiExposures? =
-        viewAt(file, place).resolveInheritedApiExposures(name)
+    ): ApiModel? =
+        viewAt(file, place).resolveInheritedApi(name)
 }

@@ -2,8 +2,6 @@ package io.xmake.lang.test.dsl
 
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
-import com.intellij.psi.util.PsiTreeUtil
-import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.imports.lookup.ImportsInScope
 import io.xmake.lang.xmake.analysis.imports.lookup.ModuleInScope
 import io.xmake.lang.xmake.analysis.imports.lookup.testImportLookup
@@ -17,9 +15,6 @@ import org.junit.Assert.assertTrue
 
 fun Project.importsAt(file: XMakeFile): ImportLookupSubject =
     ImportLookupSubject(testImportLookup().viewAt(file))
-
-fun Project.importsAt(file: XMakeFile, identifierText: String): ImportLookupSubject =
-    ImportLookupSubject(testImportLookup().viewAt(file, file.identifier(identifierText)))
 
 fun Project.importsAt(file: XMakeFile, place: PsiElement): ImportLookupSubject =
     ImportLookupSubject(testImportLookup().viewAt(file, place))
@@ -61,14 +56,8 @@ class ImportLookupSubject internal constructor(
         return requireNotNull(imported)
     }
 
-    fun rawInheritedModuleView(module: String): ModuleInScope {
-        val inherited = view.inheritedModules.singleOrNull { it.modulePath.value == module }
-        assertNotNull("Expected inherited module `$module` in ${view.inheritedModules.map { it.modulePathText }}", inherited)
-        return requireNotNull(inherited)
-    }
-
     private fun resolvedModule(name: String): ModuleInScope? =
-        view.resolveUnqualifiedName(name)?.primary?.module
+        view.resolveReceiverModule(name)
 }
 
 class VisibleNameSubject internal constructor(
@@ -76,56 +65,27 @@ class VisibleNameSubject internal constructor(
     private val view: ImportsInScope,
     private val name: String,
 ) {
-    // Both spellings create the same bindings. Keep the fixture's spelling in the assertion.
-    fun fromImport(module: String): ImportLookupSubject =
-        resolveAs(module, VisibleNameResolutionMode.RECEIVER_AND_UNQUALIFIED)
-
-    fun fromAddImports(module: String): ImportLookupSubject =
-        resolveAs(module, VisibleNameResolutionMode.RECEIVER_AND_UNQUALIFIED)
-
-    fun isUnqualifiedFrom(module: String): ImportLookupSubject =
-        resolveAs(module, VisibleNameResolutionMode.UNQUALIFIED)
-
-    fun isOnlyUnqualifiedFrom(module: String): ImportLookupSubject =
-        resolveAs(module, VisibleNameResolutionMode.UNQUALIFIED_ONLY)
-
-    private fun resolveAs(
-        module: String,
-        mode: VisibleNameResolutionMode,
-    ): ImportLookupSubject {
-        val unqualified = "unqualified visible name `$name`"
-        when (mode) {
-            VisibleNameResolutionMode.RECEIVER_AND_UNQUALIFIED -> {
-                assertModule("receiver visible name `$name`", module, view.resolveReceiverModule(name))
-                assertModule(unqualified, module, unqualifiedModule())
-            }
-
-            VisibleNameResolutionMode.UNQUALIFIED ->
-                assertModule(unqualified, module, unqualifiedModule())
-
-            VisibleNameResolutionMode.UNQUALIFIED_ONLY -> {
-                assertModule(unqualified, module, unqualifiedModule())
-                assertNull("Expected no receiver imported module named `$name`", view.resolveReceiverModule(name))
-            }
-        }
+    fun fromImport(module: String): ImportLookupSubject {
+        assertModule("receiver `$name`", module, view.resolveReceiverModule(name))
+        assertTrue(name in view.importedNames)
         return parent
     }
 
-    private fun unqualifiedModule(): ModuleInScope? =
-        view.resolveUnqualifiedName(name)?.primary?.module
+    fun fromAddImports(module: String): ImportLookupSubject = fromImport(module)
+
+    fun isCaptureOnlyFrom(module: String): ImportLookupSubject {
+        val capture = view.importedModules.singleOrNull { name in it.captureNames }
+        assertModule("captured return value `$name`", module, capture)
+        assertTrue(name in view.importedNames)
+        assertNull(view.resolveReceiverModule(name))
+        return parent
+    }
 
     fun isNotVisible(): ImportLookupSubject {
-        assertNull("Expected no unqualified imported module named `$name`", unqualifiedModule())
-        assertNull("Expected no receiver imported module named `$name`", view.resolveReceiverModule(name))
-        assertNull("Expected no receiver visible-name destination named `$name`", view.resolveReceiverName(name))
+        assertTrue(name !in view.importedNames)
+        assertNull(view.resolveReceiverModule(name))
         return parent
     }
-}
-
-internal enum class VisibleNameResolutionMode {
-    RECEIVER_AND_UNQUALIFIED,
-    UNQUALIFIED,
-    UNQUALIFIED_ONLY,
 }
 
 class InheritedApiSubject internal constructor(
@@ -133,22 +93,13 @@ class InheritedApiSubject internal constructor(
     private val view: ImportsInScope,
     private val name: String,
 ) {
-    fun isExposedAs(
-        primary: String,
-        shadowed: List<String> = emptyList(),
-        conflicts: List<String> = emptyList(),
-    ): ImportLookupSubject {
-        val exposures = view.resolveInheritedApiExposures(name)
-        assertNotNull("Expected inherited API exposures for `$name`", exposures)
-        requireNotNull(exposures)
-        assertEquals(primary, exposures.primary.fullName)
-        assertEquals(shadowed, exposures.shadowed.map { it.fullName })
-        assertEquals(conflicts, exposures.conflicts.map { it.fullName })
+    fun isExposedAs(primary: String): ImportLookupSubject {
+        assertEquals(primary, view.resolveInheritedApi(name)?.fullName)
         return parent
     }
 
     fun isNotExposed(): ImportLookupSubject {
-        assertNull("Expected no inherited API exposures for `$name`", view.resolveInheritedApiExposures(name))
+        assertNull("Expected no inherited API exposures for `$name`", view.resolveInheritedApi(name))
         return parent
     }
 }
@@ -206,8 +157,3 @@ class ImportedModuleSubject internal constructor(
         return this
     }
 }
-
-private fun XMakeFile.identifier(text: String): LuaIdentifier =
-    PsiTreeUtil.findChildrenOfType(this, LuaIdentifier::class.java)
-        .firstOrNull { it.text == text }
-        ?: error("Expected identifier `$text` in ${virtualFile?.path ?: name}")

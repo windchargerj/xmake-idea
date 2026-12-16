@@ -4,8 +4,7 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.test.dsl.IdeCodeBuilder
-import io.xmake.lang.xmake.analysis.imports.lookup.bindingsInScope
-import io.xmake.lang.xmake.script.environment.ImportBinding
+import io.xmake.lang.xmake.analysis.imports.lookup.bindingInScope
 import io.xmake.lang.xmake.script.modules.ModuleImportSpec
 import io.xmake.lang.xmake.script.modules.ModulePath
 
@@ -23,11 +22,12 @@ class PsiScriptImportCallParserTest : XMakeTestCase() {
 
         val declaration = parseImportDeclaration()
         val spec = declaration.spec
-        val importBinding = declaration.moduleImportBinding()
+        val importBinding = declaration.bindingInScope()
 
         assertEquals("core.base.json", spec.modulePath.value)
         assertEquals("j", declaration.assignmentName)
-        assertEquals("json", importBinding.bindingName)
+        assertEquals("j", importBinding.captureName)
+        assertEquals("json", importBinding.receiverName)
     }
 
     fun testResolvesConfiguredAliasAsVisibleName() {
@@ -35,10 +35,10 @@ class PsiScriptImportCallParserTest : XMakeTestCase() {
 
         val declaration = parseImportDeclaration()
         val spec = declaration.spec
-        val importBinding = declaration.moduleImportBinding()
+        val importBinding = declaration.bindingInScope()
 
         assertEquals("js", spec.configuredAlias)
-        assertEquals("js", importBinding.bindingName)
+        assertEquals("js", importBinding.receiverName)
         assertNull(declaration.assignmentName)
     }
 
@@ -47,13 +47,13 @@ class PsiScriptImportCallParserTest : XMakeTestCase() {
 
         val declaration = parseImportDeclaration()
         val spec = declaration.spec
-        val importBinding = declaration.moduleImportBinding()
+        val importBinding = declaration.bindingInScope()
 
         assertEquals(
             ModuleImportSpec(ModulePath("core.base.json"), anonymous = true, inheritsApis = true, tryImport = true),
             spec,
         )
-        assertNull(importBinding.bindingName)
+        assertNull(importBinding.receiverName)
     }
 
     fun testBindsInheritedImportsAsSuper() {
@@ -63,7 +63,7 @@ class PsiScriptImportCallParserTest : XMakeTestCase() {
         val inheritedSpec = inherited.spec
 
         assertEquals("js", inheritedSpec.configuredAlias)
-        assertEquals("_super", inherited.moduleImportBinding().bindingName)
+        assertEquals("_super", inherited.bindingInScope().receiverName)
 
         configureHook("""inherit("core.base.json")""")
 
@@ -72,7 +72,7 @@ class PsiScriptImportCallParserTest : XMakeTestCase() {
 
         assertEquals("core.base.json", shorthandSpec.modulePath.value)
         assertTrue(shorthandSpec.inheritsApis)
-        assertEquals("_super", shorthand.moduleImportBinding().bindingName)
+        assertEquals("_super", shorthand.bindingInScope().receiverName)
     }
 
     fun testResolvesRootDirAndNoLocalConfiguration() {
@@ -367,7 +367,4 @@ class PsiScriptImportCallParserTest : XMakeTestCase() {
         assertSame(call, declaration.importCall)
         return declaration
     }
-
-    private fun PsiImport.moduleImportBinding(): ImportBinding =
-        bindingsInScope().single { !it.isReturnCapture }
 }

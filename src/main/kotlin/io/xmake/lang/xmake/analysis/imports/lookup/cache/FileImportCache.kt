@@ -11,8 +11,8 @@ import com.intellij.psi.util.CachedValueProvider
 import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.util.concurrency.annotations.RequiresReadLock
-import io.xmake.lang.xmake.analysis.catalog.ProjectApiSemantics
-import io.xmake.lang.xmake.analysis.description.project.DescriptionFiles
+import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
+import io.xmake.lang.xmake.analysis.description.project.DescriptionModel
 import io.xmake.lang.xmake.analysis.imports.lookup.ImportDeclarationCollector
 import io.xmake.lang.xmake.analysis.imports.lookup.ImportDeclarationReachability
 import io.xmake.lang.xmake.analysis.imports.lookup.ImportScanRootKey
@@ -20,13 +20,14 @@ import io.xmake.lang.xmake.analysis.imports.lookup.ImportsInScope
 import io.xmake.lang.xmake.analysis.imports.lookup.PsiImportScanRootQuery
 import io.xmake.lang.xmake.analysis.imports.lookup.PsiScriptImportDeclarationCollector
 import io.xmake.lang.xmake.analysis.imports.lookup.ResolvedImportBinding
-import io.xmake.lang.xmake.analysis.imports.lookup.bindingsInScope
+import io.xmake.lang.xmake.analysis.imports.lookup.bindingInScope
 import io.xmake.lang.xmake.analysis.imports.syntax.PsiImport
 import io.xmake.lang.xmake.analysis.imports.syntax.pointerToImportCall
 import io.xmake.lang.xmake.analysis.modules.ImportModuleFileResolver
 import io.xmake.lang.xmake.analysis.modules.ModuleExportResolver
-import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.language.XMakeFile
+import io.xmake.lang.xmake.script.environment.ImportBinding
 import io.xmake.lang.xmake.script.modules.ModulePath
 import java.util.concurrent.ConcurrentHashMap
 
@@ -40,11 +41,23 @@ internal class FileImportCache private constructor(
 ) {
     private val bindingsByDeclaration = ConcurrentHashMap<PsiImport, List<ResolvedImportBinding>>()
 
+    // Type inference, completion and navigation often query the same use site in succession.
+    // Retain only the most recent view so a file with many imports cannot cache every prefix.
+    private class LastLookup(val useSite: PsiElement?, val view: ImportsInScope)
+
+    @Volatile
+    private var lastLookup: LastLookup? = null
+
     fun importsAt(place: PsiElement? = null): ImportsInScope {
         val position = ImportLookupPosition(file, place)
+        val previous = lastLookup
+        if (previous != null && previous.useSite === position.useSite) return previous.view
+
         val candidates = declarationsAt(position).distinctBy(::identityOf)
         val visible = ImportDeclarationReachability.filter(candidates, position.useSite, position.offset)
-        return ImportsInScope(project, visible, ::bindingsFor)
+        val view = ImportsInScope(project, visible, ::bindingsFor)
+        lastLookup = LastLookup(position.useSite, view)
+        return view
     }
 
     // Keep scan order across overlapping roots. add_imports follows all script bindings.
@@ -79,18 +92,27 @@ internal class FileImportCache private constructor(
             bindingsByDeclaration.computeIfAbsent(declaration, ::resolveBindings)
         }
 
-    private fun resolveBindings(declaration: PsiImport): List<ResolvedImportBinding> =
-        declaration.bindingsInScope().mapNotNull { binding ->
-            try {
-                exportResolver.resolve(binding)?.let { exports ->
-                    ResolvedImportBinding(binding, exports, declaration.pointerToImportCall)
-                }
-            } catch (e: ProcessCanceledException) {
-                throw e
-            } catch (e: RuntimeException) {
-                LOG.warn("Resolving the exports of an import failed; the binding answers none", e)
-                null
+    private fun resolveBindings(declaration: PsiImport): List<ResolvedImportBinding> {
+        val binding = declaration.bindingInScope()
+        val resolved = resolveBinding(declaration, binding)
+        if (resolved != null) return listOf(resolved)
+
+        // Only the captured return value can fall back to a callable exported by the parent.
+        if (!binding.inheritsApis || binding.captureName == null) return emptyList()
+        val capture = binding.copy(receiverName = null, inheritsApis = false)
+        return listOfNotNull(resolveBinding(declaration, capture))
+    }
+
+    private fun resolveBinding(declaration: PsiImport, binding: ImportBinding): ResolvedImportBinding? =
+        try {
+            exportResolver.resolve(binding)?.let { exports ->
+                ResolvedImportBinding(binding, exports, declaration.pointerToImportCall)
             }
+        } catch (e: ProcessCanceledException) {
+            throw e
+        } catch (e: RuntimeException) {
+            LOG.warn("Failed to resolve exports for ${binding.modulePath}", e)
+            null
         }
 
     companion object {
@@ -102,7 +124,7 @@ internal class FileImportCache private constructor(
         fun forFile(file: XMakeFile): FileImportCache =
             CachedValuesManager.getCachedValue(file, CACHE_KEY) {
                 val project = file.project
-                val lookup: ProjectApiSemantics = project.xmakeApi
+                val lookup: ProjectApiCatalog = project.xmakeAnalysis.catalog
                 CachedValueProvider.Result.create(
                     collectForFile(project, file, lookup),
                     file,
@@ -112,7 +134,7 @@ internal class FileImportCache private constructor(
                 )
             }
 
-        private fun collectForFile(project: Project, file: XMakeFile, lookup: ProjectApiSemantics): FileImportCache {
+        private fun collectForFile(project: Project, file: XMakeFile, lookup: ProjectApiCatalog): FileImportCache {
             val roots = PsiImportScanRootQuery.scanEntries(file)
             val scriptImports = linkedMapOf<ImportScanRootKey, List<PsiImport>>()
             for ((root, element) in roots) {
@@ -133,7 +155,7 @@ internal class FileImportCache private constructor(
                     lookup = lookup,
                     scriptDirectory = roots.firstOrNull()
                         ?.let { (_, element) -> ImportModuleFileResolver.scriptDirectoryOf(element) },
-                    moduleDirectories = DescriptionFiles.moduleDirectories(file),
+                    moduleDirectories = DescriptionModel.forPlace(file)?.moduleDirectories.orEmpty(),
                 ),
             )
         }
