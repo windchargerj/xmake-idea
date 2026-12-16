@@ -4,7 +4,6 @@ import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.notification.Notification
 import com.intellij.notification.Notifications
 import com.intellij.openapi.command.WriteCommandAction
-import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
@@ -16,12 +15,8 @@ import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.lang.xmake.catalog.toTestCatalog
 import io.xmake.project.directory.XMakeProjectDirectoryManager
 import io.xmake.project.directory.XMakeProjectDirectoryResolutionService
-import io.xmake.project.directory.XMakeProjectDirectoryState
-import io.xmake.project.directory.hasXMakeProjectDirectorySource
-import io.xmake.project.directory.xmakeProjectDirectories
 import io.xmake.project.language.XMakeApis
 import io.xmake.project.profile.XMakeBuildProfile
-import io.xmake.project.profile.XMakeBuildProfileManager
 import io.xmake.project.profile.xmakeBuildProfiles
 import io.xmake.project.toolkit.Toolkit
 import io.xmake.project.toolkit.ToolkitListener
@@ -29,11 +24,12 @@ import io.xmake.project.toolkit.XMakeVersionRefusal
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.runBlocking
 
 /** What the info manager announces on its topic, by cause, and of a refused xmake version. A
  *  file event reaches the manager on a background thread, so its announcement waits for the
@@ -45,6 +41,8 @@ class XMakeInfoManagerTest : BasePlatformTestCase() {
 
     override fun setUp() {
         super.setUp()
+        XMakeInfoManager.getInstance(project)
+        project.awaitInitialDirectoryResolution()
         project.messageBus.connect(testRootDisposable).subscribe(
             XMakeInfoManager.TOPIC,
             XMakeInfoManager.Listener { changes += it },
@@ -57,52 +55,19 @@ class XMakeInfoManagerTest : BasePlatformTestCase() {
                 }
             },
         )
-        XMakeInfoManager.getInstance(project)
-        // The framework keeps the project between the tests of this class, and the directory
-        // resolution announces its first answer whenever a test first needs it: let that
-        // arrive before the test counts.
-        runBlocking { project.service<XMakeProjectDirectoryResolutionService>().awaitInitialResolution() }
-        awaitQuiet()
+    }
+
+    // VFS_CHANGES_BG runs inside the write action. By the time the write returns,
+    // the manager has queued any resulting announcements on the EDT.
+    private fun assertNoAnnouncement(message: String) {
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertTrue("$message: $changes", changes.isEmpty())
+    }
+
+    private fun assertScriptAnnounced() {
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertEquals(listOf(XMakeInfoChange.PROJECT_SCRIPT), changes.distinct())
         changes.clear()
-    }
-
-    override fun tearDown() {
-        try {
-            // The framework keeps the project between the tests of this class: a profile a
-            // test wrote, and its trust answer, would answer the next test.
-            project.xmakeBuildProfiles.replaceProfiles(listOf(XMakeBuildProfile.createDefault(project)))
-            TrustedProjects.setProjectTrusted(project, true)
-        } finally {
-            super.tearDown()
-        }
-    }
-
-    /** Waits for an announcement and takes it; null when none came in time. */
-    private fun awaitAnnouncement(): XMakeInfoChange? {
-        val deadline = System.currentTimeMillis() + 10_000
-        while (changes.isEmpty() && System.currentTimeMillis() < deadline) {
-            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-            Thread.sleep(20)
-        }
-        return changes.firstOrNull().also { changes.remove(it) }
-    }
-
-    /** Whether no announcement came in [ms]. */
-    private fun quiet(ms: Long): Boolean {
-        val before = changes.size
-        val deadline = System.currentTimeMillis() + ms
-        while (System.currentTimeMillis() < deadline) {
-            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-            Thread.sleep(20)
-        }
-        return changes.size == before
-    }
-
-    /** Lets the announcements on their way arrive, each in a batch of its own. */
-    private fun awaitQuiet() {
-        while (!quiet(400)) {
-            // more came
-        }
     }
 
     private fun save(file: VirtualFile) {
@@ -118,21 +83,20 @@ class XMakeInfoManagerTest : BasePlatformTestCase() {
         project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, catalog, testRootDisposable)
         val settings = myFixture.addFileToProject("cfg/settings.lua", "set_project(\"p\")\n").virtualFile
         val helper = myFixture.addFileToProject("modules/helper.lua", "return 1\n").virtualFile
-        assertTrue("nothing is loaded yet, so nothing counts", quiet(700))
+        assertNoAnnouncement("nothing is loaded yet, so nothing counts")
         catalog.publishApi(XMakeApis(descriptionFiles = listOf(settings.path)).toTestCatalog())
 
         save(helper)
-        assertTrue("a file xmake did not load announced", quiet(700))
+        assertNoAnnouncement("a file xmake did not load announced")
 
         myFixture.addFileToProject("modules/new.lua", "")
-        assertTrue("a .lua file that appears elsewhere announced", quiet(700))
+        assertNoAnnouncement("a .lua file that appears elsewhere announced")
 
         save(settings)
-        assertEquals(XMakeInfoChange.PROJECT_SCRIPT, awaitAnnouncement())
-        awaitQuiet()
+        assertScriptAnnounced()
 
         myFixture.addFileToProject("cfg/new.lua", "")
-        assertEquals("a .lua file that appears where the loaded files are", XMakeInfoChange.PROJECT_SCRIPT, awaitAnnouncement())
+        assertScriptAnnounced()
     }
 
     /** A directory counts by the .lua files in it: the announcement of its renaming comes from
@@ -142,13 +106,13 @@ class XMakeInfoManagerTest : BasePlatformTestCase() {
         project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, catalog, testRootDisposable)
         val root = myFixture.addFileToProject("xmake.lua", "").virtualFile
         val cfg = myFixture.addFileToProject("cfg/settings.lua", "").virtualFile.parent
-        awaitQuiet()
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
         changes.clear()
         catalog.publishApi(XMakeApis(descriptionFiles = listOf(root.path)).toTestCatalog())
 
         WriteCommandAction.runWriteCommandAction(project) { cfg.rename(null, "conf") }
 
-        assertEquals(XMakeInfoChange.PROJECT_SCRIPT, awaitAnnouncement())
+        assertScriptAnnounced()
     }
 
     /** A deleted directory can no longer be read when its event arrives: it is announced by
@@ -158,13 +122,13 @@ class XMakeInfoManagerTest : BasePlatformTestCase() {
         project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, catalog, testRootDisposable)
         val root = myFixture.addFileToProject("xmake.lua", "").virtualFile
         val settings = myFixture.addFileToProject("cfg/settings.lua", "").virtualFile
-        awaitQuiet()
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
         changes.clear()
         catalog.publishApi(XMakeApis(descriptionFiles = listOf(root.path, settings.path)).toTestCatalog())
 
         WriteCommandAction.runWriteCommandAction(project) { settings.parent.delete(null) }
 
-        assertEquals(XMakeInfoChange.PROJECT_SCRIPT, awaitAnnouncement())
+        assertScriptAnnounced()
     }
 
     /** The balloons about a refused xmake version: the manager may share the topic with others. */
@@ -180,20 +144,24 @@ class XMakeInfoManagerTest : BasePlatformTestCase() {
         val other = Toolkit(name = "other xmake", path = "D:/xmake/xmake.exe")
         val refusal = XMakeVersionRefusal(toolkit, "9.9.9")
 
-        manager.updateVersionRefusal(toolkit, refusal)
-        manager.updateVersionRefusal(toolkit, refusal)
+        try {
+            manager.updateVersionRefusal(toolkit, refusal)
+            manager.updateVersionRefusal(toolkit, refusal)
 
-        assertEquals(refusal, manager.versionRefusal(toolkit))
-        assertNull(manager.versionRefusal(other))
-        assertEquals(1, refusalAnnouncements().size)
-        assertTrue(refusalAnnouncements().single().content.contains("xmake 9.9.9 or newer"))
+            assertEquals(refusal, manager.versionRefusal(toolkit))
+            assertNull(manager.versionRefusal(other))
+            assertEquals(1, refusalAnnouncements().size)
+            assertTrue(refusalAnnouncements().single().content.contains("xmake 9.9.9 or newer"))
 
-        // A project that no longer refuses clears it, and the next refusal is announced again.
-        manager.updateVersionRefusal(toolkit, null)
-        assertNull(manager.versionRefusal(toolkit))
+            // A project that no longer refuses clears it, and the next refusal is announced again.
+            manager.updateVersionRefusal(toolkit, null)
+            assertNull(manager.versionRefusal(toolkit))
 
-        manager.updateVersionRefusal(toolkit, refusal)
-        assertEquals(2, refusalAnnouncements().size)
+            manager.updateVersionRefusal(toolkit, refusal)
+            assertEquals(2, refusalAnnouncements().size)
+        } finally {
+            manager.updateVersionRefusal(toolkit, null)
+        }
     }
 
     fun testSwitchingBackToARefusedInstallationDoesNotRepeatItsNotification() {
@@ -226,146 +194,88 @@ class XMakeInfoManagerTest : BasePlatformTestCase() {
     }
 
     fun testAnnouncesASavedXmakeLuaAsSuch() {
-        myFixture.addFileToProject("xmake.lua", "")
-        val deadline = System.currentTimeMillis() + 10_000
-        while (changes.isEmpty() && System.currentTimeMillis() < deadline) {
-            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-            Thread.sleep(20)
-        }
+        val unrelated = myFixture.addFileToProject("unrelated.lua", "return 1\n").virtualFile
+        assertNoAnnouncement("creating an unrelated file announced a change")
+        val script = myFixture.addFileToProject("xmake.lua", "set_project(\"p\")\n").virtualFile
+        assertScriptAnnounced()
 
-        assertEquals(XMakeInfoChange.PROJECT_SCRIPT, changes.distinct().single())
+        save(unrelated)
+        assertNoAnnouncement("saving an unrelated file announced a change")
+
+        save(script)
+        assertScriptAnnounced()
     }
 
     /** The refusal ask runs `xmake show -l toolchains`, which loads the project's script: the
      *  open-time ask and the automatic toolkit-detection cascade both stop while the project
      *  is untrusted. */
     fun testAnUntrustedProjectAsksForNoVersionRefusal() {
-        val property = TrustedProjects.TRUST_HEADLESS_DISABLED_PROPERTY
-        val previous = System.setProperty(property, "false")
-        try {
-            TrustedProjects.setProjectTrusted(project, false)
+        project.withInitiallyUntrustedProject {
             val manager = XMakeInfoManager.getInstance(project)
             val asked = manager.refusalsAskedForCount
 
             manager.learnActiveProfileRefusal()
             project.messageBus.syncPublisher(ToolkitListener.TOPIC).toolkitsChanged()
-            awaitQuiet()
 
+            // Both entry points decide synchronously whether to enqueue the ask.
+            assertEquals(listOf(XMakeInfoChange.TOOLKIT), changes)
             assertEquals(asked, manager.refusalsAskedForCount)
-        } finally {
-            if (previous == null) System.clearProperty(property) else System.setProperty(property, previous)
-            TrustedProjects.setProjectTrusted(project, true)
         }
     }
 
-    /** A project trusted after the ask was stopped runs it once, for the profile it asks
-     *  about and through the cached directory answer. The directory is a real one: the
-     *  fixture's own files never reach the disk the resolution validates against. */
     fun testTrustRunsTheRefusalAskTheUntrustedProjectSkipped() {
-        val property = TrustedProjects.TRUST_HEADLESS_DISABLED_PROPERTY
-        val previous = System.setProperty(property, "false")
-        val directory = Files.createTempDirectory("xmake-trusted-").toFile()
-        try {
-            File(directory, "xmake.lua").writeText("set_project(\"p\")\n")
-            project.xmakeBuildProfiles.replaceProfiles(listOf(XMakeBuildProfile.createDefault(project)))
-            project.xmakeProjectDirectories.replaceState(
-                XMakeProjectDirectoryState(localDirectory = directory.path),
-            )
-            // The cached directory answer follows the state on the next resolution pass; the
-            // resolution service's async VFS listener does not fire in tests, so the change
-            // is announced the way a configured directory announces itself.
-            project.messageBus.syncPublisher(XMakeProjectDirectoryManager.TOPIC).projectDirectoryChanged()
-            val directoryDeadline = System.currentTimeMillis() + 10_000
-            while (!project.hasXMakeProjectDirectorySource && System.currentTimeMillis() < directoryDeadline) {
-                PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-                Thread.sleep(20)
+        withRefusalProject {
+            project.withInitiallyUntrustedProject {
+                val manager = XMakeInfoManager.getInstance(project)
+                val asked = manager.refusalsAskedForCount
+
+                manager.learnActiveProfileRefusal()
+                assertEquals(asked, manager.refusalsAskedForCount)
+
+                TrustedProjects.setProjectTrusted(project, true)
+                assertEquals(asked + 1, manager.refusalsAskedForCount)
             }
-            TrustedProjects.setProjectTrusted(project, false)
-            val manager = XMakeInfoManager.getInstance(project)
-            val asked = manager.refusalsAskedForCount
-
-            manager.learnActiveProfileRefusal()
-            assertEquals(asked, manager.refusalsAskedForCount)
-
-            TrustedProjects.setProjectTrusted(project, true)
-            assertEquals(asked + 1, manager.refusalsAskedForCount)
-        } finally {
-            if (previous == null) System.clearProperty(property) else System.setProperty(property, previous)
-            TrustedProjects.setProjectTrusted(project, true)
-            project.xmakeProjectDirectories.replaceState(XMakeProjectDirectoryState())
-            directory.deleteRecursively()
         }
     }
 
-    /** A burst of refusal asks runs once: the asks collapse in the lane, whatever the ask
-     *  itself would answer. The manager here is a fresh instance, so the counters of the
-     *  project's own one answer no test. */
     fun testABurstOfRefusalAsksRunsOnce() {
-        val directory = Files.createTempDirectory("xmake-refusal-burst-").toFile()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        try {
-            File(directory, "xmake.lua").writeText("set_project(\"p\")\n")
-            project.xmakeBuildProfiles.replaceProfiles(listOf(XMakeBuildProfile.createDefault(project)))
-            project.xmakeProjectDirectories.replaceState(
-                XMakeProjectDirectoryState(localDirectory = directory.path),
-            )
-            project.messageBus.syncPublisher(XMakeProjectDirectoryManager.TOPIC).projectDirectoryChanged()
-            val directoryDeadline = System.currentTimeMillis() + 10_000
-            while (!project.hasXMakeProjectDirectorySource && System.currentTimeMillis() < directoryDeadline) {
-                PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-                Thread.sleep(20)
-            }
-            awaitAnnouncementsSettled()
-
+        withRefusalProject {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val manager = XMakeInfoManager(project, scope)
-            Disposer.register(testRootDisposable) {
+            try {
+                repeat(3) { manager.learnActiveProfileRefusal() }
+                assertEquals(3, manager.refusalsAskedForCount)
+
+                PlatformTestUtil.waitWithEventsDispatching("the refusal burst never ran", {
+                    manager.refusalsRunCount > 0
+                }, 10)
+
+                // The counter marks a start. Observe two more debounce periods for
+                // an unexpected second run, even if the first completed quickly.
+                val firstRun = TimeSource.Monotonic.markNow()
+                PlatformTestUtil.waitWithEventsDispatching("the refusal burst ran again", {
+                    assertEquals(1, manager.refusalsRunCount)
+                    firstRun.elapsedNow() >= 700.milliseconds
+                }, 10)
+            } finally {
+                Disposer.dispose(manager)
                 scope.cancel()
-                manager.dispose()
             }
-
-            manager.learnActiveProfileRefusal()
-            manager.learnActiveProfileRefusal()
-            manager.learnActiveProfileRefusal()
-            assertEquals(3, manager.refusalsAskedForCount)
-
-            val deadline = System.currentTimeMillis() + 10_000
-            while (manager.refusalsRunCount == 0 && System.currentTimeMillis() < deadline) {
-                PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-                Thread.sleep(20)
-            }
-            assertTrue("the burst never ran", manager.refusalsRunCount >= 1)
-            // Past the debounce, nothing of the burst runs again.
-            Thread.sleep(700)
-            assertEquals(1, manager.refusalsRunCount)
-        } finally {
-            project.xmakeProjectDirectories.replaceState(XMakeProjectDirectoryState())
-            directory.deleteRecursively()
         }
     }
 
-    /** Waits until none of the announcements the info manager hears arrived for a while: a
-     *  toolkit detection that answers late announces one of its own, and the burst test counts
-     *  the announcements it makes itself. */
-    private fun awaitAnnouncementsSettled() {
-        var lastAnnounced = System.currentTimeMillis()
-        val connection = project.messageBus.connect(testRootDisposable)
-        connection.subscribe(ToolkitListener.TOPIC, ToolkitListener { lastAnnounced = System.currentTimeMillis() })
-        connection.subscribe(
-            XMakeProjectDirectoryManager.TOPIC,
-            XMakeProjectDirectoryManager.Listener { lastAnnounced = System.currentTimeMillis() },
-        )
-        connection.subscribe(
-            XMakeProjectDirectoryResolutionService.TOPIC,
-            XMakeProjectDirectoryResolutionService.Listener { lastAnnounced = System.currentTimeMillis() },
-        )
-        connection.subscribe(
-            XMakeBuildProfileManager.TOPIC,
-            XMakeBuildProfileManager.Listener { lastAnnounced = System.currentTimeMillis() },
-        )
-        val deadline = System.currentTimeMillis() + 30_000
-        while (System.currentTimeMillis() - lastAnnounced < 1_500 && System.currentTimeMillis() < deadline) {
-            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-            Thread.sleep(50)
+    /** The directory resolver validates a real script on disk. */
+    private fun withRefusalProject(test: () -> Unit) {
+        val profiles = project.xmakeBuildProfiles
+        val original = profiles.profiles
+        val directory = Files.createTempDirectory("xmake-refusal-").toFile()
+        try {
+            File(directory, "xmake.lua").writeText("set_project(\"p\")\n")
+            profiles.replaceProfiles(listOf(XMakeBuildProfile.createDefault(project)))
+            project.withTemporaryXMakeDirectory(directory, test)
+        } finally {
+            profiles.replaceProfiles(original)
+            directory.deleteRecursively()
         }
     }
 }
