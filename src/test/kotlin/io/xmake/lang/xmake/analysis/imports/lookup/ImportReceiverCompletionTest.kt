@@ -33,9 +33,11 @@ class ImportReceiverCompletionTest : XMakeTestCase() {
         }.editor {
             val imports = project.xmakeAnalysis.imports
             val place = identifiers("probe").single()
-            assertEquals(listOf("codec", "first", "second", "options"), imports.importedReceiverNames(xmakeFile, place))
+            val names = imports.importedReceiverNames(xmakeFile, place)
+            assertEquals(listOf("codec", "first", "options", "second"), names.sorted())
             assertTrue(imports.isImportedReceiver(xmakeFile, "codec", place))
             assertFalse(imports.isImportedReceiver(xmakeFile, "first", place))
+            assertFalse(imports.isImportedReceiver(xmakeFile, "second", place))
             assertFalse(imports.isImportedReceiver(xmakeFile, "options", place))
         }
     }

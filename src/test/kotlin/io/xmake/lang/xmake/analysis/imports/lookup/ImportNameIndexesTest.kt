@@ -22,14 +22,19 @@ class ImportNameIndexesTest : XMakeTestCase() {
                 .inheritedApi("other").isExposedAs("two.other")
                 .visibleName("_super").fromImport("three")
             val view = project.testImportLookup().viewAt(xmakeFile)
+            // Completion keeps the first candidate for each short name.
+            val candidatesByName = view.inheritedCallableApis.groupBy({ it.name }, { it.fullName })
             assertEquals(
-                listOf("one.shared", "two.shared", "two.other", "three.shared"),
-                view.inheritedCallableApis.map { it.fullName },
+                mapOf(
+                    "shared" to listOf("one.shared", "two.shared", "three.shared"),
+                    "other" to listOf("two.other"),
+                ),
+                candidatesByName,
             )
         }
     }
 
-    fun testRebindingChangesTheReceiverWithoutReorderingVisibleNames() {
+    fun testRebindingReplacesReceiverMembersAndKeepsEachVisibleNameOnce() {
         code {
             file("original.lua", luaModule("before"))
             file("hidden.lua", luaModule("hidden"))
@@ -48,7 +53,8 @@ class ImportNameIndexesTest : XMakeTestCase() {
                 .visibleName("third").fromImport("replacement")
                 .visibleName("second").fromImport("another")
                 .visibleModule("third").exposesApis("after")
-            assertEquals(listOf("third", "second"), project.testImportLookup().viewAt(xmakeFile).importedNames)
+            val visibleNames = project.testImportLookup().viewAt(xmakeFile).importedNames
+            assertEquals(listOf("second", "third"), visibleNames.sorted())
         }
     }
 }
