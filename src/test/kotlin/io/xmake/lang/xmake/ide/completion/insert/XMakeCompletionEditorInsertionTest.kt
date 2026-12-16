@@ -152,6 +152,38 @@ class XMakeCompletionEditorInsertionTest : XMakeTestCase() {
         )
     }
 
+    fun testConditionalPackageDoesNotChooseBetweenPackageAndTargetHookParameters() {
+        assertCompletionInsertion(
+            code = """
+            if is_plat("linux") then package("demo") end
+            on_lo<caret>
+            """,
+            lookupString = "on_load",
+            expectedText = """
+            if is_plat("linux") then package("demo") end
+            on_load(function ()
+
+            end)
+            """,
+        )
+    }
+
+    fun testConditionalTargetKeepsTheHookParameterSharedWithDescriptionScope() {
+        assertCompletionInsertion(
+            code = """
+            if is_plat("linux") then target("demo") end
+            on_lo<caret>
+            """,
+            lookupString = "on_load",
+            expectedText = """
+            if is_plat("linux") then target("demo") end
+            on_load(function (target)
+
+            end)
+            """,
+        )
+    }
+
     fun testDomainEndCompletionInsertionAddsCallParens() {
         assertCompletionInsertion(
             code = """
@@ -208,6 +240,59 @@ class XMakeCompletionEditorInsertionTest : XMakeTestCase() {
 
             target("
             """.trimIndent().length,
+        )
+    }
+
+    fun testSiblingDoesNotCloseAnOptionOpenedOnlyOnOneBranch() {
+        val condition = """if is_plat("linux") then option("f") end"""
+        assertCompletionInsertion(
+            code = "$condition\ntar<caret>",
+            lookupString = "target",
+            expectedText = "$condition\ntarget(\"\")\n    \ntarget_end()",
+            expectedCaretOffset = "$condition\ntarget(\"".length,
+        )
+    }
+
+    fun testSiblingKeepsNamespaceIndentWithoutClosingAConditionalTarget() {
+        val prefix = """
+            namespace("tools")
+                if is_plat("linux") then target("demo") end
+        """.trimIndent()
+        assertCompletionInsertion(
+            code = "$prefix\n    opt<caret>\nnamespace_end()",
+            lookupString = "option",
+            expectedText = "$prefix\n    option(\"\")\n        \n    option_end()\nnamespace_end()",
+            expectedCaretOffset = "$prefix\n    option(\"".length,
+        )
+    }
+
+    fun testSiblingDoesNotChooseBetweenDifferentOpenConfigurations() {
+        val condition = """
+            if is_plat("linux") then
+                option("linux")
+            else
+                target("other")
+            end
+        """.trimIndent()
+        assertCompletionInsertion(
+            code = "$condition\ntar<caret>",
+            lookupString = "target",
+            expectedText = "$condition\ntarget(\"\")\n    \ntarget_end()",
+        )
+    }
+
+    fun testSiblingClosesAnOptionOpenedOnEveryBranch() {
+        val condition = """
+            if is_plat("linux") then
+                option("linux")
+            else
+                option("other")
+            end
+        """.trimIndent()
+        assertCompletionInsertion(
+            code = "$condition\ntar<caret>",
+            lookupString = "target",
+            expectedText = "$condition\noption_end()\n\ntarget(\"\")\n    \ntarget_end()",
         )
     }
 

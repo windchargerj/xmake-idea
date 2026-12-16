@@ -14,7 +14,6 @@ import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
 import io.xmake.lang.xmake.analysis.arguments.ApiSignatures
 import io.xmake.lang.xmake.analysis.scopes.domainStateAt
 import io.xmake.lang.xmake.analysis.scopes.model.namespaceDepth
-import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
@@ -102,17 +101,18 @@ object XMakeCompletionInsertHandlers {
         val depth = namespaceDepth(state.primaryScope.root)
         val indent = indentString(file, depth)
         val bodyIndent = indentString(file, depth + 1)
-        val currentEnd = state.primaryScope.configurationScopeKind?.toDescriptionEndKeywordOrNull()
         val closing = if (DescriptionScopeCallClassifier.classify(keyword) is DescriptionScopeCall.NamespaceEntry) {
             DescriptionScopeCallClassifier.NAMESPACE_END_NAME
         } else {
             "${keyword}_end"
         }
 
-        // A sibling block closes the current configuration but stays in the same namespace.
-        val prefix = if (state.primaryScope.domain == DomainKind.CONFIGURATION && currentEnd != null) {
-            "$indent$currentEnd()\n\n"
-        } else ""
+        // A description root shares target APIs but has no open target to close.
+        val view = state.lookupView
+        val currentEnd = view.commonDescriptionApiScopeKind
+            ?.takeIf { view.allScopes { it.isConfiguration } }
+            ?.toDescriptionEndKeywordOrNull()
+        val prefix = if (currentEnd != null) "$indent$currentEnd()\n\n" else ""
         val block = "$prefix$indent$entry\n$bodyIndent\n$indent$closing()"
         replaceCall(lineStart, block, prefix.length + indent.length + nameOffset)
     }
@@ -134,8 +134,8 @@ object XMakeCompletionInsertHandlers {
     private fun InsertionContext.insertCallback(keyword: String) {
         if (completionChar == '(') setAddCompletionChar(false)
         val lineStart = lineStart()
-        val scopeKind = file.domainStateAt(lineStart).primaryScope.configurationScopeKind
-        val receiver = receiverParameters(keyword, scopeKind)
+        val scopeKind = file.domainStateAt(lineStart).lookupView.commonDescriptionApiScopeKind
+        val receiver = scopeKind?.let { receiverParameters(keyword, it) }.orEmpty()
         val header = "$keyword(function ($receiver)"
         if (hasOnlyIndentBefore(lineStart)) {
             val indent = document.charsSequence.subSequence(lineStart, startOffset).toString()
@@ -146,9 +146,9 @@ object XMakeCompletionInsertHandlers {
         }
     }
 
-    private fun receiverParameters(keyword: String, scopeKind: ConfigurationScopeKind?): String {
+    private fun receiverParameters(keyword: String, scopeKind: ConfigurationScopeKind): String {
         val signatures = buildList {
-            scopeKind?.toDescriptionKeywordOrNull()?.let { add("$it.$keyword") }
+            scopeKind.toDescriptionKeywordOrNull()?.let { add("$it.$keyword") }
             // Rule hooks share target signatures unless they provide their own.
             if (scopeKind == ConfigurationScopeKind.RULE) add("target.$keyword")
             add(keyword)
