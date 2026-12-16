@@ -172,15 +172,22 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
                 local json = import("core.base.json")
                 local copy = json
                 copy.custom()
-                copy.en<caret>code()
+                copy.encode()
             """)
         }.editor {
             val local = identifiers("custom").single()
-            val missing = identifiers("encode").single()
             assertEquals("core.base.json.custom", (local.parent as LuaFunctionCall).resolveMemberApi()?.fullName)
+            editor.caretModel.moveToOffset(local.textOffset)
+            highlighting { caretHas(XMakeTextAttributes.XMAKE_LUA_FUNCTION_CALL) }
+
+            val missing = identifiers("encode").single()
             assertNull((missing.parent as LuaFunctionCall).resolveMemberApi())
             assertNull(IdentifierReferenceQuery.resolve(missing))
-            highlighting { caretDoesNotHave(XMakeTextAttributes.XMAKE_LUA_FUNCTION_CALL) }
+            editor.caretModel.moveToOffset(missing.textOffset)
+            highlighting {
+                caretHas(XMakeTextAttributes.XMAKE_LUA_TABLE_FIELD)
+                caretDoesNotHave(XMakeTextAttributes.XMAKE_LUA_FUNCTION_CALL)
+            }
         }
     }
 
