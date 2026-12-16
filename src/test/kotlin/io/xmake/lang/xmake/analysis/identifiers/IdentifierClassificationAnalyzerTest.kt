@@ -5,8 +5,8 @@ import io.xmake.lang.xmake.analysis.names.classification.CallSource
 import io.xmake.lang.xmake.analysis.names.classification.IdentifierKind
 import io.xmake.lang.xmake.analysis.names.classification.NameResolutionIssue
 import io.xmake.lang.xmake.analysis.names.classification.LuaIdentifierKind
+import io.xmake.lang.xmake.analysis.names.classification.ScopeCallKind
 import io.xmake.lang.xmake.analysis.names.classification.XMakeCallKind
-import io.xmake.lang.xmake.catalog.api.DomainKind
 
 /**
  * Plugin-local Lua symbol classification coverage.
@@ -16,18 +16,17 @@ import io.xmake.lang.xmake.catalog.api.DomainKind
  */
 class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
 
-    fun testDescriptionScopeCallGateLimitsToDescriptionAndConfigurationDomains() {
-        assertTrue(
-            CallClassifier.allowsScopeCalls(DomainKind.DESCRIPTION)
-        )
-        assertTrue(
-            CallClassifier.allowsScopeCalls(DomainKind.CONFIGURATION)
-        )
-        listOf(DomainKind.SCRIPT, DomainKind.UNKNOWN).forEach { currentScope ->
-            assertFalse(
-                CallClassifier.allowsScopeCalls(currentScope)
-            )
-        }
+    fun testTargetInsideAnUncalledHelperDoesNotInheritTheDescriptionScope() = code {
+        """
+        local function unused()
+            target("nested")
+        end
+        target("app")
+        """
+    }.editor {
+        val (nested, topLevel) = identifiers("target")
+        assertFalse(IdentifierFacts.forElement(nested).call?.kind is ScopeCallKind)
+        assertEquals(ScopeCallKind.CONFIGURATION_DOMAIN_ENTRY, IdentifierFacts.forElement(topLevel).classificationKind)
     }
 
     fun testClassifiesResolvedLocalVariableUsage() {
@@ -145,8 +144,9 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertNull(IdentifierFacts.forElement(identifier).classificationKind)
-        assertEquals(CallSource.EDITOR_RECOVERY, CallClassifier.classify(identifier)?.source)
+        val facts = IdentifierFacts.forElement(identifier)
+        assertNull(facts.classificationKind)
+        assertEquals(CallSource.EDITOR_RECOVERY, facts.call?.source)
         assertFalse(IdentifierReferenceQuery.isReferenceCandidate(identifier))
     }
 
@@ -204,6 +204,21 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
                 """.trimIndent(),
                 NameResolutionIssue.UNRESOLVED_FUNCTION,
             )
+        }
+    }
+
+    fun testUnloadedProjectDescriptionLeavesOnlyTheGlobalCallInDoubt() {
+        publishRuntimeApiTypes(projectDescriptionLoaded = false)
+        code {
+            """
+            missing_api()
+            path.missing_api()
+            """
+        }.editor {
+            val (global, member) = identifiers("missing_api")
+            assertNull(IdentifierFacts.forElement(global).nameIssue)
+            assertEquals(NameResolutionIssue.UNRESOLVED_FUNCTION, IdentifierFacts.forElement(member).nameIssue)
+            assertNull(IdentifierReferenceQuery.resolve(member))
         }
     }
 
@@ -346,7 +361,7 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertNull(CallClassifier.classify(identifier))
+        assertNull(IdentifierFacts.forElement(identifier).call)
     }
 
     fun testClassifiesTableFieldAccess() {

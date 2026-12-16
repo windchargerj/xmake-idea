@@ -11,12 +11,12 @@ import io.xmake.lang.xmake.analysis.names.VisibleSymbolResolver
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.language.XMakeFile
 
+/** One identifier in one lookup scope, valid for the current read action. */
 internal class IdentifierResolution(
-    private val identifier: LuaIdentifier,
-    private val context: ApiLookupView
+    val identifier: LuaIdentifier,
+    val context: ApiLookupView,
 ) {
-    // One resolver serves one identifier within a read action, including navigation to its declaration.
-    val callSyntax by lazy(LazyThreadSafetyMode.NONE) { LuaCallSyntaxAnalyzer.classify(identifier) }
+    val callSyntax = LuaCallSyntaxAnalyzer.classify(identifier)
 
     /** Conflicting executions have no single target. An unbound name still yields a call for diagnostics. */
     val plainCall: PlainCall? by lazy(LazyThreadSafetyMode.NONE) {
@@ -39,6 +39,7 @@ internal class IdentifierResolution(
         QualifiedMemberCall.fromPsi(identifier, syntax, context)
     }
 
+    /** Only API targets have a model. Lua declarations and import bindings live in [visibleSymbol]. */
     fun resolve(): ResolvedApi? {
         memberCall?.let { return it.resolvedApi }
         val symbol = visibleSymbol as? VisibleSymbol.Api ?: return null

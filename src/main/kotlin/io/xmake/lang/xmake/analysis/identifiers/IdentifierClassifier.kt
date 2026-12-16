@@ -28,8 +28,7 @@ internal class IdentifierClassifier(private val element: LuaIdentifier) {
         // Only the root of a.b.c() is a variable reference.
         if (resolution.callSyntax == LuaCallSyntax.Qualifier) return IdentifierFacts(null)
 
-        val classification = CallClassifier.classify(element, context, resolution)
-            ?: classifyReference(resolution, context)
+        val classification = CallClassifier.classify(resolution) ?: resolution.classifyReference()
         val apiCallContext = context.takeIf { resolution.plainCall?.isApiCandidate == true }
         return IdentifierFacts(classification, apiCallContext)
     }
@@ -44,20 +43,21 @@ internal class IdentifierClassifier(private val element: LuaIdentifier) {
         else -> null
     }
 
-    private fun classifyReference(resolution: IdentifierResolution, context: ApiLookupView): IdentifierClassification? {
-        val symbol = resolution.visibleSymbol
+    private fun IdentifierResolution.classifyReference(): IdentifierClassification? {
+        val symbol = visibleSymbol
         if (symbol is VisibleSymbol.LuaBinding) return classifyBinding(symbol.declaration)
-        if (resolution.callSyntax == LuaCallSyntax.ReceiverRoot) {
-            if (!resolution.isUnresolvedReceiverRoot()) return null
-            return reportableIssue(NameResolutionIssue.UNRESOLVED_VARIABLE, context)
+        if (callSyntax == LuaCallSyntax.ReceiverRoot) {
+            if (!isUnresolvedReceiverRoot()) return null
+            return reportableIssue(NameResolutionIssue.UNRESOLVED_VARIABLE)
         }
-        if (resolution.isUnresolvedCall()) return reportableIssue(NameResolutionIssue.UNRESOLVED_FUNCTION, context)
+        if (isUnresolvedCall()) return reportableIssue(NameResolutionIssue.UNRESOLVED_FUNCTION)
         if (LuaIdentifierRoles.isTableFieldAccess(element)) return LuaIdentifierKind.TABLE_FIELD
         if (symbol != null || !LuaIdentifierRoles.isUnresolvedVariableCandidate(element)) return null
 
+        val issue = reportableIssue(NameResolutionIssue.UNRESOLVED_VARIABLE) ?: return null
         return when (IdentifierTypeInference.inferType(element, context)) {
             is XMakeType.Module, is XMakeType.Instance -> null
-            else -> reportableIssue(NameResolutionIssue.UNRESOLVED_VARIABLE, context)
+            else -> issue
         }
     }
 
@@ -68,18 +68,17 @@ internal class IdentifierClassifier(private val element: LuaIdentifier) {
         else -> null
     }
 
-    private fun reportableIssue(issue: NameResolutionIssue, context: ApiLookupView): NameResolutionIssue? {
+    private fun IdentifierResolution.reportableIssue(issue: NameResolutionIssue): NameResolutionIssue? {
         // Missing catalog or project data can make valid names look unresolved.
         if (element.containingFile?.let(::shouldSkipDescriptionChecks) == true) return null
         if (!element.project.xmakeAnalysis.catalog.isRuntimeCatalogReady) return null
         if (context is ApiLookupView.UnknownCallers) return null
-        if (issue == NameResolutionIssue.UNRESOLVED_FUNCTION && isInconclusivePlainCall(context)) return null
+        // A same-named global API cannot explain a missing member on a known receiver.
+        if (plainCall != null && isInconclusivePlainCall(context)) return null
         return issue
     }
 
     private fun isInconclusivePlainCall(apiContext: ApiLookupView): Boolean {
-        // A same-named catalog entry cannot explain a failed lookup on a different receiver.
-        if (LuaIdentifierRoles.isMemberName(element)) return false
         val api = element.project.xmakeAnalysis.catalog
         val models = api.findByName(element.name)
         if (models.isNotEmpty()) {

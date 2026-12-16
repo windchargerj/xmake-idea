@@ -13,29 +13,26 @@ internal object IdentifierReferenceQuery {
     @RequiresReadLock
     fun isReferenceCandidate(element: LuaIdentifier): Boolean {
         val facts = IdentifierFacts.forElement(element)
-        if (facts.call?.isFromStablePsi == false) return false
-        return facts.classificationKind?.isReferenceCandidate ?: (facts.nameIssue != null)
+        return facts.classificationKind?.isReferenceCandidate == true || facts.nameIssue != null
     }
 
     @RequiresReadLock
     fun resolve(element: LuaIdentifier): ReferenceTarget? {
         val context = validContext(element) ?: return null
-        val resolver = IdentifierResolution(element, context)
-        when (val symbol = resolver.visibleSymbol) {
+        val resolution = IdentifierResolution(element, context)
+        resolution.resolve()?.let { (api, declaration) ->
+            return ReferenceTarget.Api(api, declaration?.resolveDeclarationElement())
+        }
+        return when (val symbol = resolution.visibleSymbol) {
             is VisibleSymbol.LuaBinding -> {
                 val target = symbol.declaration
                 // A plain Lua include parsed on demand has no physical navigation target.
                 if (target.containingFile != element.containingFile && target.containingFile.virtualFile == null) return null
-                return ReferenceTarget.Declaration(target)
+                ReferenceTarget.Declaration(target)
             }
-            is VisibleSymbol.ImportedModule -> return symbol.declaration?.let(ReferenceTarget::Declaration)
-            else -> Unit
+            is VisibleSymbol.ImportedModule -> symbol.declaration?.let(ReferenceTarget::Declaration)
+            else -> null
         }
-        val result = resolver.resolve() ?: return null
-        return ReferenceTarget.Api(
-            api = result.api,
-            importedDeclaration = result.declaration?.resolveDeclarationElement()
-        )
     }
 
     private fun validContext(element: LuaIdentifier): ApiLookupView? {

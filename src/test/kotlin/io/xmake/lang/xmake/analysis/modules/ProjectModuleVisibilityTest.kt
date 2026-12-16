@@ -4,7 +4,8 @@ import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.arguments.resolveMemberApi
-import io.xmake.lang.xmake.analysis.identifiers.CallClassifier
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierFacts
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierReferenceQuery
 import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.resolution.MemberReceiver
@@ -178,9 +179,8 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
             val missing = identifiers("encode").single()
             assertEquals("core.base.json.custom", (local.parent as LuaFunctionCall).resolveMemberApi()?.fullName)
             assertNull((missing.parent as LuaFunctionCall).resolveMemberApi())
-            val resolution = IdentifierResolution(missing, LookupContext.forIdentifier(missing))
-            assertNull(resolution.resolve())
-            assertNull(CallClassifier.classify(missing))
+            assertNull(IdentifierReferenceQuery.resolve(missing))
+            assertNull(IdentifierFacts.forElement(missing).call)
         }
     }
 

@@ -2,6 +2,7 @@ package io.xmake.lang.xmake.analysis.resolution.identifier
 
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.arguments.ApiSignatures
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierReferenceQuery
 import io.xmake.lang.xmake.analysis.imports.importsAt
 import io.xmake.lang.xmake.analysis.modules.ModuleExports
 import io.xmake.lang.xmake.analysis.modules.PsiModuleExport
@@ -74,7 +75,7 @@ class ImportedModuleMembersTest : XMakeTestCase() {
             assertEquals(ImportedObjectKind.CALLABLE, receiver.binding.kind)
             val script = ApiLookupView.SCRIPT_GLOBAL_ROOT
             assertNull(receiver.binding.resolveMember(call.name, project.xmakeAnalysis.catalog, script))
-            assertNull(IdentifierResolution(call, script).resolve())
+            assertNull(IdentifierReferenceQuery.resolve(call))
         }
     }
 

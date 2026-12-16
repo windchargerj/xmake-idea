@@ -128,7 +128,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val callable = requireNotNull(CallClassifier.classify(identifier))
+        val callable = requireNotNull(IdentifierFacts.forElement(identifier).call)
         assertEquals(CallSource.STABLE_PSI, callable.source)
         assertEquals(XMakeCallKind.MODULE_CALL, callable.kind)
     }
@@ -145,7 +145,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val callable = requireNotNull(CallClassifier.classify(identifier))
+        val callable = requireNotNull(IdentifierFacts.forElement(identifier).call)
         assertEquals(CallSource.STABLE_PSI, callable.source)
         assertEquals(XMakeCallKind.MODULE_CALL, callable.kind)
     }
@@ -169,12 +169,9 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val callable = requireNotNull(CallClassifier.classify(identifier))
-        assertEquals(CallSource.STABLE_PSI, callable.source)
-        assertEquals(XMakeCallKind.MODULE_CALL, callable.kind)
-
-        val analysis = IdentifierFacts.forElement(identifier)
-        assertEquals(XMakeCallKind.MODULE_CALL, analysis.classificationKind)
+        val facts = IdentifierFacts.forElement(identifier)
+        assertEquals(CallSource.STABLE_PSI, facts.call?.source)
+        assertEquals(XMakeCallKind.MODULE_CALL, facts.classificationKind)
     }
 
     fun testQualifiedModuleFunctionRejectsNonMatchingQualifiedShapes() {
@@ -190,7 +187,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
                 """.trimIndent()
             )
 
-            val callable = CallClassifier.classify(identifier)
+            val callable = IdentifierFacts.forElement(identifier).call
             assertNotSame(XMakeCallKind.MODULE_CALL, callable?.kind)
         }
 
@@ -207,7 +204,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertNull(CallClassifier.classify(identifier))
+        assertNull(IdentifierFacts.forElement(identifier).call)
     }
 
     fun testKeepsMemberReferenceAssignmentAsTableField() {
@@ -250,14 +247,14 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val callable = CallClassifier.classify(identifier)
+        val callable = IdentifierFacts.forElement(identifier).call
         assertFalse(callable?.kind is ScopeCallKind)
     }
 
     fun testBareTargetRecoveryHeadClassifiesAsNonStableStructuralFact() {
         val identifier = identifierAtCaret("tar<caret>get")
 
-        val callable = requireNotNull(CallClassifier.classify(identifier))
+        val callable = requireNotNull(IdentifierFacts.forElement(identifier).call)
         assertEquals(ScopeCallKind.CONFIGURATION_DOMAIN_ENTRY, callable.kind)
         assertEquals(CallSource.EDITOR_RECOVERY, callable.source)
         assertFalse(callable.isFromStablePsi)
@@ -271,7 +268,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val callable = CallClassifier.classify(identifier)
+        val callable = IdentifierFacts.forElement(identifier).call
         assertFalse(callable?.kind is ScopeCallKind)
     }
 
@@ -283,7 +280,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val callable = CallClassifier.classify(identifier)
+        val callable = IdentifierFacts.forElement(identifier).call
         assertFalse(callable?.kind is ScopeCallKind)
     }
 
@@ -291,14 +288,14 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
         val identifier = identifierAtCaret(
             """
                 target("demo")
-                    after_build(function (target)
+                    after_build(function ()
                         tar<caret>get("nested")
                     end)
                 target_end()
             """.trimIndent()
         )
 
-        val callable = CallClassifier.classify(identifier)
+        val callable = IdentifierFacts.forElement(identifier).call
         assertFalse(callable?.kind is ScopeCallKind)
     }
 
@@ -306,7 +303,7 @@ class IdentifierClassificationIntegrationTest : XMakeTestCase() {
         publishXMakeApis(XMakeApis())
         val identifier = identifierAtCaret("tar<caret>get(\"demo\")")
 
-        val callable = requireNotNull(CallClassifier.classify(identifier))
+        val callable = requireNotNull(IdentifierFacts.forElement(identifier).call)
         assertEquals(ScopeCallKind.CONFIGURATION_DOMAIN_ENTRY, callable.kind)
     }
 
