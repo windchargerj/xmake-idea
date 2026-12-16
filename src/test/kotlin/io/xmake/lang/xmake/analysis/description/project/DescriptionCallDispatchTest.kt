@@ -156,7 +156,6 @@ class DescriptionCallDispatchTest : XMakeTestCase() {
         val reference = PsiTreeUtil.findChildrenOfType(file, LuaString::class.java).last()
         assertFalse(XMakeDeclarations.isReferenceString(reference))
         assertNull(XMakeDeclarations.navigationTarget(project, reference))
-        assertTrue(XMakeDeclarations.resolvedReferences(file).isEmpty())
     }
 
     fun testOverriddenDirectoryApisHaveOnlyTheirLuaEffects() {

@@ -22,7 +22,7 @@ class DescriptionExecutionContextTest : XMakeTestCase() {
             """.trimIndent(),
         )
         val use = strings(defs).single()
-        assertSame(strings(root).single { it.text == "\"lib\"" }, XMakeDeclarations.navigationTarget(project, use))
+        assertNavigatesTo(use, strings(root).single { it.text == "\"lib\"" })
     }
 
     fun testGlobalDependencyTakesPriorityOverTheCallingNamespace() {
@@ -40,7 +40,7 @@ class DescriptionExecutionContextTest : XMakeTestCase() {
             """.trimIndent(),
         )
         val global = strings(root).filter { it.text == "\"lib\"" }.minBy { it.textOffset }
-        assertSame(global, XMakeDeclarations.navigationTarget(project, strings(defs).single()))
+        assertNavigatesTo(strings(defs).single(), global)
     }
 
     fun testEachCallUsesItsOwnNamespaceAndAmbiguousUsesDoNotNavigate() {
@@ -62,10 +62,36 @@ class DescriptionExecutionContextTest : XMakeTestCase() {
         )
         val use = strings(defs).single()
         assertNull(XMakeDeclarations.navigationTarget(project, use))
-        assertEquals(
-            setOf(DeclarationKey("target", listOf("p"), "lib"), DeclarationKey("target", listOf("q"), "lib")),
-            XMakeDeclarations.resolvedReferences(root).filter { it.string === use }.map { it.key }.toSet(),
+        for (namespace in listOf("p", "q")) {
+            val key = DeclarationKey("target", listOf(namespace), "lib")
+            assertEquals(key.toString(), listOf("lib"), XMakeDeclarations.renameImpact(root, key, "base").ambiguous)
+        }
+    }
+
+    fun testRenameChecksBothLostAndNewMatchesWhenOnlyOneCallerResolves() {
+        val defs = myFixture.addFileToProject("defs/xmake.lua", "function wire() add_deps('lib', 'base') end")
+        val root = configureXMakeLua(
+            """
+            includes("defs")
+            namespace("p")
+                target("lib")
+                target("app")
+                wire()
+            namespace_end()
+            namespace("q")
+                target("app")
+                wire()
+            namespace_end()
+            """.trimIndent(),
         )
+        val key = DeclarationKey("target", listOf("p"), "lib")
+        val use = strings(defs).single { it.text == "'lib'" }
+        assertNull(XMakeDeclarations.navigationTarget(project, use))
+        assertTrue(XMakeDeclarations.referencesTo(root, key).isEmpty())
+        val impact = XMakeDeclarations.renameImpact(root, key, "base")
+        assertEquals(setOf("lib", "base"), impact.ambiguous.toSet())
+        assertTrue(impact.captured.isEmpty())
+        assertTrue(impact.invalidated.isEmpty())
     }
 
     fun testNestedHelpersLoadFromTheCallingDirectoryAndKeepBothNamespaces() {
@@ -94,7 +120,7 @@ class DescriptionExecutionContextTest : XMakeTestCase() {
         assertEquals(listOf("app", "core"), XMakeDeclarations.shortNames(root, "target"))
         val uses = strings(root).filter { it.text.contains("::core") }
         assertEquals(2, uses.size)
-        for (use in uses) assertSame(strings(lib).single(), XMakeDeclarations.navigationTarget(project, use))
+        for (use in uses) assertNavigatesTo(use, strings(lib).single())
         val include = PsiTreeUtil.findChildrenOfType(defs, LuaFunctionCall::class.java).single { it.calleeName == "includes" }
         assertEquals(listOf(lib.virtualFile), IncludePathResolver.resolve(include, defs.virtualFile)?.single()?.files)
     }
@@ -142,9 +168,11 @@ class DescriptionExecutionContextTest : XMakeTestCase() {
             """.trimIndent(),
         )
         val use = strings(file).filter { it.text == "\"dep\"" }.maxBy { it.textOffset }
-        val references = XMakeDeclarations.resolvedReferences(file).filter { it.string === use }
-        assertEquals(setOf("target", "option"), references.map { it.key.kind }.toSet())
         assertNull(XMakeDeclarations.navigationTarget(project, use))
+        for (kind in listOf("target", "option")) {
+            val key = DeclarationKey(kind, emptyList(), "dep")
+            assertEquals(kind, listOf("dep"), XMakeDeclarations.renameImpact(file, key, "base").ambiguous)
+        }
     }
 
     fun testDirectoryAdditionsUseTheCallerOfTheIncludedFunction() {
@@ -153,6 +181,12 @@ class DescriptionExecutionContextTest : XMakeTestCase() {
         val module = myFixture.addFileToProject("modules/right.lua", "return {}")
         val root = configureXMakeLua("includes('defs')\nregister()")
         assertEquals(listOf(module.virtualFile.parent), requireNotNull(DescriptionModel.forPlace(root)).moduleDirectories)
+    }
+
+    private fun assertNavigatesTo(use: LuaString, declaration: LuaString) {
+        val target = requireNotNull(XMakeDeclarations.navigationTarget(project, use))
+        assertEquals(declaration.containingFile.virtualFile, target.containingFile.virtualFile)
+        assertEquals(declaration.textRange, target.textRange)
     }
 
     private fun strings(file: PsiFile): List<LuaString> = PsiTreeUtil.findChildrenOfType(file, LuaString::class.java).toList()

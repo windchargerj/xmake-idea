@@ -333,7 +333,7 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
         )
         val declaration = PsiTreeUtil.findChildrenOfType(sub, LuaString::class.java).single()
         assertTrue(sites.all { it.source == sub.virtualFile })
-        sites.forEach { assertSame(declaration, it.string) }
+        sites.forEach { assertEquals(declaration.textRange, it.string.textRange) }
     }
 
     fun testTheSameIncludeUnderDifferentNamespacesIsConservativeForRename() {
@@ -360,22 +360,26 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
         assertTrue("the same reference under two namespaces must stay ambiguous", "lib" in impact.ambiguous)
         val expected = listOf(DeclarationKey("option", listOf("p"), "lib"), DeclarationKey("option", listOf("q"), "lib"))
         assertEquals(expected, XMakeDeclarations.keys(file))
-        val references = XMakeDeclarations.resolvedReferences(shared)
-        assertEquals(2, references.size)
-        assertEquals(expected.toSet(), references.map { it.key }.toSet())
-        for (resolved in references) assertSame(reference, resolved.string)
+        val site = requireNotNull(ProjectDeclarationIndex.forPlace(shared).referenceAt(reference))
+        assertEquals(expected.toSet(), site.targetsByExecution.toSet())
+        for (key in expected) assertTrue(XMakeDeclarations.referencesTo(shared, key).isEmpty())
     }
 
     private fun assertResolvesTo(reference: LuaString, expected: DeclarationKey) {
-        val declaration = XMakeDeclarations.declarationSitesOf(reference, expected).first().string
-        assertSame(reference.text, declaration, XMakeDeclarations.navigationTarget(reference.project, reference))
-        val resolved = XMakeDeclarations.resolvedReferences(declaration).single { it.string === reference }
-        assertEquals(reference.text, expected, resolved.key)
+        val declaration = XMakeDeclarations.declarationSitesOf(reference, expected).first()
+        val target = requireNotNull(XMakeDeclarations.navigationTarget(reference.project, reference))
+        assertEquals(reference.text, declaration.source, target.containingFile.virtualFile)
+        assertEquals(reference.text, declaration.string.textRange, target.textRange)
+        val usages = XMakeDeclarations.referencesTo(reference, expected)
+        assertTrue(reference.text, usages.any {
+            it.source == reference.containingFile.virtualFile && it.string.textRange == reference.textRange
+        })
     }
 
     private fun assertUnresolved(reference: LuaString) {
         assertNull(reference.text, XMakeDeclarations.navigationTarget(reference.project, reference))
-        assertTrue(reference.text, XMakeDeclarations.resolvedReferences(reference).none { it.string === reference })
+        val site = ProjectDeclarationIndex.forPlace(reference).referenceAt(reference)
+        assertTrue(reference.text, site?.targetsByExecution.orEmpty().all { it == null })
     }
 
     private fun addDepsCalls(file: XMakeFile): List<LuaFunctionCall> = callNamed(file, "add_deps")

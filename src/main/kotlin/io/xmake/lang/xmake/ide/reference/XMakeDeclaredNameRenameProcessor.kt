@@ -54,18 +54,12 @@ class XMakeDeclaredNameRenameProcessor : RenamePsiElementProcessor() {
     ): Collection<PsiReference> {
         val (declaration, key) = renameTarget(element) ?: return emptyList()
 
-        return XMakeDeclarations.resolvedReferences(declaration)
-            .filter { it.key == key }
-            .filter { site -> scopeContains(scope, site) }
+        return XMakeDeclarations.referencesTo(declaration, key)
+            .filter { scope.contains(it.source) }
             .mapNotNull { site ->
                 val content = LuaStaticStringLiterals.exactUnescapedStaticContentRange(site.string) ?: return@mapNotNull null
                 site.string.containingFile.findReferenceAt(site.string.textRange.startOffset + content.startOffset)
             }
-    }
-
-    private fun scopeContains(scope: SearchScope, site: XMakeDeclarations.ResolvedReference): Boolean {
-        val file = site.string.containingFile.virtualFile ?: site.source ?: return true
-        return scope.contains(file)
     }
 
     override fun findExistingNameConflicts(
@@ -119,15 +113,14 @@ class XMakeDeclaredNameRenameProcessor : RenamePsiElementProcessor() {
      *  and only in the file where the rename started. */
     private fun RenameTarget.changesIn(usageFiles: Set<PsiFile>, newName: String): List<StringChange> {
         val declarationFile = declaration.containingFile
-        val declarations = XMakeDeclarations.declarationSitesOf(declaration, key)
-            .map { it.string }
+        val declarations = XMakeDeclarations.declarationStringsForRename(declaration, key)
             .filter { it.containingFile == declarationFile || it.containingFile in usageFiles }
-            .map { StringChange(it, XMakeDeclarations.renamedContent(it, newName) ?: newName) }
+        val references = XMakeDeclarations.referencesTo(declaration, key)
+            .map { it.string }
+            .filter { it.containingFile in usageFiles }
 
-        val references = XMakeDeclarations.resolvedReferences(declaration)
-            .filter { it.key == key && it.string.containingFile in usageFiles }
-            .map { StringChange(it.string, XMakeDeclarations.renamedContent(it.string, newName) ?: newName) }
-
-        return (declarations + references).distinctBy { it.string }
+        return (declarations + references).map { string ->
+            StringChange(string, XMakeDeclarations.renamedContent(string, newName) ?: newName)
+        }
     }
 }

@@ -44,7 +44,7 @@ internal data class NameLookup(
 }
 
 /** Every load and caller must resolve, and all must name the same object. */
-internal inline fun <T> List<T>.commonTarget(resolve: (T) -> DeclarationKey?): DeclarationKey? {
+internal inline fun <T> Collection<T>.commonTarget(resolve: (T) -> DeclarationKey?): DeclarationKey? {
     var target: DeclarationKey? = null
     for (item in this) {
         val resolved = resolve(item) ?: return null

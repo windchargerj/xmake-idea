@@ -29,13 +29,6 @@ internal object XMakeDeclarations {
         val load: FileLoad? = null,
     )
 
-    /** One reference name in one description file, with the object it resolved to. */
-    internal data class ResolvedReference(
-        val key: DeclarationKey,
-        val string: LuaString,
-        val source: VirtualFile?,
-    )
-
     /** Every API whose arguments name what the project declares. */
     val referenceApis: Set<String>
         get() = DeclarationIndexer.referenceApis
@@ -75,13 +68,22 @@ internal object XMakeDeclarations {
     internal fun declarationSitesOf(place: PsiElement, key: DeclarationKey): List<DeclarationSite> =
         ProjectDeclarationIndex.forPlace(place).declarationSitesOf(key)
 
+    /** A declaration in a shared include can also declare another object on a different load. */
+    internal fun declarationStringsForRename(place: PsiElement, key: DeclarationKey): List<LuaString> {
+        val index = ProjectDeclarationIndex.forPlace(place)
+        return index.declarationSitesOf(key)
+            .map { it.string }
+            .distinct()
+            .filter { index.declarationKeyFor(it) == key }
+    }
+
     /** The object a `target("core")`/`target("a::core")`-like declaration string declares. */
     internal fun keyForDeclaration(string: LuaString): DeclarationKey? =
         ProjectDeclarationIndex.forPlace(string).declarationKeyFor(string)
 
-    /** Rename needs every distinct target a reference has across loads, even when navigation is ambiguous. */
-    internal fun resolvedReferences(place: PsiElement): List<ResolvedReference> =
-        ProjectDeclarationIndex.forPlace(place).resolvedReferences
+    /** One usage per physical string, only when every execution selects [key]. */
+    internal fun referencesTo(place: PsiElement, key: DeclarationKey): List<ProjectDeclarationIndex.ReferenceSite> =
+        ProjectDeclarationIndex.forPlace(place).referencesTo(key)
 
     /** The shared index caches recent rename previews for this project snapshot. */
     internal fun renameImpact(place: PsiElement, key: DeclarationKey, newName: String): RenameImpact =
@@ -112,7 +114,7 @@ internal object XMakeDeclarations {
 
     /** Navigate to the first declaration only when all loads and callers agree on the target. */
     internal fun navigationTarget(project: Project, string: LuaString): PsiElement? {
-        val site = ProjectDeclarationIndex.forPlace(string).resolvedSiteFor(string) ?: return null
+        val site = ProjectDeclarationIndex.forPlace(string).navigationTarget(string) ?: return null
         return elementForSite(project, site)
     }
 

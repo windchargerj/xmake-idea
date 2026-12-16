@@ -10,8 +10,7 @@ import io.xmake.lang.lua.psi.LuaString
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
 import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
 import io.xmake.lang.xmake.analysis.calls.declaredNameValues
-import io.xmake.lang.xmake.analysis.description.project.ProjectDeclarationIndex.ReferenceOccurrence
-import io.xmake.lang.xmake.analysis.description.project.ProjectDeclarationIndex.ScopedReference
+import io.xmake.lang.xmake.analysis.description.project.ProjectDeclarationIndex.ReferenceExecution
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationKey
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationSite
 import io.xmake.lang.xmake.analysis.scopes.LookupContext
@@ -30,7 +29,7 @@ internal object DeclarationIndexer {
         ProgressManager.checkCanceled()
         val declarations = mutableListOf<DeclarationSite>()
         val uncertainDeclarations = mutableSetOf<LuaString>()
-        val references = mutableListOf<PendingReference>()
+        val references = mutableListOf<ReferenceExecution>()
 
         val scopes = ExecutionScopes()
         // Keep every occurrence, including repeated executions of the same PSI in one load.
@@ -54,7 +53,7 @@ internal object DeclarationIndexer {
                     val view = scopes.viewAt(occurrence)
                     for (string in referenceStringsOf(call)) {
                         val lookups = view?.let { referenceLookups(api, string, it) }.orEmpty()
-                        references += PendingReference(load, string, lookups)
+                        references += ReferenceExecution(string, load.virtualFile, lookups)
                     }
                 }
             }
@@ -127,17 +126,6 @@ internal object DeclarationIndexer {
         if (call.calleeName !in declarationKeywords || exactFirstStringArgument(call) !== string) return null
         if (call.isUnreachable() || !DescriptionModel.mayCallXMakeBuiltin(call)) return null
         return call
-    }
-
-    internal class PendingReference(
-        private val load: FileLoad,
-        private val string: LuaString,
-        private val lookups: List<NameLookup>,
-    ) {
-        fun resolve(keys: Set<DeclarationKey>): ReferenceOccurrence {
-            val alternatives = lookups.map { lookup -> ScopedReference(lookup, lookup.resolveIn(keys)) }
-            return ReferenceOccurrence(string, load, alternatives)
-        }
     }
 
     /** An untraced reference can still be visible in the editor, e.g. in a possible branch. */
