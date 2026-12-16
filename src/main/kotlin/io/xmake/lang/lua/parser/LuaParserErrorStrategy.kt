@@ -23,8 +23,18 @@ class LuaParserErrorStrategy : DefaultErrorStrategy() {
         return inArguments && getErrorRecoverySet(parser).contains(token)
     }
 
+    private fun Parser.hasStrayTokenBeforeClose(): Boolean =
+        inputStream.LA(2) == LuaLexer.CP && currentToken.type != LuaLexer.CP &&
+            currentToken.type !in BLOCK_BOUNDARY_TOKENS
+
     override fun recover(recognizer: Parser, e: RecognitionException) {
-        if (!atArgumentBoundary(recognizer)) super.recover(recognizer, e)
+        if (!atArgumentBoundary(recognizer)) return super.recover(recognizer, e)
+
+        // After a comma the expression has already failed. Consume its bad token
+        // in recovery mode and leave the real ')' for the argument list.
+        if (recognizer.context is LuaParser.ExpContext && recognizer.hasStrayTokenBeforeClose()) {
+            recognizer.consume()
+        }
     }
 
     override fun singleTokenDeletion(recognizer: Parser): Token? {
@@ -32,12 +42,10 @@ class LuaParserErrorStrategy : DefaultErrorStrategy() {
         val currentTokenType = input.LA(1)
         val nextTokenType = input.LA(2)
 
-        // The recovery set also includes names and operators. Allow a stray token
-        // between an argument and a real ')' to be deleted, as in f(x.).
+        // After a complete argument ANTLR can delete the stray token itself.
         val args = recognizer.context as? LuaParser.ArgsContext
-        val beforeClose = nextTokenType == LuaLexer.CP && currentTokenType !in STATEMENT_BOUNDARIES &&
-            args?.explist() != null
-        if (!beforeClose && atArgumentBoundary(recognizer)) return null
+        val canDelete = args?.explist() != null && recognizer.hasStrayTokenBeforeClose()
+        if (!canDelete && atArgumentBoundary(recognizer)) return null
 
         // Preserve callback/block boundaries like `end)` and report the missing delimiter locally.
         if (currentTokenType in BLOCK_BOUNDARY_TOKENS &&

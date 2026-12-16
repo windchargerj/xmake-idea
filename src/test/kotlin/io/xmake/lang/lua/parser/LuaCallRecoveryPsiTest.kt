@@ -164,7 +164,8 @@ class LuaCallRecoveryPsiTest : XMakeTestCase() {
     }
 
     fun testStrayTokenBeforeClosingParenKeepsTheFollowingDeclarationAndCall() {
-        for ((source, stray) in mapOf("f(x.)" to ".", "f(1 x)" to "x", "f(1 ;)" to ";")) {
+        val cases = mapOf("f(x.)" to ".", "f(1 x)" to "x", "f(1 ;)" to ";", "f(1 break)" to "break", "f(1,if)" to "if")
+        for ((source, stray) in cases) {
             val file = configureXMakeLua("$source\nlocal nextValue = 1\nuse(nextValue)")
             val error = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java).single()
             assertEquals(source, stray, error.text)
