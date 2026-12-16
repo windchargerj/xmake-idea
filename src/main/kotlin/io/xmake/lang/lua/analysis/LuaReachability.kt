@@ -46,7 +46,7 @@ internal fun PsiElement.isUnreachable(): Boolean {
             is LuaExpression if child is LuaExpression -> {
                 if (child.operandEvaluation() == Verdict.NEVER) return true
             }
-            is LuaStatement if child is LuaBlock || child is LuaExpression -> {
+            is LuaStatement if (child is LuaBlock || child is LuaExpression) -> {
                 val flow = LuaLiteralBranches.of(parent) as? LuaLiteralBranches.If
                 for (branch in flow?.branches.orEmpty()) {
                     if (branch.block == child && branch.verdict == Verdict.NEVER) return true
