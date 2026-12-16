@@ -77,6 +77,19 @@ sourceSets {
     }
 }
 
+val disabledTestPlugins = listOf(
+    "org.jetbrains.plugins.vue",
+    "org.jetbrains.plugins.clion.radler",
+    "com.intellij.clion.stm32",
+    // SARIF Viewer fails at startup because the test project's temp:///src has no NIO path.
+    "intellij.sarif.viewer",
+)
+
+fun Test.useRootTests() {
+    useJUnit()
+    include("io/xmake/**/**")
+}
+
 tasks {
     verifyPlugin {
         verifierIde?.let { ide ->
@@ -111,13 +124,70 @@ tasks {
     }
 
     prepareTestSandbox {
-        disabledPlugins.add("org.jetbrains.plugins.vue")
-        disabledPlugins.add("org.jetbrains.plugins.clion.radler")
-        disabledPlugins.add("com.intellij.clion.stm32")
+        disabledPlugins.addAll(disabledTestPlugins)
     }
 
     test {
-        useJUnit()
-        include("io/xmake/**/**")
+        useRootTests()
     }
+}
+
+fun Test.isolateTestProcess(sandbox: File) {
+    val home = sandbox.resolve("home")
+    val tmp = sandbox.resolve("tmp")
+    val directories = mapOf(
+        "HOME" to home, "USERPROFILE" to home,
+        "XMAKE_GLOBALDIR" to home, "XMAKE_CONFIGDIR" to home,
+        "APPDATA" to home.resolve("roaming"), "LOCALAPPDATA" to home.resolve("local"),
+        "XDG_CACHE_HOME" to home.resolve(".cache"),
+        "XDG_CONFIG_HOME" to home.resolve(".config"),
+        "XDG_DATA_HOME" to home.resolve(".local/share"),
+        "TEMP" to tmp, "TMP" to tmp, "TMPDIR" to tmp,
+    )
+    systemProperty("user.home", home.path)
+    systemProperty("java.io.tmpdir", tmp.path)
+    environment(directories.mapValues { it.value.path })
+    doFirst {
+        directories.values.toSet().forEach { Files.createDirectories(it.toPath()) }
+    }
+}
+
+// Each Test task gets one IDE and its own writable sandbox.
+val parallelTestResults = List(2) { index ->
+    val name = "parallelTest${index + 1}"
+    val sandbox = layout.buildDirectory.dir("idea-sandbox/$name")
+    val ide = intellijPlatformTesting.testIde.create(name)
+    ide.sandboxDirectory.set(sandbox)
+    ide.plugins { disablePlugins(disabledTestPlugins) }
+    ide.prepareSandboxTask {
+        testSandbox.set(true)
+        sandboxSuffix.set("")
+    }
+    ide.task {
+        useRootTests()
+        isolateTestProcess(sandbox.get().asFile)
+        maxParallelForks = 1
+
+        // Share the root test framework while keeping testIde's own sandbox JARs and instrumentation.
+        val rootTest = tasks.prepareTest.get()
+        intellijPlatformTestClasspathConfiguration.from(rootTest.intellijPlatformTestClasspathConfiguration)
+        val testOutput = sourceSets.test.get().output
+        testClassesDirs = testClassesDirs + testOutput.classesDirs
+        classpath = classpath + testOutput
+
+        exclude { entry ->
+            val path = entry.relativePath.pathString
+            if (entry.isDirectory || !path.endsWith(".class")) return@exclude false
+            val outerClass = path.removeSuffix(".class").substringBefore('$').replace('/', '.')
+            Math.floorMod(outerClass.hashCode(), 2) != index
+        }
+    }
+    ide.task.flatMap { it.binaryResultsDirectory }
+}
+
+tasks.register<TestReport>("parallelTest") {
+    group = "verification"
+    description = "Runs the root project's tests in two independent IDE sandboxes."
+    testResults.from(parallelTestResults)
+    destinationDirectory.set(layout.buildDirectory.dir("reports/tests/parallelTest"))
 }
