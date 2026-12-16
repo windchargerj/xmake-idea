@@ -198,7 +198,7 @@ class XMakeSettingsConfigurable(private val project: Project) :
                     )
             }
             row {
-                button("Refresh now") {
+                button("Refresh Now") {
                     val control = project.xmakeCatalogRefreshControl ?: return@button
                     lastRefreshResult?.text = "Refreshing..."
                     control.requestRefresh()

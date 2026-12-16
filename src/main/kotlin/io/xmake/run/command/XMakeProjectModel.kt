@@ -58,7 +58,7 @@ private fun Project.localModelFilePath(): Path? = try {
         xmakeProjectDirectories.resolveLocalSyncDirectory(),
         ".idea", "xmake", "profiles", profile.id, XMAKE_MODEL_FILE_NAME,
     )
-} catch (notConfigured: RuntimeConfigurationError) {
+} catch (_: RuntimeConfigurationError) {
     // No project directory is configured, so no local copy of the model exists.
     null
 }
@@ -76,13 +76,13 @@ fun Project.linkedProjectModel(): XMakeModel? {
     // would send the debugger to the previous executable.
     val script = try {
         Path.of(xmakeProjectDirectories.resolveLocalSyncDirectory(), XMAKE_LUA_FILE_NAME)
-    } catch (notConfigured: RuntimeConfigurationError) {
+    } catch (_: RuntimeConfigurationError) {
         null
     }
     if (script != null && Files.isRegularFile(script) &&
         try {
             Files.getLastModifiedTime(path) < Files.getLastModifiedTime(script)
-        } catch (vanished: IOException) {
+        } catch (_: IOException) {
             // A file went away between the check and this read: that says nothing of age.
             false
         }
@@ -104,10 +104,10 @@ fun Project.lastModelProjectDirectory(): String? {
         // Its project directory is a path on the remote host, too.
         if (commands.toolkit.host.type == ToolkitHostType.SSH) return null
         readableModelPath(commands.toolkit.host, commands.modelOutputPath)
-    } catch (notUsable: RuntimeConfigurationError) {
+    } catch (_: RuntimeConfigurationError) {
         // The project directory or the profile's toolkit is not usable, so no model here.
         null
-    } catch (unspellable: InvalidPathException) {
+    } catch (_: InvalidPathException) {
         // A model path this machine cannot spell is no model here.
         null
     } ?: return null
@@ -124,7 +124,7 @@ fun Project.lastModelProjectDirectory(): String? {
 private fun Project.readableModelPath(host: ToolkitHost?, modelOutputPath: String): Path? =
     when (host?.type) {
         ToolkitHostType.SSH -> localModelFilePath()
-        ToolkitHostType.WSL -> host?.requireWslDistribution()?.getWindowsPath(modelOutputPath)?.let { Path.of(it) }
+        ToolkitHostType.WSL -> Path.of(host.requireWslDistribution().getWindowsPath(modelOutputPath))
         else -> Path.of(modelOutputPath)
     }
 

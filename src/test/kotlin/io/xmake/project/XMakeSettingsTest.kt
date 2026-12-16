@@ -119,7 +119,7 @@ class XMakeSettingsTest : BasePlatformTestCase() {
             .single { box -> (0 until box.itemCount).map(box::getItemAt) == XMakeCatalogRefreshTrigger.entries.toList() }
 
     private fun refreshNowButtonOf(component: JComponent): JButton =
-        ComponentUtil.findComponentsOfType(component, JButton::class.java).single { it.text == "Refresh now" }
+        ComponentUtil.findComponentsOfType(component, JButton::class.java).single { it.text == "Refresh Now" }
 
     /** The page's one line that tells of a refresh, whichever it tells of. */
     private fun refreshResultOf(component: JComponent): JBLabel =

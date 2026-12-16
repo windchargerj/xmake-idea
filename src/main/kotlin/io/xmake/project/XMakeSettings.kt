@@ -72,7 +72,7 @@ enum class XMakeCatalogRefreshTrigger {
 
     /** Whenever one of those changed but the description: each refresh runs xmake, and a
      *  description is saved far more often than it changes what xmake loads. The settings
-     *  page's "Refresh now" asks at any time. */
+     *  page's "Refresh Now" asks at any time. */
     EXCEPT_SCRIPT_CHANGES;
 
     fun refreshesOn(change: XMakeInfoChange): Boolean =

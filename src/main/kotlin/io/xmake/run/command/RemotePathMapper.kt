@@ -29,13 +29,13 @@ private class WslMapper(private val distribution: WSLDistribution?) : RemotePath
         val posixPath = FileUtilRt.toSystemIndependentName(remotePath.toString())
         val windowsPath = try {
             distribution?.getWindowsPath(posixPath)
-        } catch (unmappable: IllegalStateException) {
+        } catch (_: IllegalStateException) {
             // A path the distribution cannot place on this machine has no local entry.
             null
         }?.takeIf { it.isNotBlank() } ?: return null
         return try {
             Path.of(windowsPath)
-        } catch (unspellable: InvalidPathException) {
+        } catch (_: InvalidPathException) {
             null
         }
     }
@@ -62,7 +62,7 @@ private class SshMapper(remoteRoot: String, project: Project) : RemotePathMapper
         if (!text.startsWith(rootPrefix)) return null
         return try {
             localRoot.resolve(text.removePrefix(rootPrefix)).normalize().takeIf { it.startsWith(localRoot) }
-        } catch (unspellable: InvalidPathException) {
+        } catch (_: InvalidPathException) {
             // A path this machine cannot spell has no local entry.
             null
         }
