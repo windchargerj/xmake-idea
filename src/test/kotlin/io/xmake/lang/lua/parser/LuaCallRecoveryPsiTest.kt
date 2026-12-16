@@ -5,10 +5,11 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaStatement
+import io.xmake.lang.parseXMakeLua
 
 class LuaCallRecoveryPsiTest : XMakeTestCase() {
     fun testCommentBeforeClosingParenKeepsTheCallComplete() {
-        val file = configureXMakeLua("f( -- comment\n)\nafter()")
+        val file = parseXMakeLua("f( -- comment\n)\nafter()")
         assertEmpty(PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java))
         val calls = PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java)
         assertEquals(listOf("f( -- comment\n)", "after()"), calls.map { it.text })
@@ -16,7 +17,7 @@ class LuaCallRecoveryPsiTest : XMakeTestCase() {
 
     fun testUnfinishedLocalCallKeepsItsArgumentsAndReportsOneMissingParen() {
         for (tail in listOf("", " -- unfinished\n", "'value'")) {
-            val file = configureXMakeLua("local function f() end\nf($tail")
+            val file = parseXMakeLua("local function f() end\nf($tail")
             val error = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java).single()
             assertEquals(tail, "Expected ')'", error.errorDescription)
             assertTrue(tail, error.textRange.isEmpty)
@@ -29,7 +30,7 @@ class LuaCallRecoveryPsiTest : XMakeTestCase() {
 
     fun testUnfinishedMemberCallAtFileStartKeepsItsArgumentList() {
         for (source in listOf("k.l(", "k[1].l(", "k:l(")) {
-            val file = configureXMakeLua(source)
+            val file = parseXMakeLua(source)
             val call = PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java).single()
             assertEquals(source, call.text)
             assertEquals("l", call.calleeName)
@@ -42,7 +43,7 @@ class LuaCallRecoveryPsiTest : XMakeTestCase() {
 
     fun testUnfinishedNestedCallStaysAnArgumentWithOneErrorAtTheInnerParen() {
         for ((nested, name) in mapOf("nested(" to "nested", "k.l(" to "l", "k[indices[1]].l(" to "l", "k:l(" to "l")) {
-            val file = configureXMakeLua("local function f() end\nf($nested")
+            val file = parseXMakeLua("local function f() end\nf($nested")
             val calls = PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java)
             val outer = calls.single { it.calleeName == "f" }
             val inner = calls.single { it.text == nested }
@@ -64,7 +65,7 @@ class LuaCallRecoveryPsiTest : XMakeTestCase() {
             "g(f()(" to listOf("()", "("),
             "f(nested()('abc'" to listOf("()", "('abc'"),
         )) {
-            val file = configureXMakeLua(source)
+            val file = parseXMakeLua(source)
             val calls = PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java)
             val outer = calls.single { it.text == source }
             val inner = calls.single { it.text == source.substringAfter('(') }
@@ -79,7 +80,7 @@ class LuaCallRecoveryPsiTest : XMakeTestCase() {
 
     fun testLeadingCommaOnlyMarksTheComma() {
         for (source in listOf("f(,", "f(,)")) {
-            val file = configureXMakeLua(source)
+            val file = parseXMakeLua(source)
             val error = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java).single()
             assertEquals(",", error.text)
             assertEquals("Expected an argument before ','", error.errorDescription)
@@ -89,7 +90,7 @@ class LuaCallRecoveryPsiTest : XMakeTestCase() {
 
     fun testMissingArgumentAfterCommaTakesPriorityOverMissingParen() {
         for (source in listOf("f(1,", "f(1,)", "f(1, -- tmp\n)", "do f(1, end")) {
-            val file = configureXMakeLua(source)
+            val file = parseXMakeLua(source)
             val error = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java).single()
             assertEquals(source, "Expected an argument after ','", error.errorDescription)
             assertEquals(source, source.indexOf(',') + 1, error.textOffset)
@@ -101,7 +102,7 @@ class LuaCallRecoveryPsiTest : XMakeTestCase() {
     }
 
     fun testClosingParenAfterMissingArgumentKeepsTheNextCallSeparate() {
-        val file = configureXMakeLua("f(1,)\nf(1,name)")
+        val file = parseXMakeLua("f(1,)\nf(1,name)")
         val calls = PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java)
         assertEquals(listOf("f(1,)", "f(1,name)"), calls.map { it.text })
         assertEquals(listOf("1", "name"), calls.last().arguments.map { it.text })
@@ -110,7 +111,7 @@ class LuaCallRecoveryPsiTest : XMakeTestCase() {
     }
 
     fun testMissingParenDoesNotConsumeTheFollowingDeclarationOrBlockEnd() {
-        val file = configureXMakeLua(
+        val file = parseXMakeLua(
             """
             do
                 unfinished(
@@ -132,13 +133,13 @@ class LuaCallRecoveryPsiTest : XMakeTestCase() {
     }
 
     fun testMissingParenAfterArgumentPreservesBlockEndAndNextDeclaration() {
-        val block = configureXMakeLua("do k.l(1 end")
+        val block = parseXMakeLua("do k.l(1 end")
         val statements = PsiTreeUtil.findChildrenOfType(block, LuaStatement::class.java)
         assertEquals("end", statements.first().lastChild.text)
         assertEquals("k.l(1", statements.last().text)
         assertEquals("Expected ')'", PsiTreeUtil.findChildrenOfType(block, PsiErrorElement::class.java).single().errorDescription)
 
-        val file = configureXMakeLua("f(g(1\nlocal x=1")
+        val file = parseXMakeLua("f(g(1\nlocal x=1")
         assertEquals(
             listOf("f(g(1", "local x=1"),
             PsiTreeUtil.findChildrenOfType(file, LuaStatement::class.java).map { it.text },
@@ -149,12 +150,12 @@ class LuaCallRecoveryPsiTest : XMakeTestCase() {
     }
 
     fun testArgumentAfterCommaCanContinueOnTheNextLineButCannotConsumeALocalDeclaration() {
-        val complete = configureXMakeLua("f(1,\nname)")
+        val complete = parseXMakeLua("f(1,\nname)")
         assertEmpty(PsiTreeUtil.findChildrenOfType(complete, PsiErrorElement::class.java))
         val call = PsiTreeUtil.findChildrenOfType(complete, LuaFunctionCall::class.java).single()
         assertEquals(listOf("1", "name"), call.arguments.map { it.text })
 
-        val file = configureXMakeLua("g(f('x',\nlocal x=1\nuse(x)")
+        val file = parseXMakeLua("g(f('x',\nlocal x=1\nuse(x)")
         val statements = PsiTreeUtil.findChildrenOfType(file, LuaStatement::class.java)
         assertEquals(listOf("g(f('x',", "local x=1", "use(x)"), statements.map { it.text.trimEnd() })
         val error = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java).single()
@@ -166,7 +167,7 @@ class LuaCallRecoveryPsiTest : XMakeTestCase() {
     fun testStrayTokenBeforeClosingParenKeepsTheFollowingDeclarationAndCall() {
         val cases = mapOf("f(x.)" to ".", "f(1 x)" to "x", "f(1 ;)" to ";", "f(1 break)" to "break", "f(1,if)" to "if")
         for ((source, stray) in cases) {
-            val file = configureXMakeLua("$source\nlocal nextValue = 1\nuse(nextValue)")
+            val file = parseXMakeLua("$source\nlocal nextValue = 1\nuse(nextValue)")
             val error = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java).single()
             assertEquals(source, stray, error.text)
             val calls = PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java)
@@ -178,7 +179,7 @@ class LuaCallRecoveryPsiTest : XMakeTestCase() {
     }
 
     fun testUnclosedCallInsideCallbackLeavesTheOuterClosingParenIntact() {
-        val file = configureXMakeLua("outer(function() inner( end)\nafter()")
+        val file = parseXMakeLua("outer(function() inner( end)\nafter()")
         val error = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java).single()
         assertEquals("Expected ')'", error.errorDescription)
         val calls = PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java)

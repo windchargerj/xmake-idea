@@ -4,6 +4,7 @@ import com.intellij.psi.PsiErrorElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
+import io.xmake.lang.parseXMakeLua
 
 class LuaLiteralKindTest : XMakeTestCase() {
     fun testOnlyAWholeNumberOrItsUnaryMinusCountsAsANumericLiteral() {
@@ -60,7 +61,7 @@ class LuaLiteralKindTest : XMakeTestCase() {
     }
 
     private fun call(source: String, complete: Boolean = true): LuaFunctionCall {
-        val file = configureXMakeLua(source)
+        val file = parseXMakeLua(source)
         if (complete) assertNull(source, PsiTreeUtil.findChildOfType(file, PsiErrorElement::class.java))
         return requireNotNull(PsiTreeUtil.findChildOfType(file, LuaFunctionCall::class.java))
     }

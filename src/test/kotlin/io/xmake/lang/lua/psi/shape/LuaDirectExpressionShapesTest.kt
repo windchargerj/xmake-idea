@@ -4,6 +4,7 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
+import io.xmake.lang.parseXMakeLua
 
 class LuaDirectExpressionShapesTest : XMakeTestCase() {
 
@@ -36,7 +37,7 @@ class LuaDirectExpressionShapesTest : XMakeTestCase() {
     }
 
     private fun firstCall(code: String): LuaFunctionCall {
-        val file = configureXMakeLua(code)
+        val file = parseXMakeLua(code)
         return requireNotNull(PsiTreeUtil.findChildOfType(file, LuaFunctionCall::class.java))
     }
 

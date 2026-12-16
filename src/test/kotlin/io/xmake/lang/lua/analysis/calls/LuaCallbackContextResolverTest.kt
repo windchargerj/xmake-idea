@@ -4,12 +4,13 @@ import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.parseXMakeLua
 
 /** A parameter of a callback has a position; the name Lua 5.5 gives its vararg has none. */
 class LuaCallbackContextResolverTest : XMakeTestCase() {
 
     fun testEachNamedParameterHasItsPosition() {
-        val file = configureXMakeLua("on_load(function(target, options, ...rest) return rest end)")
+        val file = parseXMakeLua("on_load(function(target, options, ...rest) return rest end)")
 
         assertEquals(0, LuaCallbackContextResolver.resolveParameterContext(declaration(file, "target"))?.parameterIndex)
         assertEquals(1, LuaCallbackContextResolver.resolveParameterContext(declaration(file, "options"))?.parameterIndex)
@@ -17,7 +18,7 @@ class LuaCallbackContextResolverTest : XMakeTestCase() {
     }
 
     fun testOnlyDirectCallbacksInheritTheEnclosingCall() {
-        val file = configureXMakeLua(
+        val file = parseXMakeLua(
             """
             outer(function(direct)
                 local nested = function(inner) end
@@ -37,7 +38,7 @@ class LuaCallbackContextResolverTest : XMakeTestCase() {
     }
 
     fun testCallbackBelongsToTheInvocationReceivingIt() {
-        val file = configureXMakeLua(
+        val file = parseXMakeLua(
             "source(function(first) end):map(function(second) end)(function(third) end)",
         )
         fun callee(name: String): String? {

@@ -7,6 +7,7 @@ import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaString
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
+import io.xmake.lang.parseXMakeLua
 
 /**
  * The Lua surface every dialect of today shares, parsed as the newest Lua the plugin knows
@@ -17,7 +18,7 @@ import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
 class LuaGrammarSurfaceTest : XMakeTestCase() {
 
     private fun assertParsesCleanly(name: String, source: String) {
-        val file = configureXMakeLua(source.trimIndent())
+        val file = parseXMakeLua(source.trimIndent())
         val errors = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java)
         assertEquals(
             "$name expected no PSI errors, got: " + errors.joinToString("; ") { "'${it.text}' :: ${it.errorDescription}" },
@@ -168,7 +169,7 @@ class LuaGrammarSurfaceTest : XMakeTestCase() {
     }
 
     fun testMethodCallChainsProjectFunctionCallNodes() {
-        val file = configureXMakeLua("local r = a:b():c()")
+        val file = parseXMakeLua("local r = a:b():c()")
         assertEquals(0, PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java).size)
         val chain = PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java).single()
         assertEquals("a:b():c()", chain.text)
@@ -176,7 +177,7 @@ class LuaGrammarSurfaceTest : XMakeTestCase() {
     }
 
     fun testLongBracketFirstNewlineIsSkippedInContent() {
-        val file = configureXMakeLua("local s = [[\nhello]]")
+        val file = parseXMakeLua("local s = [[\nhello]]")
         assertEquals(0, PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java).size)
         val longString = requireNotNull(PsiTreeUtil.findChildrenOfType(file, LuaString::class.java).singleOrNull())
         assertEquals("[[\nhello]]", longString.text)
@@ -184,7 +185,7 @@ class LuaGrammarSurfaceTest : XMakeTestCase() {
     }
 
     fun testIdentifierSurfaceSpellings() {
-        val file = configureXMakeLua("local _x1 = 1\n_x1 = _x1 + __a_b_2\nprint(_ENV)")
+        val file = parseXMakeLua("local _x1 = 1\n_x1 = _x1 + __a_b_2\nprint(_ENV)")
         val identifiers = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java).map { it.text }
         assertEquals(listOf("_x1", "_x1", "_x1", "__a_b_2", "print", "_ENV"), identifiers)
     }

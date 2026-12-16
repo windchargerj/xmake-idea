@@ -4,6 +4,7 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
+import io.xmake.lang.parseXMakeLua
 
 class LuaStaticTableConstructorsTest : XMakeTestCase() {
 
@@ -51,7 +52,7 @@ class LuaStaticTableConstructorsTest : XMakeTestCase() {
         call(code).arguments.first()
 
     private fun call(code: String, calleeName: String = "target"): LuaFunctionCall {
-        val file = configureXMakeLua(code)
+        val file = parseXMakeLua(code)
         return PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java)
             .first { it.calleeName == calleeName }
     }

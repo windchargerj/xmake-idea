@@ -5,13 +5,14 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.parseXMakeLua
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 
 class LuaInvalidExpressionStatementPsiTest : XMakeTestCase() {
 
     fun testIncompleteExpressionStatementBecomesOneLocalPsiErrorAndPreservesFollowingStatements() {
-        val file = configureXMakeLua(
+        val file = parseXMakeLua(
             """
             target("smoke")
                 on_load(function(target)
@@ -50,7 +51,7 @@ class LuaInvalidExpressionStatementPsiTest : XMakeTestCase() {
             "json.en:m()",
             "json.en:m{}",
         ).forEach { source ->
-            val file = configureXMakeLua(source)
+            val file = parseXMakeLua(source)
 
             assertEquals(
                 "source=$source tree=${file.text}",
@@ -68,7 +69,7 @@ class LuaInvalidExpressionStatementPsiTest : XMakeTestCase() {
             "b = t[i](x)[j]" to "t[i](x)",
             "local a = t[k].f(x)(y)[z]" to "t[k].f(x)(y)",
         ).forEach { (source, call) ->
-            val file = configureXMakeLua(source)
+            val file = parseXMakeLua(source)
 
             assertEquals(
                 "source=$source tree=${file.text}",

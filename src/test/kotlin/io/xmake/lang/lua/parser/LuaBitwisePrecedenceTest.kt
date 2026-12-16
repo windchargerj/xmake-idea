@@ -4,6 +4,7 @@ import com.intellij.psi.PsiErrorElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaExpression
+import io.xmake.lang.parseXMakeLua
 
 /**
  * Lua 5.4 section 3.4.8 precedence (tightest first):
@@ -114,7 +115,7 @@ class LuaBitwisePrecedenceTest : XMakeTestCase() {
             "local x = 3 ~ 2 .. \"\"",
             "local x = 1 | 2 & 3 ~ 4 << 5 >> 6",
         ).forEach { source ->
-            val file = configureXMakeLua(source)
+            val file = parseXMakeLua(source)
             val errors = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java)
             val descriptions = errors.joinToString("; ") { "'${it.text}' :: ${it.errorDescription}" }
             assertEquals(
@@ -141,7 +142,7 @@ class LuaBitwisePrecedenceTest : XMakeTestCase() {
         operator: String,
         expected: List<String>,
     ) {
-        val file = configureXMakeLua(source)
+        val file = parseXMakeLua(source)
 
         val errors = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java)
         assertTrue("source=$source errors=${errors.map { it.errorDescription }}", errors.isEmpty())

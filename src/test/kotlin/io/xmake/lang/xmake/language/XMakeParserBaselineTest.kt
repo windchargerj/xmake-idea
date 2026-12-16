@@ -8,6 +8,7 @@ import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.lua.psi.LuaString
+import io.xmake.lang.parseXMakeLua
 
 class XMakeParserBaselineTest : XMakeTestCase() {
 
@@ -47,7 +48,7 @@ class XMakeParserBaselineTest : XMakeTestCase() {
         )
 
         snippets.forEach { (name, snippet) ->
-            val file = configureXMakeLua(snippet.trimIndent())
+            val file = parseXMakeLua(snippet.trimIndent())
             val errors = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java)
 
             if (errors.isNotEmpty()) {
@@ -60,7 +61,7 @@ class XMakeParserBaselineTest : XMakeTestCase() {
     }
 
     fun testParserRecoveryKeepsFollowingXMakeCallReachable() {
-        val file = configureXMakeLua(
+        val file = parseXMakeLua(
             """
             target("broken")
                 set_kind(
@@ -78,7 +79,7 @@ class XMakeParserBaselineTest : XMakeTestCase() {
     }
 
     fun testParserRecoveryKeepsHookCallbackErrorLocalized() {
-        val file = configureXMakeLua(
+        val file = parseXMakeLua(
             """
             target("app")
                 before_build(function (target)
@@ -131,7 +132,7 @@ class XMakeParserBaselineTest : XMakeTestCase() {
     }
 
     fun testParserRecoveryKeepsIncompleteMemberAccessBoundaryLocalized() {
-        val file = configureXMakeLua(
+        val file = parseXMakeLua(
             """
             target("smoke")
                 on_load(function(target)
@@ -156,7 +157,7 @@ class XMakeParserBaselineTest : XMakeTestCase() {
     }
 
     fun testParserRecoversFromUnterminatedStringAndKeepsLaterCallsReachable() {
-        val file = configureXMakeLua(
+        val file = parseXMakeLua(
             """
             target("broken")
                 add_files("src/*.c
@@ -175,7 +176,7 @@ class XMakeParserBaselineTest : XMakeTestCase() {
     }
 
     fun testParserRecoversFromHalfTypedDomainInstructions() {
-        val file = configureXMakeLua(
+        val file = parseXMakeLua(
             """
             target("broken")
                 set_kind(
@@ -194,7 +195,7 @@ class XMakeParserBaselineTest : XMakeTestCase() {
     }
 
     fun testParserKeepsUnknownAndMisspelledApiCallsAsPlainCalls() {
-        val file = configureXMakeLua(
+        val file = parseXMakeLua(
             """
             target("typo")
                 set_kindx("binary")
@@ -213,7 +214,7 @@ class XMakeParserBaselineTest : XMakeTestCase() {
     }
 
     fun testParserKeepsStructuralPairErrorsLocalizedToTheirStatements() {
-        val file = configureXMakeLua(
+        val file = parseXMakeLua(
             """
             target_end()
             target("orphan")
@@ -235,7 +236,7 @@ class XMakeParserBaselineTest : XMakeTestCase() {
     }
 
     fun testParserRecoversFromUnclosedLongBracketAtEof() {
-        val file = configureXMakeLua(
+        val file = parseXMakeLua(
             """
             local doc = [[never closed
             """.trimIndent()
@@ -251,7 +252,7 @@ class XMakeParserBaselineTest : XMakeTestCase() {
     /** A long comment the file ends before its closer does is still a comment: the code before
      *  it stays reachable and nothing is a parse error. */
     fun testParserKeepsALongCommentWithoutItsCloserAComment() {
-        val file = configureXMakeLua(
+        val file = parseXMakeLua(
             """
             target("demo")
             --[[ never closed
@@ -268,7 +269,7 @@ class XMakeParserBaselineTest : XMakeTestCase() {
      *  closer does, is still a call, and nothing is a parse error: the bad token says what is
      *  wrong. */
     fun testParserKeepsACallWithALongBracketWithoutItsCloserACall() {
-        val file = configureXMakeLua("target[[demo")
+        val file = parseXMakeLua("target[[demo")
         val errors = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java)
 
         assertEquals(errors.joinToString { it.errorDescription }, 0, errors.size)

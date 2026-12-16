@@ -4,6 +4,7 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.analysis.LuaLiteralBranches.Verdict
 import io.xmake.lang.lua.psi.LuaStatement
+import io.xmake.lang.parseXMakeLua
 
 class LuaLiteralBranchesTest : XMakeTestCase() {
 
@@ -55,7 +56,7 @@ class LuaLiteralBranchesTest : XMakeTestCase() {
     }
 
     private fun analyzeIf(source: String): LuaLiteralBranches.If {
-        val file = configureXMakeLua(source)
+        val file = parseXMakeLua(source)
         val statement = requireNotNull(PsiTreeUtil.findChildOfType(file, LuaStatement::class.java))
         return LuaLiteralBranches.of(statement) as LuaLiteralBranches.If
     }
