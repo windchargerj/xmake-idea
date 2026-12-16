@@ -33,8 +33,8 @@ class XMakeParameterInfoHandlerTest : XMakeTestCase() {
             handler.updateUI(parameter, ui)
 
             assertEquals(parameter, ui.text)
-            assertEquals(0, ui.getHighlightStart())
-            assertEquals(parameter.length, ui.getHighlightEnd())
+            assertEquals(0, ui.highlightStart)
+            assertEquals(parameter.length, ui.highlightEnd)
             assertTrue(ui.isUIComponentEnabled)
         }
     }
@@ -341,7 +341,7 @@ class XMakeParameterInfoHandlerTest : XMakeTestCase() {
         fun update(): UpdateView {
             val update = RecordingUpdateContext(create.editor, create.file, create.itemsToShow)
             XMakeParameterInfoHandler().updateParameterInfo(requireNotNull(owner), update)
-            return UpdateView(removed = update.hintRemoved, currentParameter = update.getCurrentParameter())
+            return UpdateView(removed = update.hintRemoved, currentParameter = update.currentParameter)
         }
     }
 

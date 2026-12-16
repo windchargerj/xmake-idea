@@ -7,8 +7,6 @@ import io.xmake.project.language.XMakeApiValueCheck
 import io.xmake.project.language.XMakeCatalogDecodeResult
 import java.io.File
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -1312,9 +1310,9 @@ class XMakeArgumentValueCompletionTest : XMakeTestCase() {
 
     /** `"scope.api"` to the xmake type of the v3.1.2 registry. */
     private fun realApiTypes(): Array<Pair<String, String>> =
-        (Json.Default.parseToJsonElement(File(testDataPath, "xmake_api_types_v3_1_2.json").readText()) as JsonObject)
+        Json.parseToJsonElement(File(testDataPath, "xmake_api_types_v3_1_2.json").readText()).jsonObject
             .getValue("registrations").jsonObject
-            .map { (name, type) -> name to (type as JsonPrimitive).content }
+            .map { (name, type) -> name to type.jsonPrimitive.content }
             .toTypedArray()
 
     /** An API xmake registers to write [property] in [scope]: `set_vectorexts` is not one, `add_vectorexts` is. */
@@ -1324,9 +1322,9 @@ class XMakeArgumentValueCompletionTest : XMakeTestCase() {
 
     /** Every API the docs snapshot lists values for, with those values. */
     private fun documentedValuesOfTheDocs(): Map<String, List<String>> =
-        (Json.Default.parseToJsonElement(
+        Json.parseToJsonElement(
             requireNotNull(javaClass.getResourceAsStream("/scripts/xmake-api-docs-signatures.json")).readBytes().decodeToString(),
-        ) as JsonObject).getValue("signatures").jsonObject.mapNotNull { (api, entry) ->
+        ).jsonObject.getValue("signatures").jsonObject.mapNotNull { (api, entry) ->
             entry.jsonObject["enums"]?.jsonObject
                 ?.flatMap { (_, values) -> values.jsonArray.map { it.jsonPrimitive.content } }
                 ?.takeIf { it.isNotEmpty() }

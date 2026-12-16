@@ -213,7 +213,7 @@ class ConditionalScopeTest : XMakeTestCase() {
     }
 
     private fun setKindAfter(prefix: String): LuaIdentifier =
-        identifierAtCaret(prefix + "\n" + """set_ki<caret>nd("binary")""")
+        identifierAtCaret("$prefix\nset_ki<caret>nd(\"binary\")")
 
     private fun assertScopes(call: LuaIdentifier, vararg scopes: ExecutionScope) {
         val view = LookupContext.forIdentifier(call)

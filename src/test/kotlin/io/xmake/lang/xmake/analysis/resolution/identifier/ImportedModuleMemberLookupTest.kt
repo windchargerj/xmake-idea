@@ -16,7 +16,13 @@ import io.xmake.lang.xmake.script.modules.ModulePath
 class ImportedModuleMemberLookupTest : XMakeTestCase() {
 
     fun testLocalDeclarationUsesExistingImportedApiModel() {
-        val api = localApi("modules.hello", "greet").copy(xmakeApiType = "values")
+        val api = ApiModel(
+            fullName = "modules.hello.greet",
+            name = "greet",
+            type = ApiType.ScriptApi.ExtensionModuleApi(ModulePath("modules.hello")),
+            availability = ApiAvailability.SCRIPT_ONLY,
+            xmakeApiType = "values",
+        )
         val module = moduleView(
             apis = listOf(api),
             declarations = listOf(PsiModuleExport.detached("greet")),
@@ -109,13 +115,5 @@ class ImportedModuleMemberLookupTest : XMakeTestCase() {
                 kind = kind,
             ),
             namesInScope = setOf("hello"),
-        )
-
-    private fun localApi(modulePath: String, name: String): ApiModel =
-        ApiModel(
-            fullName = "$modulePath.$name",
-            name = name,
-            type = ApiType.ScriptApi.ExtensionModuleApi(ModulePath(modulePath)),
-            availability = ApiAvailability.SCRIPT_ONLY
         )
 }

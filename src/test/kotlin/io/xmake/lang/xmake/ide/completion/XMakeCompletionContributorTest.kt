@@ -11,6 +11,7 @@ import io.xmake.lang.xmake.catalog.policy.XMakePolicyName
 import io.xmake.lang.xmake.catalog.policy.XMakePolicyValueSchema
 import io.xmake.lang.xmake.catalog.policy.XMakeRuntimePolicyFacts
 import io.xmake.lang.xmake.ide.completion.candidates.XMakePolicyCompletionSource
+import io.xmake.lang.xmake.ide.completion.insert.XMakeCompletionEditorInsertionTest
 
 /**
  * Spec-sensitive integration tests for xmake.lua completion.
