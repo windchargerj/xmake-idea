@@ -9,12 +9,12 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.testFramework.PlatformTestUtil
+import com.intellij.testFramework.utils.coroutines.waitCoroutinesBlocking
 import io.xmake.lang.XMakeTestCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.job
 
 class XMakeScopePairHighlighterTest : XMakeTestCase() {
 
@@ -37,7 +37,7 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
         caret.moveToOffset(text.indexOf("target") + 2)
         assertHighlights(targetPair)
         caret.moveToOffset(text.indexOf("set_kind") + 2)
-        assertHighlights(emptyList())
+        assertNoHighlights()
     }
 
     fun testRapidMovesOnlyShowTheLastPair() {
@@ -48,7 +48,11 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
         caret.moveToOffset(text.indexOf("target_end"))
         caret.moveToOffset(text.indexOf("binary"))
         caret.moveToOffset(rangeOf(source, "option").endOffset)
-        assertHighlights(listOf(rangeOf(source, "option"), rangeOf(source, "option_end")))
+        val optionPair = listOf(rangeOf(source, "option"), rangeOf(source, "option_end"))
+        assertHighlights(optionPair)
+        // Earlier lookups must not overwrite the final pair even if they finish later.
+        waitCoroutinesBlocking(scope)
+        assertEquals(optionPair, matchedScopes(myFixture.editor))
     }
 
     fun testTypingKeepsBothEndsHighlighted() {
@@ -80,7 +84,7 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
             assertTrue(matchedScopes(editor).isEmpty())
         }
         PsiDocumentManager.getInstance(project).commitDocument(editor.document)
-        assertHighlights(emptyList())
+        assertNoHighlights()
         editor.caretModel.moveToOffset(editor.document.text.indexOf("target_end"))
         val edited = editor.document.text
         assertHighlights(listOf(rangeOf(edited, "target"), rangeOf(edited, "target_end")))
@@ -100,7 +104,7 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
         }
         PsiDocumentManager.getInstance(project).commitDocument(editor.document)
         editor.caretModel.moveToOffset(text.indexOf("target_end"))
-        assertHighlights(emptyList())
+        assertNoHighlights()
     }
 
     fun testCatalogChangesAddAndRemoveThePairWithoutMovingTheCaret() {
@@ -112,7 +116,7 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
         configureXMakeLua(xpack)
         highlighter().attach(myFixture.editor)
         myFixture.editor.caretModel.moveToOffset(xpack.indexOf("xpack_end") + 3)
-        assertHighlights(emptyList())
+        assertNoHighlights()
 
         val offset = myFixture.editor.caretModel.offset
         val stamp = myFixture.editor.document.modificationStamp
@@ -120,7 +124,7 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
         assertTrue(matchedScopes(myFixture.editor).isEmpty())
         assertHighlights(listOf(rangeOf(xpack, "xpack"), rangeOf(xpack, "xpack_end")))
         publishXMakeApis(recordedApis())
-        assertHighlights(emptyList())
+        assertNoHighlights()
         assertEquals(offset, myFixture.editor.caretModel.offset)
         assertEquals(stamp, myFixture.editor.document.modificationStamp)
     }
@@ -136,7 +140,7 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
             second.caretModel.moveToOffset(text.indexOf("binary"))
             editor.caretModel.moveToOffset(text.indexOf("target_end") + 3)
             assertHighlights(targetPair, editor)
-            assertHighlights(emptyList(), second)
+            assertNoHighlights(second)
 
             second.caretModel.moveToOffset(2)
             assertHighlights(targetPair, second)
@@ -144,6 +148,8 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
         } finally {
             factory.releaseEditor(second)
         }
+        editor.caretModel.moveToOffset(text.indexOf("set_kind") + 2)
+        assertNoHighlights(editor)
         editor.caretModel.moveToOffset(1)
         assertHighlights(targetPair, editor)
     }
@@ -154,13 +160,18 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
     }
 
     private fun assertHighlights(expected: List<TextRange>, editor: Editor = myFixture.editor) {
-        // Wait for negative results too. Clearing the previous marks is synchronous.
         PlatformTestUtil.waitWithEventsDispatching(
-            "scope pair lookup",
-            { scope.coroutineContext.job.children.none() },
+            "scope highlights at $expected",
+            { matchedScopes(editor) == expected },
             10,
         )
         assertEquals(expected, matchedScopes(editor))
+    }
+
+    private fun assertNoHighlights(editor: Editor = myFixture.editor) {
+        // Clearing is synchronous. A pending lookup could still paint a pair.
+        waitCoroutinesBlocking(scope)
+        assertEquals(emptyList<TextRange>(), matchedScopes(editor))
     }
 
     private fun matchedScopes(editor: Editor): List<TextRange> =
