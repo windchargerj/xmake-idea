@@ -158,7 +158,10 @@ val parallelTestResults = List(2) { index ->
     val sandbox = layout.buildDirectory.dir("idea-sandbox/$name")
     val ide = intellijPlatformTesting.testIde.create(name)
     ide.sandboxDirectory.set(sandbox)
-    ide.plugins { disablePlugins(disabledTestPlugins) }
+    ide.plugins {
+        // Probing Python in a fresh shard home can trigger a Windows runtime download.
+        disablePlugins(disabledTestPlugins + "PythonCore")
+    }
     ide.prepareSandboxTask {
         testSandbox.set(true)
         sandboxSuffix.set("")
