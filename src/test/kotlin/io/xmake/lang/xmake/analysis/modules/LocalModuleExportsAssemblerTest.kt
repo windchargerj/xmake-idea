@@ -80,6 +80,32 @@ class LocalModuleExportsAssemblerTest : XMakeTestCase() {
         assertLocalFunctionExport(result, "modules.unsaved", "from_document")
     }
 
+    fun testSandboxOmitsReplacedGlobalsButCoreKeepsExplicitReturnKeys() {
+        val file = myFixture.addFileToProject(
+            "modules/ordinary.lua",
+            """
+            function hash() end
+            function path() end
+            function print() end
+            function sha256() end
+            function ordinary() end
+            return { hash = hash, path = path, print = print }
+            """.trimIndent(),
+        ).virtualFile
+        val reader = LuaModuleExports(project)
+        val sandbox = sandboxedModule(file)
+        val core = sandbox.copy(searchRootSource = ModuleSearchRootSource.XMAKE_CORE_IMPORT_MODULES)
+
+        // hash.sha256 is builtin, but a global named sha256 is new to the sandbox.
+        val publicFunctions = reader.extract(sandbox, "ordinary")
+        assertEquals(setOf("sha256", "ordinary"), publicFunctions.apis.map { it.name }.toSet())
+        assertEquals(setOf("sha256", "ordinary"), publicFunctions.memberDeclarations.map { it.name }.toSet())
+
+        val returned = reader.extract(core, "ordinary")
+        assertEquals(setOf("hash", "path", "print"), returned.apis.map { it.name }.toSet())
+        assertEquals(setOf("hash", "path", "print"), returned.memberDeclarations.map { it.name }.toSet())
+    }
+
     fun testCoreImportRootReadsOnlyReturnedTableMembers() {
         val file = moduleWithBothExportForms()
 

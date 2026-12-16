@@ -10,11 +10,11 @@ internal data class LuaExportDeclarations(
 )
 
 internal object LocalModulePsiExportScanner {
-    fun scan(file: PsiFile, scriptTopLevelApiNames: Set<String>): LuaExportDeclarations? {
+    fun scan(file: PsiFile, sandboxBuiltinNames: Set<String>): LuaExportDeclarations? {
         val scan = LuaFunctionDeclarationScanner.scan(file) ?: return null
         val globals = scan.declarations.asSequence()
             .filter { it.isTopLevelScope && !it.isLocalFunction && it.path.size == 1 }
-            .filter { isPublicModuleFunctionName(it.name, scriptTopLevelApiNames) }
+            .filter { isPublicModuleFunctionName(it.name, sandboxBuiltinNames) }
             .distinctBy { it.name }
             .map { it.asExport() }
             .toList()
@@ -25,8 +25,9 @@ internal object LocalModulePsiExportScanner {
         declarationElement?.let { PsiModuleExport.fromPsi(name, it) } ?: PsiModuleExport.detached(name)
 }
 
-internal fun isPublicModuleFunctionName(name: String, scriptTopLevelApiNames: Set<String>): Boolean =
-    isPublicMemberName(name) && name !in scriptTopLevelApiNames
+// The sandbox exports only newly introduced globals. Explicit return tables have their own keys.
+internal fun isPublicModuleFunctionName(name: String, sandboxBuiltinNames: Set<String>): Boolean =
+    isPublicMemberName(name) && name !in sandboxBuiltinNames
 
 internal fun isPublicMemberName(name: String): Boolean =
     LuaFunctionDeclarationScanner.isSimpleFunctionName(name) && !name.startsWith("_")

@@ -29,7 +29,7 @@ internal object LocalModuleTextPsiParser {
         catalog: ProjectApiCatalog = project.xmakeAnalysis.catalog,
     ): LuaExportDeclarations? {
         val file = parse(text, project) ?: return null
-        val exports = LocalModulePsiExportScanner.scan(file, catalog.scriptTopLevelApiNames()) ?: return null
+        val exports = LocalModulePsiExportScanner.scan(file, catalog.sandboxBuiltinNames) ?: return null
         return LuaExportDeclarations(
             exports.publicFunctionDeclarations.map { it.detached() },
             exports.tableMemberDeclarations.map { it.detached() },

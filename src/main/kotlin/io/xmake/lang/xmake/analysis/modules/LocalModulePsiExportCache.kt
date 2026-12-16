@@ -27,7 +27,7 @@ internal object LocalModulePsiExportCache {
     fun get(file: PsiFile): LuaExportDeclarations? =
         CachedValuesManager.getCachedValue(file, psiExports) {
             val catalog = file.project.xmakeAnalysis.catalog
-            val declarations = LocalModulePsiExportScanner.scan(file, catalog.scriptTopLevelApiNames())
+            val declarations = LocalModulePsiExportScanner.scan(file, catalog.sandboxBuiltinNames)
             result(declarations, file.contentOf(), catalog, file.project)
         }
 

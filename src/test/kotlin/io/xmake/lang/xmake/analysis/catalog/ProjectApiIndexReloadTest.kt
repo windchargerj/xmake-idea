@@ -99,6 +99,7 @@ class ProjectApiIndexReloadTest : XMakeTestCase() {
 
         val lookup = project.xmakeAnalysis.catalog
         assertEquals(setOf("old_builtin"), lookup.scriptTopLevelApiNames())
+        assertEquals(setOf("old_builtin", "mod"), lookup.sandboxBuiltinNames)
 
         publishXMakeApis(XMakeApis(
             scriptBuiltinApis = listOf("fresh_builtin"),
@@ -106,6 +107,7 @@ class ProjectApiIndexReloadTest : XMakeTestCase() {
         ))
 
         assertEquals(setOf("fresh_builtin"), lookup.scriptTopLevelApiNames())
+        assertEquals(setOf("fresh_builtin", "freshmod"), lookup.sandboxBuiltinNames)
     }
 
     fun testDeclarationSnapshotsKeepTheirModelsAndModificationCountsAcrossReloads() {

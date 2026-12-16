@@ -43,6 +43,12 @@ internal class ProjectApiModelIndex private constructor(private val models: List
         .filterNotTo(linkedSetOf()) { it.startsWith(CORE_MODULE_PREFIX) }
     private val scriptModules = scriptBuiltinModules + extensionModules
 
+    // Importable extensions do not occupy a global until the script imports them.
+    val sandboxBuiltinNames: Set<String> = buildSet {
+        addAll(scriptTopLevelApiNames())
+        addAll(scriptBuiltinModules)
+    }
+
     fun apiDeclarationModels(): List<ApiModel> = models
 
     fun findByName(name: String): List<ApiModel> = entriesByName[name] ?: emptyList()

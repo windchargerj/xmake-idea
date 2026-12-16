@@ -18,6 +18,9 @@ internal interface ProjectApiCatalog {
 
     val projectScopeKinds: List<String>
 
+    /** Globals already bound when a sandboxed module starts, including builtin module tables. */
+    val sandboxBuiltinNames: Set<String>
+
     fun apiDeclarationModels(): List<ApiModel>
 
     fun apiDeclarationSnapshot(): ApiDeclarationSnapshot

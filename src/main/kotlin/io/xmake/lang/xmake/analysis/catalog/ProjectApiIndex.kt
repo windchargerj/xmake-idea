@@ -39,6 +39,9 @@ internal class ProjectApiIndex(project: Project) : ProjectApiCatalog {
     override val projectScopeKinds: List<String>
         get() = catalogState().snapshot.environment?.projectScopeKinds.orEmpty()
 
+    override val sandboxBuiltinNames: Set<String>
+        get() = index().sandboxBuiltinNames
+
     override fun apiDeclarationModels(): List<ApiModel> = index().apiDeclarationModels()
 
     override fun apiDeclarationSnapshot(): ApiDeclarationSnapshot {

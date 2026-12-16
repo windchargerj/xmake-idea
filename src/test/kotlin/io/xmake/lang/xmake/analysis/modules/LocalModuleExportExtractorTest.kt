@@ -130,6 +130,36 @@ class LocalModuleExportExtractorTest : XMakeTestCase() {
         assertEquals(listOf("greet"), exported)
     }
 
+    fun testOnlyPreloadedModulesReserveNamesAcrossRuntimeChanges() {
+        val script = """
+            function tools() end
+            function run() end
+            function callable() end
+            function description_only() end
+        """.trimIndent()
+        val file = configureModule(script)
+        fun checkExports(vararg names: String) {
+            val fromPsi = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(file)
+            val fromText = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, script)
+            assertEquals(names.toSet(), fromPsi.map { it.name }.toSet())
+            assertEquals(names.toSet(), fromText.map { it.name }.toSet())
+        }
+
+        val runtime = XMakeApis(
+            scriptExtensionModuleApis = listOf("tools.run"),
+            scriptCallableModuleApis = listOf("callable"),
+            descriptionBuiltinModuleApis = listOf("description_only.run"),
+        )
+        publishXMakeApis(runtime)
+        checkExports("tools", "run", "callable", "description_only")
+
+        publishXMakeApis(runtime.copy(scriptBuiltinModuleApis = listOf("tools.run")))
+        checkExports("run", "callable", "description_only")
+
+        publishXMakeApis(runtime)
+        checkExports("tools", "run", "callable", "description_only")
+    }
+
     fun testIgnoresTopLevelUnderscorePrivateExports() {
         val file = configureModule(
             """
