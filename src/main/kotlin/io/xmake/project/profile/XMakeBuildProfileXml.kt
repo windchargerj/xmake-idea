@@ -4,6 +4,7 @@ import com.intellij.util.xmlb.XmlSerializer
 import com.intellij.util.xmlb.annotations.Tag
 import io.xmake.project.directory.LegacyProjectDirectory
 import io.xmake.project.toolkit.Toolkit
+import io.xmake.project.toolkit.ToolkitHostType
 import java.util.UUID
 import org.jdom.Element
 
@@ -34,8 +35,8 @@ internal object XMakeBuildProfileXml {
             profileId to PendingLegacyDirectory(optionValue(profile, TOOLKIT_ID_OPTION), directory)
         }.toMap()
 
-    /** Splits pending legacy directories into migratable ones and those whose toolkit is not
-     *  registered yet; a missing toolkit id means a local directory, which always migrates. */
+    /** Local paths need only the registration. A Linux path needs the WSL distribution
+     *  to translate it, so retain it until host discovery has supplied that mapping. */
     fun resolveLegacyWorkingDirectories(
         pending: Map<String, PendingLegacyDirectory>,
         toolkitForId: (String) -> Toolkit?,
@@ -44,10 +45,12 @@ internal object XMakeBuildProfileXml {
         val unresolved = linkedMapOf<String, PendingLegacyDirectory>()
         pending.forEach { (profileId, entry) ->
             val toolkit = entry.toolkitId?.let(toolkitForId)
-            if (entry.toolkitId == null || toolkit != null) {
-                directories += LegacyProjectDirectory(toolkit, entry.directory)
-            } else {
+            val needsDistribution = toolkit?.host?.type == ToolkitHostType.WSL &&
+                    entry.directory.startsWith('/') && !toolkit.host.hasBackend
+            if ((entry.toolkitId != null && toolkit == null) || needsDistribution) {
                 unresolved[profileId] = entry
+            } else {
+                directories += LegacyProjectDirectory(toolkit, entry.directory)
             }
         }
         return directories to unresolved

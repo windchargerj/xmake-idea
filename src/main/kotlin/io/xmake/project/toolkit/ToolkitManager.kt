@@ -92,18 +92,31 @@ class ToolkitManager(scope: CoroutineScope) :
         }
 
     /** Registered and detected installations, resolved against [project]'s hosts. */
-    fun toolkits(project: Project? = null): List<Toolkit> = toolkitsView(hostsFor(project))
+    fun toolkits(project: Project? = null): List<Toolkit> = toolkitsView(project, registrations, includeDetected = true)
 
-    private fun toolkitsView(hosts: Map<ToolkitHostType, List<ToolkitHost>>): List<Toolkit> {
-        val registered: List<Toolkit>
+    private val registrations: List<Toolkit>
+        get() = synchronized(stateLock) { registry.toolkits }
+
+    private fun toolkitsView(
+        project: Project?,
+        registered: List<Toolkit>,
+        includeDetected: Boolean = false,
+        knownHosts: Map<ToolkitHostType, List<ToolkitHost>>? = null,
+    ): List<Toolkit> {
         val detected: List<Toolkit>
         val paths: Map<ToolkitHost.Id, Set<String>>
         synchronized(stateLock) {
-            registered = registry.toolkits
             detected = detector.toolkits
             paths = detector.detectedPaths
         }
 
+        // A selector can only display hosts represented by a registration or a detection result.
+        val hosts = knownHosts ?: run {
+            val types = registered.mapTo(mutableSetOf()) { it.host.type }
+            if (includeDetected) detected.mapTo(types) { it.host.type }
+            if (types.isEmpty()) return emptyList()
+            hostsFor(project, types)
+        }
         val detectedByLocation = detected.associateBy(Toolkit::location)
         val merged = linkedMapOf<Toolkit.Location, Toolkit>()
 
@@ -128,6 +141,7 @@ class ToolkitManager(scope: CoroutineScope) :
             )
         }
 
+        if (!includeDetected) return merged.values.toList()
         detected.forEach { toolkit ->
             val known = hosts[toolkit.host.type]
             if (known != null && known.none { it.id == toolkit.host.id }) return@forEach
@@ -137,29 +151,50 @@ class ToolkitManager(scope: CoroutineScope) :
         return merged.values.toList()
     }
 
-    fun registeredToolkits(project: Project? = null): List<Toolkit> =
-        toolkits(project).filter(Toolkit::isRegistered)
+    fun registeredToolkits(project: Project? = null): List<Toolkit> {
+        val registered = registrations
+        if (registered.isEmpty()) return emptyList()
+        return toolkitsView(project, registered)
+    }
 
-    fun registeredToolkit(id: String, project: Project? = null): Toolkit? =
-        toolkits(project).firstOrNull { toolkit -> toolkit.id == id && toolkit.isRegistered }
+    fun registeredToolkit(id: String, project: Project? = null): Toolkit? {
+        val toolkit = synchronized(stateLock) { registry.find(id) } ?: return null
+        return toolkitsView(project, listOf(toolkit)).single()
+    }
 
     fun defaultToolkit(project: Project? = null): Toolkit? =
         defaultToolkitId?.let { id -> registeredToolkit(id, project) }
 
     /** The toolkit to launch when the user has not chosen one; never null. */
-    fun defaultRunnableToolkit(project: Project? = null): Toolkit =
-        defaultToolkit(project)?.takeIf { it.isAvailable && !it.requiresBackend }
-            ?: toolkits(project).firstOrNull { toolkit ->
-                toolkit.isAvailable && !toolkit.requiresBackend
-            }
+    fun defaultRunnableToolkit(project: Project? = null): Toolkit {
+        val registered = registrations.filterNot(Toolkit::requiresBackend)
+        val local = toolkitsView(
+            project, registered, includeDetected = true, knownHosts = hostsFor(project, listOf(LOCAL)),
+        ).filter { it.isAvailable && !it.requiresBackend }
+        val preferred = defaultToolkitId
+        return local.firstOrNull { it.isRegistered && it.id == preferred }
+            ?: local.firstOrNull()
             ?: PATH_FALLBACK_TOOLKIT
+    }
 
     /** The registered toolkit to preselect; null when nothing is registered. */
-    fun defaultRegisteredToolkit(project: Project? = null): Toolkit? {
-        val registered = registeredToolkits(project)
-        return defaultToolkit(project)?.takeIf(Toolkit::isAvailable)
-            ?: registered.firstOrNull(Toolkit::isAvailable)
-            ?: registered.firstOrNull()
+    fun defaultRegisteredToolkit(project: Project? = null): Toolkit? =
+        registeredToolkits(project).preferredRegistration(defaultToolkitId, Toolkit::isAvailable)
+
+    // Profile state loads inside service initialization. Discovering hosts here can pump
+    // the EDT and re-enter the same service. An unprobed registration keeps its priority.
+    internal fun initialProfileToolkitId(): String? = synchronized(stateLock) {
+        registry.preferredForProfile(detector)?.id
+    }
+
+    // Migrating a WSL path needs its distribution. Unlike cachedInstalledDistributions,
+    // lastInstalledDistributions never starts a refresh.
+    internal fun registrationForMigration(id: String): Toolkit? {
+        val toolkit = synchronized(stateLock) { registry.find(id) } ?: return null
+        if (toolkit.host.type != WSL) return toolkit
+        val distribution = ApplicationManager.getApplication().getServiceIfCreated(WslDistributionManager::class.java)
+            ?.lastInstalledDistributions?.firstOrNull { it.id == toolkit.host.backendId } ?: return toolkit
+        return toolkit.copy(host = ToolkitHost.wsl(distribution))
     }
 
     fun isRegistered(id: String): Boolean = synchronized(stateLock) { registry.find(id) != null }
@@ -189,7 +224,7 @@ class ToolkitManager(scope: CoroutineScope) :
         } ?: return null
 
         if (changed) publishToolkitsChanged()
-        return toolkitsView(hosts).firstOrNull { toolkit -> toolkit.id == registeredId && toolkit.isRegistered }
+        return toolkitsView(project, registrations, knownHosts = hosts).firstOrNull { it.id == registeredId }
     }
 
     fun unregister(id: String) {
@@ -263,21 +298,25 @@ class ToolkitManager(scope: CoroutineScope) :
     /** The hosts visible to [project]. A missing type key means the provider read failed for
      *  that type: callers keep that type's existing detection results and registered hosts and
      *  availability; an empty list means the type genuinely has no hosts. */
-    private fun hostsFor(project: Project?): Map<ToolkitHostType, List<ToolkitHost>> {
+    private fun hostsFor(
+        project: Project?,
+        types: Collection<ToolkitHostType> = ToolkitHostType.entries,
+    ): Map<ToolkitHostType, List<ToolkitHost>> {
         val effectiveProject = project?.takeUnless(Project::isDisposed)
         return buildMap {
-            put(LOCAL, listOf(ToolkitHost(LOCAL)))
-            if (WSLUtil.isSystemCompatible()) {
+            if (LOCAL in types) put(LOCAL, listOf(ToolkitHost(LOCAL)))
+            if (WSL in types && WSLUtil.isSystemCompatible()) {
                 runCancellable {
                     WslDistributionManager.getInstance().installedDistributions
                         .map { distribution -> ToolkitHost.wsl(distribution) }
                         .distinctBy(ToolkitHost::id)
                 }.onSuccess { put(WSL, it) }
                     .onFailure { Log.warn("Failed to read WSL distributions", it) }
-            } else {
+            } else if (WSL in types) {
                 put(WSL, emptyList())
             }
 
+            if (SSH !in types) return@buildMap
             val ssh = ToolkitHostExtension.forHostType(SSH)
             if (ssh == null) {
                 put(SSH, emptyList())
@@ -321,6 +360,23 @@ class ToolkitManager(scope: CoroutineScope) :
             serviceOrNull() ?: error("Failed to get ToolkitManager")
     }
 }
+
+/** Selects from registrations using only completed detection results, including empty host scans. */
+internal fun ToolkitRegistry.preferredForProfile(detector: ToolkitDetector): Toolkit? {
+    val registered = toolkits
+    if (registered.isEmpty()) return null
+    val detected = detector.toolkits.associateBy(Toolkit::location)
+    val paths = detector.detectedPaths
+    return registered.preferredRegistration(defaultToolkitId) { toolkit ->
+        if (toolkit.host.type == WSL && !WSLUtil.isSystemCompatible()) return@preferredRegistration false
+        detected[toolkit.location]?.isAvailable
+            ?: paths[toolkit.host.id]?.contains(toolkit.path)
+            ?: true
+    }
+}
+
+private inline fun List<Toolkit>.preferredRegistration(defaultId: String?, available: (Toolkit) -> Boolean): Toolkit? =
+    firstOrNull { it.id == defaultId && available(it) } ?: firstOrNull(available) ?: firstOrNull()
 
 /** Resolves a persisted toolkit host against the hosts visible to one project. */
 internal fun findToolkitHost(

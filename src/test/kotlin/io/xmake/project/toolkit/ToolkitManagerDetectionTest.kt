@@ -13,6 +13,28 @@ import kotlinx.coroutines.cancel
  *  own one answers no test. */
 class ToolkitManagerDetectionTest : BasePlatformTestCase() {
 
+    fun testInitialProfileUsesTheLatestHostScanWithoutLosingTheRegisteredDefault() {
+        val local = Toolkit(path = "/local/xmake")
+        val remote = Toolkit(host = ToolkitHost(ToolkitHostType.SSH, "dev@example.test:22"), path = "/bin/xmake")
+        val registry = ToolkitRegistry().apply {
+            register(local)
+            register(remote)
+            defaultToolkitId = remote.id
+        }
+        val detector = ToolkitDetector()
+        assertEquals(remote.id, registry.preferredForProfile(detector)?.id)
+
+        detector.apply(ToolkitDetector.DetectionResult(remote.host, emptyList(), emptySet()))
+        assertEquals(local.id, registry.preferredForProfile(detector)?.id)
+
+        val broken = remote.copy(isAvailable = false)
+        detector.apply(ToolkitDetector.DetectionResult(remote.host, listOf(broken), setOf(remote.path)))
+        assertEquals(local.id, registry.preferredForProfile(detector)?.id)
+
+        detector.apply(ToolkitDetector.DetectionResult(remote.host, listOf(remote), setOf(remote.path)))
+        assertEquals(remote.id, registry.preferredForProfile(detector)?.id)
+    }
+
     fun testABurstOfDetectSignalsDrainsThePendingProjectsOnce() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val manager = ToolkitManager(scope)

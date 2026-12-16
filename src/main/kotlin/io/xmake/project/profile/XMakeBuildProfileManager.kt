@@ -36,8 +36,7 @@ class XMakeBuildProfileManager(private val project: Project) :
     private val stateLock = Any()
     private var currentProfiles = listOf<XMakeBuildProfile>()
 
-    /** Legacy working directories whose toolkit is not registered yet; they stay in the
-     *  persisted snapshot until the toolkit appears instead of being dropped. */
+    /** Retain legacy paths until their registration and any required WSL mapping are known. */
     private var pendingLegacyDirectories: Map<String, XMakeBuildProfileXml.PendingLegacyDirectory> = emptyMap()
 
     override fun getState(): Element = synchronized(stateLock) {
@@ -48,11 +47,15 @@ class XMakeBuildProfileManager(private val project: Project) :
     }
 
     override fun noStateLoaded() {
-        val initialState = listOf(XMakeBuildProfile.createDefault(project))
+        val initialState = initialProfiles()
         synchronized(stateLock) {
             currentProfiles = initialState
+            pendingLegacyDirectories = emptyMap()
         }
     }
+
+    private fun initialProfiles(): List<XMakeBuildProfile> =
+        listOf(XMakeBuildProfile(toolkitId = ToolkitManager.getInstance().initialProfileToolkitId()))
 
     override fun loadState(state: Element) {
         // A malformed ID cannot be remapped safely because run configurations may still refer to it.
@@ -64,9 +67,7 @@ class XMakeBuildProfileManager(private val project: Project) :
         if (discardedIds.isNotEmpty()) {
             Log.warn("Discarding ${discardedIds.size} malformed or duplicate build profiles: IDs $discardedIds")
         }
-        val loadedState = loadedProfiles.ifEmpty {
-            listOf(XMakeBuildProfile.createDefault(project))
-        }
+        val loadedState = loadedProfiles.ifEmpty(::initialProfiles)
         val pendingDirectories = XMakeBuildProfileXml.readLegacyWorkingDirectories(state)
         val orphanedIds = pendingDirectories.keys - loadedState.mapTo(mutableSetOf(), XMakeBuildProfile::id)
         if (orphanedIds.isNotEmpty()) {
@@ -83,9 +84,10 @@ class XMakeBuildProfileManager(private val project: Project) :
      *  the persisted snapshot until their toolkit resolves. */
     private fun migratePendingLegacyDirectories() {
         val (migratable, claimed) = synchronized(stateLock) {
-            val (resolvable, remaining) = XMakeBuildProfileXml.resolveLegacyWorkingDirectories(pendingLegacyDirectories) { toolkitId ->
-                ToolkitManager.getInstance().registeredToolkit(toolkitId, project)
-            }
+            if (pendingLegacyDirectories.isEmpty()) return
+            val (resolvable, remaining) = XMakeBuildProfileXml.resolveLegacyWorkingDirectories(
+                pendingLegacyDirectories, ToolkitManager.getInstance()::registrationForMigration,
+            )
             val claimedEntries = pendingLegacyDirectories.filterKeys { it !in remaining }
             pendingLegacyDirectories = remaining
             resolvable to claimedEntries
