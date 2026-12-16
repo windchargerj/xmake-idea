@@ -41,7 +41,7 @@ class LuaBlockKeywordBraceMatchingTest : XMakeTestCase() {
         assertEquals(code.indexOf("repeat"), matchedBackwardBehind("repeat local ok = true <caret>until ok"))
     }
 
-    fun testEachEndMatchesTheKeywordThatOpenedsItsOwnBlock() {
+    fun testEachEndMatchesTheKeywordThatOpenedItsOwnBlock() {
         val code = """
             on_load(function(target)
                 if target then
@@ -68,11 +68,17 @@ class LuaBlockKeywordBraceMatchingTest : XMakeTestCase() {
     }
 
     fun testAWordInsideAStringIsNoBlockKeyword() {
-        assertTrue(
-            runCatching {
-                matchedBackwardBehind("""local text = "end" <caret>until""")
-            }.isFailure,
-        )
+        val file = configureXMakeLua("""local text = "end" <caret>until""")
+        val editor = myFixture.editor
+        val iterator = editor.highlighter.createIterator(myFixture.caretOffset)
+        assertFalse(BraceMatchingUtil.matchBrace(editor.document.charsSequence, file.fileType, iterator, false))
+    }
+
+    fun testRepeatIgnoresDecoyOpenersAndClosersInStringsAndComments() {
+        val code = "repeat print([=[until repeat]=]) -- until repeat\nuntil done"
+        val until = code.lastIndexOf("until")
+        assertEquals(until, matchedForwardBehind("<caret>$code"))
+        assertEquals(0, matchedBackwardBehind(code.replaceRange(until, until, "<caret>")))
     }
 
     private fun matchedForwardBehind(code: String): Int =

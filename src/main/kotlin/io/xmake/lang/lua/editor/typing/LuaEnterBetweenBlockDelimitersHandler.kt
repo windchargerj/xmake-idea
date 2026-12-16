@@ -49,76 +49,22 @@ class LuaEnterBetweenBlockDelimitersHandler(
         }
 
         val document = editor.document
-        val psiDocumentManager = PsiDocumentManager.getInstance(file.project)
-        psiDocumentManager.commitDocument(document)
+        val manager = PsiDocumentManager.getInstance(file.project)
+        manager.commitDocument(document)
 
         val offset = caretOffset.get()
-        val boundary = blockBoundaryBeforeCaretAt(file, offset, document.trimTrailingHorizontalWhitespace(offset))
-        if (boundary == null) {
-            return enterAfterForeignBlockOpenAtEndOfFile(file, editor, caretOffset, caretAdvance)
-        }
-        val baseIndent = document.lineIndentAt(boundary.openStartOffset)
-        val bodyIndent = baseIndent + indentUnit(file)
-        val leadingLineBreak = document.hasNonWhitespaceBeforeOffsetOnLine(boundary.replaceStartOffset)
-        val replacement = buildString {
-            if (leadingLineBreak) {
-                append('\n')
-            }
-            append(bodyIndent)
-            append('\n')
-            append(baseIndent)
-        }
-
-        val bodyOffset = boundary.replaceStartOffset +
-            (if (leadingLineBreak) 1 else 0) +
-            bodyIndent.length
-        return insertBodyLine(
-            file,
-            editor,
-            caretOffset,
-            caretAdvance,
-            BodyLine(boundary.replaceStartOffset, boundary.closeStartOffset, replacement, bodyOffset)
-        )
-    }
-
-    /** The platform asks the formatter for the indent of a new line only when content follows
-     *  the line break, and a line appended after the end of the file gets none. The blocks of Lua
-     *  itself are still indented there, through the incomplete statement the parser leaves. A
-     *  block xmake opens, one of its scopes, is no block to the parser: the line after
-     *  `target("x")` and Enter would start in column one. It is built here, when the caret ends
-     *  the last code of the file and the statement before it opens such a block. */
-    private fun enterAfterForeignBlockOpenAtEndOfFile(
-        file: PsiFile,
-        editor: Editor,
-        caretOffset: Ref<Int>,
-        caretAdvance: Ref<Int>,
-    ): EnterHandlerDelegate.Result {
-        val document = editor.document
-        val offset = caretOffset.get()
-        val lineEnd = document.getLineEndOffset(document.getLineNumber(offset))
-        val codeEnd = document.trimTrailingHorizontalWhitespace(offset)
-        val restOfFile = document.charsSequence.subSequence(codeEnd, document.getTextLength()).toString()
-        if (codeEnd == 0 || restOfFile.any { it != '\n' && it != '\r' && it != ' ' && it != '\t' }) {
-            return EnterHandlerDelegate.Result.Continue
-        }
-        val opener = file.findElementAt(codeEnd - 1)
-            ?.let { PsiTreeUtil.getParentOfType(it, LuaStatement::class.java, false) }
-            ?.takeIf(isForeignBlockOpener)
+        val line = bodyBetweenDelimiters(file, document, offset)
+            ?: bodyAfterForeignOpenerAtEof(file, document, offset)
             ?: return EnterHandlerDelegate.Result.Continue
 
-        val indent = document.lineIndentAt(opener.textRange.startOffset) + indentUnit(file)
-        return insertBodyLine(
-            file,
-            editor,
-            caretOffset,
-            caretAdvance,
-            BodyLine(codeEnd, lineEnd, "\n$indent", codeEnd + 1 + indent.length)
-        )
+        document.replaceString(line.replaceStartOffset, line.replaceEndOffset, line.text)
+        manager.commitDocument(document)
+        editor.caretModel.moveToOffset(line.bodyOffset)
+        caretOffset.set(line.bodyOffset)
+        caretAdvance.set(0)
+        return EnterHandlerDelegate.Result.Stop
     }
 
-    /** The line of body both branches end with: the whitespace the caret sits in swapped
-     *  for [text], the caret moved onto the body, the document recommitted so the platform
-     *  sees the new tree. */
     private data class BodyLine(
         val replaceStartOffset: Int,
         val replaceEndOffset: Int,
@@ -126,25 +72,36 @@ class LuaEnterBetweenBlockDelimitersHandler(
         val bodyOffset: Int
     )
 
-    private fun insertBodyLine(
-        file: PsiFile,
-        editor: Editor,
-        caretOffset: Ref<Int>,
-        caretAdvance: Ref<Int>,
-        line: BodyLine
-    ): EnterHandlerDelegate.Result {
-        val document = editor.document
-        document.replaceString(line.replaceStartOffset, line.replaceEndOffset, line.text)
-        PsiDocumentManager.getInstance(file.project).commitDocument(document)
-
-        editor.caretModel.moveToOffset(line.bodyOffset)
-        caretOffset.set(line.bodyOffset)
-        caretAdvance.set(0)
-        return EnterHandlerDelegate.Result.Stop
+    private fun bodyBetweenDelimiters(file: PsiFile, document: Document, offset: Int): BodyLine? {
+        val boundary = blockBoundaryBeforeCaretAt(file, document, offset) ?: return null
+        val baseIndent = document.lineIndentAt(boundary.openStartOffset)
+        val start = boundary.replaceStartOffset
+        val lineBreak = if (document.hasNonWhitespaceBeforeOffsetOnLine(start)) "\n" else ""
+        val beforeCaret = lineBreak + baseIndent + indentUnit(file)
+        return BodyLine(start, boundary.closeStartOffset, "$beforeCaret\n$baseIndent", start + beforeCaret.length)
     }
 
-    private fun blockBoundaryBeforeCaretAt(file: PsiFile, offset: Int, replaceStartOffset: Int): LuaBlockBoundary? {
+    // At EOF the formatter has no following token to indent, and Lua sees no open block
+    // after a scope-opening call such as target("x").
+    private fun bodyAfterForeignOpenerAtEof(file: PsiFile, document: Document, offset: Int): BodyLine? {
+        val codeEnd = document.trimTrailingHorizontalWhitespace(offset)
+        if (codeEnd == 0) return null
+        val rest = document.charsSequence.subSequence(codeEnd, document.textLength)
+        if (rest.any { it != '\n' && it != '\r' && it != ' ' && it != '\t' }) return null
+
+        val lastLeaf = file.findElementAt(codeEnd - 1) ?: return null
+        val opener = PsiTreeUtil.getParentOfType(lastLeaf, LuaStatement::class.java, false) ?: return null
+        if (!isForeignBlockOpener(opener)) return null
+
+        val lineEnd = document.getLineEndOffset(document.getLineNumber(offset))
+        val indent = document.lineIndentAt(opener.textRange.startOffset) + indentUnit(file)
+        return BodyLine(codeEnd, lineEnd, "\n$indent", codeEnd + 1 + indent.length)
+    }
+
+    private fun blockBoundaryBeforeCaretAt(file: PsiFile, document: Document, offset: Int): LuaBlockBoundary? {
         val closing = nextNonWhitespaceLeaf(file, offset) ?: return null
+        val closeStart = closing.textRange.startOffset
+        if (offset > closeStart) return null
         val block = blockBeforeClosingBoundary(closing) ?: return null
         val container = block.parent ?: return null
         val opening = openingBoundaryBefore(block) ?: return null
@@ -153,25 +110,29 @@ class LuaEnterBetweenBlockDelimitersHandler(
             return null
         }
 
+        // Earlier comments and statements stay in place. Left of the caret we only trim
+        // horizontal whitespace on this line; to the right the whole gap must be whitespace.
+        if (offset < opening.textRange.endOffset) return null
+        val text = document.charsSequence
+        for (index in offset until closeStart) {
+            if (!text[index].isWhitespace()) return null
+        }
+
         return LuaBlockBoundary(
             opening.textRange.startOffset,
-            replaceStartOffset,
-            closing.textRange.startOffset
+            document.trimTrailingHorizontalWhitespace(offset),
+            closeStart
         )
     }
 
     private fun blockBeforeClosingBoundary(closing: PsiElement): LuaBlock? {
         val functionBody = PsiTreeUtil.getParentOfType(closing, LuaFunctionBody::class.java, false)
-        if (functionBody != null && closing.node.elementType == tokenType(LuaLexer.END)) {
-            return functionBody.children
-                .filterIsInstance<LuaBlock>()
-                .lastOrNull { it.textRange.endOffset <= closing.textRange.startOffset }
+        val container = if (functionBody != null && closing.node.elementType == tokenType(LuaLexer.END)) {
+            functionBody
+        } else {
+            PsiTreeUtil.getParentOfType(closing, LuaStatement::class.java, false) ?: return null
         }
-
-        val statement = PsiTreeUtil.getParentOfType(closing, LuaStatement::class.java, false)
-            ?: return null
-
-        return statement.children
+        return container.children
             .filterIsInstance<LuaBlock>()
             .lastOrNull { it.textRange.endOffset <= closing.textRange.startOffset }
     }
@@ -194,8 +155,7 @@ class LuaEnterBetweenBlockDelimitersHandler(
             is LuaStatement -> when (opening.node.elementType) {
                 tokenType(LuaLexer.REPEAT) -> closing.node.elementType == tokenType(LuaLexer.UNTIL)
                 tokenType(LuaLexer.THEN) -> LUA_THEN_BLOCK_BOUNDARY_TOKENS.contains(closing.node.elementType)
-                tokenType(LuaLexer.ELSE) -> closing.node.elementType == tokenType(LuaLexer.END)
-                tokenType(LuaLexer.DO) -> closing.node.elementType == tokenType(LuaLexer.END)
+                tokenType(LuaLexer.ELSE), tokenType(LuaLexer.DO) -> closing.node.elementType == tokenType(LuaLexer.END)
                 else -> false
             }
 
@@ -208,7 +168,8 @@ class LuaEnterBetweenBlockDelimitersHandler(
         }
 
         var leaf = file.findElementAt(offset) ?: return null
-        while (leaf is PsiWhiteSpace) {
+        // From inside whitespace, nextLeaf visits the empty block before its closing keyword.
+        while (leaf is PsiWhiteSpace || (leaf is LuaBlock && leaf.textLength == 0)) {
             leaf = PsiTreeUtil.nextLeaf(leaf) ?: return null
         }
         return leaf
