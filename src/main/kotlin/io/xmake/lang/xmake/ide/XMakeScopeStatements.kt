@@ -6,9 +6,9 @@ import io.xmake.lang.lua.psi.shape.LuaCallArgumentKind
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
 import io.xmake.lang.xmake.analysis.context.ConfigurationEntryCallParser
+import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
 import io.xmake.lang.xmake.analysis.lookup.DomainRegion
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
-import io.xmake.lang.xmake.analysis.project.xmakeApi
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
@@ -23,11 +23,11 @@ internal val DomainRegion.scopeParentRoot: DomainRoot?
 
 /** Classify the spelling only. Each editor feature decides which calls it trusts. */
 internal fun LuaFunctionCall.scopeCallByName(name: String? = calleeName): DescriptionScopeCall? =
-    name?.let { DescriptionScopeCallClassifier.classify(it, project.xmakeApi.projectScopeKinds) }
+    name?.let { DescriptionScopeCallClassifier.classify(it, projectScopeKinds(this)) }
 
 internal fun LuaFunctionCall.isScopeEntryByName(): Boolean {
     val name = calleeName ?: return false
-    return DescriptionScopeCallClassifier.isStructuralEntry(name, project.xmakeApi.projectScopeKinds)
+    return DescriptionScopeCallClassifier.isStructuralEntry(name, projectScopeKinds(this))
 }
 
 private enum class ScopeOpening { INLINE, OPEN }
@@ -57,7 +57,7 @@ private fun LuaStatement.openingShape(): ScopeOpening? {
 /** The statement is the end call of a scope an earlier statement opened: `target_end()`. */
 internal fun LuaStatement.endsScope(): Boolean {
     val name = eligibleCall()?.calleeName ?: return false
-    return DescriptionScopeCallClassifier.isStructuralEnd(name, project.xmakeApi.projectScopeKinds)
+    return DescriptionScopeCallClassifier.isStructuralEnd(name, projectScopeKinds(this))
 }
 
 /** The statement makes a call that opens or closes a scope, `target("demo")` or `target_end()`. */

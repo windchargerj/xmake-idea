@@ -1,6 +1,5 @@
 package io.xmake.lang.xmake.ide.highlighting
 
-import io.xmake.lang.xmake.analysis.lookup.projectScopeKinds
 
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.editor.Editor

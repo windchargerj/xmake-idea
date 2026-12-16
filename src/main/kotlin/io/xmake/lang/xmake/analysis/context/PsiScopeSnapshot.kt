@@ -1,15 +1,14 @@
 package io.xmake.lang.xmake.analysis.context
 
 import com.intellij.openapi.application.ReadAction
-import com.intellij.openapi.project.Project
-import com.intellij.openapi.util.ModificationTracker
 import com.intellij.openapi.util.TextRange
+import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.CachedValueProvider
 import com.intellij.psi.util.CachedValuesManager
-import io.xmake.lang.xmake.analysis.lookup.projectScopeKinds
-import io.xmake.lang.xmake.language.xmakeCatalogSource
+import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
+import io.xmake.lang.xmake.analysis.project.xmakeApi
 
 /** The file's offset index plus the PSI blocks needed to scan imports. */
 internal class PsiScopeSnapshot(
@@ -24,18 +23,13 @@ internal class PsiScopeSnapshot(
 internal fun <T> PsiElement.withScopeSnapshot(query: (PsiFile, PsiScopeSnapshot) -> T): T =
     ReadAction.computeBlocking<T, RuntimeException> {
         val file = this as? PsiFile ?: containingFile ?: error("Element has no containing file")
-        val project = file.project
         val snapshot = CachedValuesManager.getCachedValue(file) {
             CachedValueProvider.Result.create(
-                XMakePsiDomainInterpreter.interpret(file, projectScopeKinds(project)),
+                XMakePsiDomainInterpreter.interpret(file, projectScopeKinds(file)),
                 file,
-                ModificationTracker { catalogRevisionStamp(project) },
+                VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
+                file.project.xmakeApi.apiModificationTracker,
             )
         }
         query(file, snapshot)
     }
-
-private fun catalogRevisionStamp(project: Project): Long {
-    val source = project.xmakeCatalogSource
-    return source.apiCatalog().revision.value xor (System.identityHashCode(source).toLong() shl 32)
-}

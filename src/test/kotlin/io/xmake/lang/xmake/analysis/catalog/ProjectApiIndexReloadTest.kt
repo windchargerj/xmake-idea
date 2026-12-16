@@ -2,14 +2,53 @@ package io.xmake.lang.xmake.analysis.catalog
 
 import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.xmake.analysis.context.xmakeScopes
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
 import io.xmake.lang.xmake.catalog.XMakeCatalogListener
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
+import io.xmake.lang.xmake.catalog.toTestCatalog
+import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.language.xmakeCatalogSource
 import io.xmake.project.language.XMakeApis
 
 class ProjectApiIndexReloadTest : XMakeTestCase() {
+
+    fun testScopeAndIndexFollowChangedPayloadEvenWhenRevisionIsReused() {
+        clearApiCatalog()
+        publishXMakeApis(XMakeApis(descriptionBuiltinApis = listOf("before_reset")))
+        val api = project.testProjectApiIndex()
+        val file = configureXMakeLua("custom_scope('demo')\ncustom_scope_end()")
+        val before = api.catalogState()
+        val scopes = file.xmakeScopes()
+        assertTrue(scopes.regions.none { it.configurationType is ConfigurationDomainType.Custom })
+
+        clearApiCatalog()
+        publishXMakeApis(XMakeApis(projectScopeKinds = listOf("custom_scope")))
+
+        val generation = api.apiModificationTracker.modificationCount
+        assertTrue(generation > before.modificationCount)
+        assertEquals(before.revision, api.catalogState().revision)
+        assertEquals(generation, api.apiDeclarationSnapshot().modificationCount)
+        assertTrue(api.findByName("before_reset").isEmpty())
+        assertTrue(file.xmakeScopes().regions.any { it.configurationType == ConfigurationDomainType.Custom("custom_scope") })
+    }
+
+    fun testSamePayloadFromReplacementSourceInvalidatesScopesAndDeclarationSnapshot() {
+        val api = project.testProjectApiIndex()
+        val file = configureXMakeLua("target('demo')")
+        val before = file.xmakeScopes()
+        val initial = api.apiDeclarationSnapshot()
+        val replacement = FakeXMakeCatalogSource()
+        replacement.publishApi(recordedApis().toTestCatalog())
+        assertEquals(project.xmakeCatalogSource.apiCatalog(), replacement.apiCatalog())
+        project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, replacement, testRootDisposable)
+
+        assertNotSame(before, file.xmakeScopes())
+        assertTrue(api.apiModificationTracker.modificationCount > initial.modificationCount)
+        assertEquals(api.apiModificationTracker.modificationCount, api.apiDeclarationSnapshot().modificationCount)
+    }
 
     fun testLookupRefreshesAfterApiReload() {
         val lookup = project.testProjectApiIndex()

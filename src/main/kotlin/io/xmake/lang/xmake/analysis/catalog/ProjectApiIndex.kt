@@ -6,7 +6,6 @@ import com.intellij.openapi.util.ModificationTracker
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
-import io.xmake.lang.xmake.analysis.lookup.projectScopeKinds
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
@@ -24,36 +23,11 @@ import io.xmake.lang.xmake.script.modules.ModulePath
 @Service(Service.Level.PROJECT)
 class ProjectApiIndex(private val project: Project) : ProjectApiSemantics {
 
-    @Volatile private var cachedState: CachedProjectApiIndex? = null
+    private val tracker = ApiCatalogTracker(project)
 
-    private val lock = Any()
+    override val apiModificationTracker: ModificationTracker get() = tracker
 
-    override val apiModificationTracker = ModificationTracker { catalogState().modificationCount }
-
-    internal fun catalogState(): CachedProjectApiIndex {
-        val source = project.xmakeCatalogSource
-        val snapshot = source.apiCatalog()
-        cachedState?.takeIf { it.matches(source, snapshot) }?.let { return it }
-
-        return synchronized(lock) {
-            // Read again once we own the lock, so an older reader cannot replace newer work.
-            val currentSource = project.xmakeCatalogSource
-            val currentSnapshot = currentSource.apiCatalog()
-            val previous = cachedState
-            if (previous != null && previous.matches(currentSource, currentSnapshot)) {
-                return@synchronized previous
-            }
-
-            // Answer from one snapshot. If it changes during the build, the next read rebuilds.
-            val state = ProjectApiModelComposition.compose(currentSnapshot)
-            CachedProjectApiIndex(
-                source = currentSource,
-                state = state,
-                index = ProjectApiModelIndex.build(state.models),
-                modificationCount = previous?.modificationCount?.let { Math.incrementExact(it) } ?: state.revision,
-            ).also { cachedState = it }
-        }
-    }
+    internal fun catalogState(): CachedProjectApiIndex = tracker.current()
 
     private fun index(): ProjectApiModelIndex = catalogState().index
 
@@ -64,7 +38,7 @@ class ProjectApiIndex(private val project: Project) : ProjectApiSemantics {
 
     // Scope discovery reads the runtime directly, without forcing a model index rebuild.
     override val projectScopeKinds: List<String>
-        get() = projectScopeKinds(project)
+        get() = catalogState().catalog?.environment?.projectScopeKinds.orEmpty()
 
     override val isProjectDescriptionLoaded: Boolean?
         get() = catalogState().catalog?.environment?.projectDescriptionLoaded
@@ -132,15 +106,46 @@ class ProjectApiIndex(private val project: Project) : ProjectApiSemantics {
         if (isBuiltinModule(identifier, context)) XMakeType.Module(ModulePath(identifier)) else null
 }
 
+/** A replacement source can reuse a revision. The selected environment can also change
+ *  while the runtime still has no answer. Neither transition requires building any models. */
+private class ApiCatalogTracker(private val project: Project) : ModificationTracker {
+    @Volatile private var latest: CachedProjectApiIndex? = null
+
+    override fun getModificationCount(): Long = current().modificationCount
+
+    fun current(): CachedProjectApiIndex {
+        val source = project.xmakeCatalogSource
+        latest?.takeIf { it.matches(source, source.apiCatalog()) }?.let { return it }
+
+        return synchronized(this) {
+            // Re-read under the lock so a slow reader cannot publish an older snapshot.
+            val current = project.xmakeCatalogSource
+            val snapshot = current.apiCatalog()
+            val previous = latest
+            if (previous != null && previous.matches(current, snapshot)) return@synchronized previous
+            val count = previous?.let { Math.incrementExact(it.modificationCount) } ?: snapshot.revision.value
+            CachedProjectApiIndex(current, snapshot, count).also { latest = it }
+        }
+    }
+}
+
 internal class CachedProjectApiIndex(
     val source: XMakeCatalogSource,
-    val state: ProjectApiCatalogState,
-    val index: ProjectApiModelIndex,
+    val runtimeCatalog: CatalogSnapshot<XMakeApiCatalog>,
     val modificationCount: Long,
 ) {
-    // A replacement source can start at the same revision as the previous one.
+    private val allowHostFallback = source.allowHostFallback
+    private val localProjectDirectory = source.localProjectDirectory
+
+    val state by lazy { ProjectApiModelComposition.compose(runtimeCatalog) }
+    val index by lazy { ProjectApiModelIndex.build(state.models) }
+
     fun matches(source: XMakeCatalogSource, snapshot: CatalogSnapshot<XMakeApiCatalog>): Boolean =
-        this.source === source && runtimeCatalog == snapshot
+        this.source === source &&
+            runtimeCatalog.revision == snapshot.revision &&
+            runtimeCatalog == snapshot &&
+            allowHostFallback == source.allowHostFallback &&
+            localProjectDirectory == source.localProjectDirectory
 
     val catalog: XMakeApiCatalog?
         get() = (runtimeCatalog as? CatalogSnapshot.Ready)?.value
@@ -148,9 +153,6 @@ internal class CachedProjectApiIndex(
     val models: List<ApiModel>
         get() = state.models
 
-    val runtimeCatalog
-        get() = state.runtimeCatalog
-
     val revision: Long
-        get() = state.revision
+        get() = runtimeCatalog.revision.value
 }

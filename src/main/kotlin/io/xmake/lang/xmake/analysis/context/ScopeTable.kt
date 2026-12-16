@@ -1,10 +1,9 @@
 package io.xmake.lang.xmake.analysis.context
 
-import io.xmake.lang.xmake.analysis.lookup.projectScopeKinds
-
 import com.intellij.psi.PsiElement
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
+import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.description.scope.XMakeConfigurationEntryCall
 
@@ -32,7 +31,7 @@ data class ScopeTable(
             val entry = ConfigurationEntryCallParser.parse(
                 calleeName,
                 argument.call,
-                projectScopeKinds(element.project),
+                projectScopeKinds(element),
             ) ?: return null
             when (entry.bodyShape) {
                 XMakeConfigurationEntryCall.BodyShape.TABLE -> Unit
