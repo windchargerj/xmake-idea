@@ -19,15 +19,89 @@ import io.xmake.lang.xmake.analysis.scopes.model.DomainEvidenceSource
 import io.xmake.lang.xmake.analysis.scopes.model.DomainRegion
 import io.xmake.lang.xmake.analysis.scopes.model.ExecutionScope
 
-/** Infer function environments from completed structural regions, including calls in other files. */
+/**
+ * A helper called under both `target` and `option` can run in either scope, even if it was
+ * defined in another file. Use the callers' scopes for its body and for branches and
+ * entry arguments that still depend on the caller.
+ */
 internal class FunctionScopePropagation(private val structure: ScopeRegions) {
     private val fileLength = structure.file.textLength
+
+    fun resolveRegions(): List<DomainRegion> {
+        if (structure.functions.isEmpty()) return structure.regions
+        return buildList {
+            for (region in structure.regions) {
+                val branches = structure.callerDependent[region]
+                add(if (branches == null) region else resolveBranches(region, branches))
+            }
+            structure.functions.mapTo(this) { function -> functionRegion(function, knownScopes(function)) }
+        }
+    }
+
+    fun argumentViews(): Map<LuaStatement, ApiLookupView> = structure.entryInputs.mapValues { (statement, input) ->
+        input.viewAt(statement.textOffset)
+    }
+
+    private fun resolveBranches(region: DomainRegion, branches: DescriptionScopeFlow): DomainRegion {
+        val view = branches.viewAt(requireNotNull(region.rangeStartOffset))
+        val evidence = if (view is ApiLookupView.UnknownCallers) DomainEvidenceSource.UNKNOWN else region.evidenceSource
+        return region.copy(lookupView = view, evidenceSource = evidence)
+    }
+
+    private fun functionRegion(function: LuaFunctionBody, callingScopes: Set<ExecutionScope>?): DomainRegion {
+        val range = function.textRange
+        val view = if (callingScopes == null) {
+            val definition = innermostRegionAt(range.startOffset) ?: structure.regions.first()
+            ApiLookupView.UnknownCallers(definition.lookupView.primary)
+        } else {
+            ApiLookupView.Callers(callingScopes.sortedWith(scopeOrder))
+        }
+        val evidence = if (callingScopes == null) DomainEvidenceSource.UNKNOWN else DomainEvidenceSource.PARSED
+        return DomainRegion(
+            location = structure.fileIdentity.toSemanticLocation(range.startOffset, range.endOffset),
+            lookupView = view,
+            evidenceSource = evidence,
+        )
+    }
+
+    private fun DescriptionScopeFlow.viewAt(offset: Int): ApiLookupView {
+        if (!inheritsCaller) return lookupView()
+        val inherited = enclosingFunction(offset)?.let(::knownScopes)
+            ?: return ApiLookupView.UnknownCallers(lookupView().primary)
+        return lookupFromCallers(inherited)
+    }
+
+    private fun knownScopes(body: LuaFunctionBody): Set<ExecutionScope>? =
+        when (val result = resolved.getValue(body)) {
+            is CallingScopes.Known -> result.scopes
+            CallingScopes.Unknown -> null
+            CallingScopes.Pending -> error("Unresolved caller after propagation")
+        }
+
+    private val resolved by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        resolveCallingScopes(reachableCallers())
+    }
 
     /** Classify each reference once, before propagating scopes through recursive calls. */
     private sealed interface Caller {
         data class InScopes(val scopes: List<ExecutionScope>) : Caller
         data class InFunction(val body: LuaFunctionBody, val branches: DescriptionScopeFlow? = null) : Caller
         data object Unknown : Caller
+    }
+
+    // Cross-file recursion belongs to the same fixed point. Read structural regions only.
+    private fun reachableCallers(): Map<LuaFunctionBody, List<Caller>> {
+        val callers = mutableMapOf<LuaFunctionBody, List<Caller>>()
+        val pending = ArrayDeque(structure.functions)
+        while (pending.isNotEmpty()) {
+            ProgressManager.checkCanceled()
+            val body = pending.removeFirst()
+            if (body in callers) continue
+            val sites = inFile(body.containingFile).callersByBody[body] ?: listOf(Caller.Unknown)
+            callers[body] = sites
+            for (site in sites) if (site is Caller.InFunction) pending += site.body
+        }
+        return callers
     }
 
     private fun inFile(source: PsiFile): FunctionScopePropagation =
@@ -110,9 +184,6 @@ internal class FunctionScopePropagation(private val structure: ScopeRegions) {
         }
     }
 
-    private fun enclosingFunction(offset: Int): LuaFunctionBody? =
-        structure.functions.lastOrNull { it.textRange.contains(offset) }
-
     private fun callerAt(call: LuaFunctionCall): Caller {
         val offset = call.textRange.startOffset
         val enclosing = enclosingFunction(offset)
@@ -130,23 +201,11 @@ internal class FunctionScopePropagation(private val structure: ScopeRegions) {
         return Caller.InScopes(region.lookupView.possibleScopes)
     }
 
+    private fun enclosingFunction(offset: Int): LuaFunctionBody? =
+        structure.functions.lastOrNull { it.textRange.contains(offset) }
+
     private fun innermostRegionAt(offset: Int): DomainRegion? =
         DomainRegionSelection.innermostAt(structure.regions, offset, fileLength)
-
-    // Cross-file recursion belongs to the same fixed point. Read structural regions only.
-    private fun reachableCallers(): Map<LuaFunctionBody, List<Caller>> {
-        val callers = mutableMapOf<LuaFunctionBody, List<Caller>>()
-        val pending = ArrayDeque(structure.functions)
-        while (pending.isNotEmpty()) {
-            ProgressManager.checkCanceled()
-            val body = pending.removeFirst()
-            if (body in callers) continue
-            val sites = inFile(body.containingFile).callersByBody[body] ?: listOf(Caller.Unknown)
-            callers[body] = sites
-            for (site in sites) if (site is Caller.InFunction) pending += site.body
-        }
-        return callers
-    }
 
     // A recursive edge can be pending while other callers still contribute evidence.
     // An unknown caller, once found, prevents a definite result.
@@ -154,10 +213,6 @@ internal class FunctionScopePropagation(private val structure: ScopeRegions) {
         data object Pending : CallingScopes
         data object Unknown : CallingScopes
         data class Known(val scopes: Set<ExecutionScope>) : CallingScopes
-    }
-
-    private val resolved by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        resolveCallingScopes(reachableCallers())
     }
 
     private fun resolveCallingScopes(callers: Map<LuaFunctionBody, List<Caller>>): Map<LuaFunctionBody, CallingScopes> {
@@ -224,56 +279,5 @@ internal class FunctionScopePropagation(private val structure: ScopeRegions) {
             }
         }
         return if (result.isEmpty()) CallingScopes.Pending else CallingScopes.Known(result)
-    }
-
-    private fun knownScopes(body: LuaFunctionBody): Set<ExecutionScope>? =
-        when (val result = resolved.getValue(body)) {
-            is CallingScopes.Known -> result.scopes
-            CallingScopes.Unknown -> null
-            CallingScopes.Pending -> error("Unresolved caller after propagation")
-        }
-
-    fun argumentViews(): Map<LuaStatement, ApiLookupView> = structure.entryInputs.mapValues { (statement, input) ->
-        input.viewAt(statement.textOffset)
-    }
-
-    private fun DescriptionScopeFlow.viewAt(offset: Int): ApiLookupView {
-        if (!inheritsCaller) return lookupView()
-        val inherited = enclosingFunction(offset)?.let(::knownScopes)
-            ?: return ApiLookupView.UnknownCallers(lookupView().primary)
-        return lookupFromCallers(inherited)
-    }
-
-    fun resolveRegions(): List<DomainRegion> {
-        if (structure.functions.isEmpty()) return structure.regions
-        return buildList {
-            for (region in structure.regions) {
-                val branches = structure.callerDependent[region]
-                add(if (branches == null) region else resolveBranches(region, branches))
-            }
-            structure.functions.mapTo(this) { function -> functionRegion(function, knownScopes(function)) }
-        }
-    }
-
-    private fun resolveBranches(region: DomainRegion, branches: DescriptionScopeFlow): DomainRegion {
-        val view = branches.viewAt(requireNotNull(region.rangeStartOffset))
-        val evidence = if (view is ApiLookupView.UnknownCallers) DomainEvidenceSource.UNKNOWN else region.evidenceSource
-        return region.copy(lookupView = view, evidenceSource = evidence)
-    }
-
-    private fun functionRegion(function: LuaFunctionBody, callingScopes: Set<ExecutionScope>?): DomainRegion {
-        val range = function.textRange
-        val view = if (callingScopes == null) {
-            val definition = innermostRegionAt(range.startOffset) ?: structure.regions.first()
-            ApiLookupView.UnknownCallers(definition.lookupView.primary)
-        } else {
-            ApiLookupView.Callers(callingScopes.sortedWith(scopeOrder))
-        }
-        val evidence = if (callingScopes == null) DomainEvidenceSource.UNKNOWN else DomainEvidenceSource.PARSED
-        return DomainRegion(
-            location = structure.fileIdentity.toSemanticLocation(range.startOffset, range.endOffset),
-            lookupView = view,
-            evidenceSource = evidence,
-        )
     }
 }
