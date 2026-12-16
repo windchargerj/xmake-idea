@@ -5,7 +5,7 @@ import com.intellij.openapi.options.SearchableConfigurable
 import com.intellij.openapi.ui.DialogPanel
 import com.intellij.ui.dsl.builder.bindSelected
 import com.intellij.ui.dsl.builder.panel
-import io.xmake.lang.xmake.analysis.arguments.XMakeDocsSignatures
+import io.xmake.lang.xmake.analysis.arguments.DocumentedSignatures
 import io.xmake.lang.xmake.language.XMakeExperimentalSettings
 
 /** What is tried out before xmake itself supports it: one switch for each source whose answer is
@@ -48,7 +48,7 @@ class XMakeExperimentalConfigurable : BoundConfigurable("Experimental"), Searcha
             "it showed before. A name that only stands for the argument (p, t) is never shown."
 
     private fun documentedCallsComment(): String {
-        val baseline = XMakeDocsSignatures.baselineVersion?.let { " Its baseline is xmake $it." }.orEmpty()
+        val baseline = DocumentedSignatures.baselineVersion?.let { " Its baseline is xmake $it." }.orEmpty()
         return "Experimental. xmake publishes no parameter metadata of its own, so an API's parameters " +
             "come from the xmake-docs snapshot bundled with the plugin.$baseline " +
             "Switched off, an API shows only what xmake itself answers: its name, where it may be called, " +

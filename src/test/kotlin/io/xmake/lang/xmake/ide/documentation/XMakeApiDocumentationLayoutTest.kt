@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.ide.documentation
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.arguments.XMakeDocsSignatures
+import io.xmake.lang.xmake.analysis.arguments.ArgumentCatalog
 import io.xmake.lang.xmake.analysis.catalog.testProjectApiIndex
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import java.awt.Color
@@ -60,7 +60,7 @@ class XMakeApiDocumentationLayoutTest : XMakeTestCase() {
         val api: ApiModel = requireNotNull(project.testProjectApiIndex().findByFullName(fullName)) {
             "Missing test API: $fullName"
         }
-        return XMakeApiDocumentationHtml.of(api, XMakeDocsSignatures.installedXMakeVersion(project))
+        return XMakeApiDocumentationHtml.of(api, ArgumentCatalog.installedVersion(project))
     }
 
     /** The width the page asks for. A `JEditorPane` derives it from its document, not from the

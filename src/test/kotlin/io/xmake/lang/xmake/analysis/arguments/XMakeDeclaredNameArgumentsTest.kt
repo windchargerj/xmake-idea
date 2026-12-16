@@ -15,7 +15,7 @@ class XMakeDeclaredNameArgumentsTest {
         assertEquals("package", XMakeDeclaredNameArguments.entryKeywordOf("add_requireconfs", null))
         assertTrue(XMakeDeclaredNameArguments.isTopLevelNameAt("add_requireconfs", 0))
         assertFalse(XMakeDeclaredNameArguments.isTopLevelNameAt("add_requireconfs", 1))
-        assertEquals(ArgumentSemantic.NONE, ArgumentSemanticRegistry.semanticsFor("add_requireconfs", 1))
+        assertEquals(ArgumentRole.NONE, ArgumentRoles.roleAt("add_requireconfs", 1))
     }
 
     @Test

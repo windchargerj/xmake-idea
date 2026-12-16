@@ -5,9 +5,9 @@ import com.intellij.platform.backend.documentation.DocumentationTargetProvider
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.arguments.XMakeDocsSignatures
-import io.xmake.lang.xmake.analysis.query.reference.ReferenceTarget
-import io.xmake.lang.xmake.analysis.query.reference.IdentifierReferenceQuery
+import io.xmake.lang.xmake.analysis.arguments.ArgumentCatalog
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierReferenceQuery
+import io.xmake.lang.xmake.analysis.identifiers.ReferenceTarget
 
 /** Quick-doc targets for catalog API calls: hover on `set_kind` shows the page
  *  [XMakeApiDocumentationHtml] builds for the API. */
@@ -28,7 +28,7 @@ internal class XMakeCatalogDocumentationTargetsProvider : DocumentationTargetPro
             as? ReferenceTarget.Api)?.api
             ?: return emptyList()
         return listOf(
-            XMakeApiDocumentationTarget(api, XMakeDocsSignatures.installedXMakeVersion(file.project), file.project)
+            XMakeApiDocumentationTarget(api, ArgumentCatalog.installedVersion(file.project), file.project)
         )
     }
 }

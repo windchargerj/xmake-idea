@@ -3,37 +3,37 @@ package io.xmake.lang.xmake.analysis.arguments
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.xmake.analysis.calls.InstancePropertyCall
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
-import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.analysis.inference.receiver.MemberReceiverTypeInference
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
-import io.xmake.lang.xmake.analysis.project.xmakeApi
-import io.xmake.lang.xmake.analysis.resolution.identifier.qualifiedApiSelector
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierResolution
+import io.xmake.lang.xmake.analysis.scopes.LookupContext
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull
 import io.xmake.lang.xmake.language.XMakeFile
 
-/** Parser recovery can leave the callee uncertain. A name alone only supports a documentation lookup. */
-internal sealed interface UnqualifiedCallCandidate {
+/** Only allow a name-only lookup while the runtime catalog is unavailable. */
+internal sealed interface UnqualifiedCall {
     val name: String
     val scopeName: String?
 
-    data class ApiMatch(
+    data class Resolved(
         override val name: String,
         override val scopeName: String?,
         val api: ApiModel,
-    ) : UnqualifiedCallCandidate
+    ) : UnqualifiedCall
 
-    data class DocumentationFallback(
+    data class DocumentationOnly(
         override val name: String,
         override val scopeName: String?,
-    ) : UnqualifiedCallCandidate
+    ) : UnqualifiedCall
 }
 
-internal fun LuaFunctionCall.unqualifiedCallCandidate(
+internal fun LuaFunctionCall.lookupUnqualifiedCall(
     unknownCallersFallback: ApiLookupView? = null,
-): UnqualifiedCallCandidate? {
+): UnqualifiedCall? {
     val callee = calledFunction ?: return null
     if (!isXMakeCallCandidate()) return null
     val lookup = when (val context = LookupContext.forIdentifier(callee)) {
@@ -41,17 +41,17 @@ internal fun LuaFunctionCall.unqualifiedCallCandidate(
         else -> context
     }
     val scopeName = lookup.commonDescriptionApiScopeKind?.toDescriptionKeywordOrNull()
-    val semantics = project.xmakeApi
-    val api = semantics.findUnqualifiedApi(
+    val analysis = project.xmakeAnalysis
+    val api = analysis.names.findUnqualifiedApi(
         name = callee.name,
         context = lookup,
         file = containingFile as? XMakeFile,
         place = callee,
     )
     return when {
-        api != null -> UnqualifiedCallCandidate.ApiMatch(callee.name, scopeName, api)
-        semantics.isRuntimeCatalogReady -> null
-        else -> UnqualifiedCallCandidate.DocumentationFallback(callee.name, scopeName)
+        api != null -> UnqualifiedCall.Resolved(callee.name, scopeName, api)
+        analysis.catalog.isRuntimeCatalogReady -> null
+        else -> UnqualifiedCall.DocumentationOnly(callee.name, scopeName)
     }
 }
 
@@ -65,8 +65,8 @@ internal fun InstancePropertyCall.instanceScopeName(context: ApiLookupView = Loo
 internal fun LuaFunctionCall.resolveMemberApi(): ApiModel? {
     val function = calledFunction ?: return null
     val context = LookupContext.forIdentifier(function)
-    val selector = function.qualifiedApiSelector(context) ?: return null
-    return when (val resolution = project.xmakeApi.resolveQualifiedSelector(selector, context)) {
+    val selector = IdentifierResolution(function, context).qualifiedApiSelector() ?: return null
+    return when (val resolution = project.xmakeAnalysis.catalog.resolveQualifiedSelector(selector, context)) {
         is ApiResolutionResult.Resolved -> resolution.api
         is ApiResolutionResult.NotFound -> null
     }

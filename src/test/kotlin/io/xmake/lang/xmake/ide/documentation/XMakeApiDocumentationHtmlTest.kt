@@ -1,9 +1,10 @@
 package io.xmake.lang.xmake.ide.documentation
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.arguments.XMakeDocsSignatures
+import io.xmake.lang.xmake.analysis.arguments.ArgumentCatalog
+import io.xmake.lang.xmake.analysis.arguments.DocumentedSignatures
 import io.xmake.lang.xmake.analysis.catalog.testProjectApiIndex
-import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.project.language.XMakeApiParamSignature
 
@@ -113,7 +114,7 @@ class XMakeApiDocumentationHtmlTest : XMakeTestCase() {
     }
 
     fun testAnEntryThatOnlyNamesItsParametersHasNoSection() {
-        val api = requireNotNull(project.xmakeApi.findByName("target_end").firstOrNull()) { "Missing test API: target_end" }
+        val api = requireNotNull(project.xmakeAnalysis.catalog.findByName("target_end").firstOrNull()) { "Missing test API: target_end" }
 
         assertEquals(
             "<div class='definition'><p><code>target_end()</code></p></div>" +
@@ -136,7 +137,7 @@ class XMakeApiDocumentationHtmlTest : XMakeTestCase() {
         )
         val api = api("target:fileconfig")
 
-        val html = XMakeApiDocumentationHtml.of(api, XMakeDocsSignatures.installedXMakeVersion(project), project)
+        val html = XMakeApiDocumentationHtml.of(api, ArgumentCatalog.installedVersion(project), project)
 
         assertTrue(html, html.startsWith("<div class='definition'><p><code>fileconfig(sourcefile, opt)</code></p></div>"))
         assertTrue(html, "source: xmake runtime · ${api.displayText}</p>" in html)
@@ -147,7 +148,7 @@ class XMakeApiDocumentationHtmlTest : XMakeTestCase() {
     fun testThePageNamesTheXmakeItsSnapshotTranscribes() {
         val api = api("target.set_strip")
 
-        assertTrue(page(api).contains("source: xmake-docs snapshot for xmake ${XMakeDocsSignatures.baselineVersion} · ${api.displayText}"))
+        assertTrue(page(api).contains("source: xmake-docs snapshot for xmake ${DocumentedSignatures.baselineVersion} · ${api.displayText}"))
     }
 
     fun testTextIsEscapedAndKeepsItsCodeSpans() {
@@ -158,11 +159,11 @@ class XMakeApiDocumentationHtmlTest : XMakeTestCase() {
     }
 
     private fun documentedSource(api: ApiModel): String =
-        "source: xmake-docs snapshot for xmake ${XMakeDocsSignatures.baselineVersion} · ${api.displayText}"
+        "source: xmake-docs snapshot for xmake ${DocumentedSignatures.baselineVersion} · ${api.displayText}"
 
     private fun api(fullName: String): ApiModel =
         requireNotNull(project.testProjectApiIndex().findByFullName(fullName)) { "Missing test API: $fullName" }
 
     private fun page(api: ApiModel): String =
-        XMakeApiDocumentationHtml.of(api, XMakeDocsSignatures.installedXMakeVersion(project))
+        XMakeApiDocumentationHtml.of(api, ArgumentCatalog.installedVersion(project))
 }

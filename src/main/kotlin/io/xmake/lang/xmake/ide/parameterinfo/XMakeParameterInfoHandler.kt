@@ -9,12 +9,10 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaArgs
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
-import io.xmake.lang.xmake.analysis.arguments.XMakeApiParameter
-import io.xmake.lang.xmake.analysis.arguments.XMakeApiSignatures
+import io.xmake.lang.xmake.analysis.arguments.ApiParameter
+import io.xmake.lang.xmake.analysis.arguments.ApiSignatures
 
-/** Ctrl+P inside an API call lists the call's parameters with the type xmake-docs
- *  gives each (`kind: string`), else the shape of the API's xmake type, and
- *  highlights the argument under the caret. */
+/** Show the call signature and highlight the parameter under the caret. */
 class XMakeParameterInfoHandler : ParameterInfoHandler<LuaFunctionCall, String> {
 
     override fun findElementForParameterInfo(context: CreateParameterInfoContext): LuaFunctionCall? {
@@ -42,8 +40,8 @@ class XMakeParameterInfoHandler : ParameterInfoHandler<LuaFunctionCall, String> 
         }
         // An array parameter is the one every argument after it is passed to.
         val argument = argumentList.arguments.count { it.textRange.endOffset < context.offset }
-        val parameters = XMakeCallParameters.of(argumentList)
-        val parameter = XMakeApiSignatures.parameterAt(parameters, argument)
+        val parameters = CallParameters.of(argumentList)
+        val parameter = ApiSignatures.parameterAt(parameters, argument)
         context.setCurrentParameter(parameter?.let { chosen -> parameters.indexOfFirst { it === chosen } } ?: argument)
     }
 
@@ -52,25 +50,19 @@ class XMakeParameterInfoHandler : ParameterInfoHandler<LuaFunctionCall, String> 
         context.setUIComponentEnabled(true)
     }
 
-    /** The innermost call the caret is on: the one whose argument list or name
-     *  holds it. */
     private fun callAt(file: PsiFile, offset: Int): LuaFunctionCall? =
         LuaPsiVisibleLeaves.atOffset(file, offset)
             ?.let { PsiTreeUtil.getParentOfType(it, LuaFunctionCall::class.java, false) }
             ?.takeIf { holdsCaret(it, offset) }
 
-    /** Whether the caret at [offset] is on [call]: from its name to the end of
-     *  its argument list. A list the user has not closed yet ends on the line
-     *  break after its last argument, where the caret is on that argument still;
-     *  a closed list ends at its `)`, and a caret on what follows is outside. */
+    // An unfinished call keeps its hint at the end of the last argument.
     private fun holdsCaret(call: LuaFunctionCall, offset: Int): Boolean {
         val end = call.textRange.endOffset
         return call.textRange.contains(offset) ||
             (offset == end && PsiTreeUtil.getDeepestLast(call).text != ")")
     }
 
-    /** The argument list of [call] the hint is about: the one holding the caret,
-     *  else the call's own, for a caret on its name. */
+    // Use the call arguments even when the caret is on the callee name.
     private fun argumentListAt(file: PsiFile, offset: Int, call: LuaFunctionCall): LuaArgs? {
         LuaPsiVisibleLeaves.atOffset(file, offset)
             ?.let { PsiTreeUtil.getParentOfType(it, LuaArgs::class.java, false) }
@@ -79,10 +71,8 @@ class XMakeParameterInfoHandler : ParameterInfoHandler<LuaFunctionCall, String> 
         return PsiTreeUtil.findChildOfType(call, LuaArgs::class.java)
     }
 
-    /** One entry per parameter of the API the argument list at the caret invokes, `kind: string`;
-     *  empty when nothing is known about the callee (a user function), so no hint is shown. */
     private fun parametersAt(file: PsiFile, offset: Int, call: LuaFunctionCall): List<String> =
         argumentListAt(file, offset, call)?.let { list ->
-            XMakeCallParameters.of(list).map(XMakeApiParameter::label)
+            CallParameters.of(list).map(ApiParameter::label)
         } ?: emptyList()
 }

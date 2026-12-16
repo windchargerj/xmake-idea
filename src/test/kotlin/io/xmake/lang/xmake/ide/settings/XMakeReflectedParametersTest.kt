@@ -8,11 +8,11 @@ import com.intellij.testFramework.utils.parameterInfo.MockUpdateParameterInfoCon
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaArgs
 import io.xmake.lang.lua.psi.LuaFunctionCall
-import io.xmake.lang.xmake.analysis.arguments.XMakeApiSignatures
+import io.xmake.lang.xmake.analysis.arguments.ApiSignatures
 import io.xmake.lang.xmake.analysis.catalog.testProjectApiIndex
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.ide.completion.api.toApiCompletionEntry
-import io.xmake.lang.xmake.ide.parameterinfo.XMakeCallParameters
+import io.xmake.lang.xmake.ide.parameterinfo.CallParameters
 import io.xmake.lang.xmake.ide.parameterinfo.XMakeParameterInfoHandler
 import io.xmake.lang.xmake.ide.parameterinfo.XMakeParameterNameHintsProvider
 import io.xmake.lang.xmake.language.XMakeExperimentalSettings
@@ -47,7 +47,7 @@ class XMakeReflectedParametersTest : XMakeTestCase() {
             hintsOf(HOOK_WITH_FILECONFIG),
         )
         assertEquals("(sourcefile, opt)", api("target:fileconfig").toApiCompletionEntry(project = project).signature)
-        assertEquals("fileconfig(sourcefile, opt)", XMakeApiSignatures.render(project, api("target:fileconfig")))
+        assertEquals("fileconfig(sourcefile, opt)", ApiSignatures.render(project, api("target:fileconfig")))
     }
 
     fun testAFunctionOfABuiltinModuleIsNamedTheSameWay() {
@@ -90,7 +90,7 @@ class XMakeReflectedParametersTest : XMakeTestCase() {
 
         assertTrue(parametersOf(call).isEmpty())
         assertEquals("()", api("target:name").toApiCompletionEntry(project = project).signature)
-        assertEquals("name()", XMakeApiSignatures.render(project, api("target:name")))
+        assertEquals("name()", ApiSignatures.render(project, api("target:name")))
         assertEquals(mapOf("\"core\"" to "name"), hintsOf("""target("core") on_load(function (target) target:name() end) target_end()"""))
     }
 
@@ -104,10 +104,10 @@ class XMakeReflectedParametersTest : XMakeTestCase() {
     fun testAVariadicMethodKeepsItsFixedNameAndTakesTheRest() {
         publishReflection()
 
-        val parameters = XMakeApiSignatures.parameters(project, api("target:set")).orEmpty()
+        val parameters = ApiSignatures.parameters(project, api("target:set")).orEmpty()
 
         assertEquals(listOf("name", "..."), parameters.map { it.name })
-        assertTrue(XMakeApiSignatures.parameterAt(parameters, 3)?.takesTheRest == true)
+        assertTrue(ApiSignatures.parameterAt(parameters, 3)?.takesTheRest == true)
         assertEquals("(name, ...)", api("target:set").toApiCompletionEntry(project = project).signature)
     }
 
@@ -118,7 +118,7 @@ class XMakeReflectedParametersTest : XMakeTestCase() {
             mapOf("\"core\"" to "name", "\"x86_64\"" to "arch"),
             hintsOf("""target("core") on_load(function (target) target:is_arch("x86_64") end) target_end()"""),
         )
-        assertEquals("is_arch(arch...: string)", XMakeApiSignatures.render(project, api("target:is_arch")))
+        assertEquals("is_arch(arch...: string)", ApiSignatures.render(project, api("target:is_arch")))
     }
 
     fun testTheRestIsLeftUnnamedWhereNothingNamesIt() {
@@ -128,7 +128,7 @@ class XMakeReflectedParametersTest : XMakeTestCase() {
             mapOf("\"core\"" to "name"),
             hintsOf("""target("core") on_load(function (target) target:installdir("opt") end) target_end()"""),
         )
-        assertEquals("installdir(...)", XMakeApiSignatures.render(project, api("target:installdir")))
+        assertEquals("installdir(...)", ApiSignatures.render(project, api("target:installdir")))
     }
 
     fun testAReceiverThatIsNoInstanceNamesNothing() {
@@ -149,8 +149,8 @@ class XMakeReflectedParametersTest : XMakeTestCase() {
         listOf("target:fileconfig", "io.open", "target:name", "target:set").forEach { fullName ->
             assertEquals(
                 fullName,
-                XMakeApiSignatures.parameters(api(fullName)).orEmpty(),
-                XMakeApiSignatures.parameters(project, api(fullName)).orEmpty(),
+                ApiSignatures.parameters(api(fullName)).orEmpty(),
+                ApiSignatures.parameters(project, api(fullName)).orEmpty(),
             )
             assertEquals(
                 fullName,
@@ -199,7 +199,7 @@ class XMakeReflectedParametersTest : XMakeTestCase() {
         PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java).toList()
 
     private fun parametersOf(call: LuaFunctionCall): List<String> =
-        XMakeCallParameters.of(PsiTreeUtil.findChildOfType(call, LuaArgs::class.java)!!).map { it.name }
+        CallParameters.of(PsiTreeUtil.findChildOfType(call, LuaArgs::class.java)!!).map { it.name }
 
     /** The parameter names drawn in front of the arguments, by argument text. */
     private fun hintsOf(code: String): Map<String, String> {

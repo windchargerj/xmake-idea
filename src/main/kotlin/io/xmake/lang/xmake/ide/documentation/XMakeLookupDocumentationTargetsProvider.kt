@@ -4,9 +4,9 @@ import com.intellij.codeInsight.lookup.LookupElement
 import com.intellij.platform.backend.documentation.DocumentationTarget
 import com.intellij.platform.backend.documentation.LookupElementDocumentationTargetProvider
 import com.intellij.psi.PsiFile
-import io.xmake.lang.xmake.analysis.arguments.XMakeDocsSignatures
+import io.xmake.lang.xmake.analysis.arguments.ArgumentCatalog
 import io.xmake.lang.xmake.analysis.lookup.ApiContextualAvailability
-import io.xmake.lang.xmake.analysis.context.LookupContext
+import io.xmake.lang.xmake.analysis.scopes.LookupContext
 import io.xmake.lang.xmake.ide.completion.api.ApiCompletionEntry
 
 /** Quick-doc targets for the APIs offered in the completion lookup: selecting
@@ -19,6 +19,6 @@ internal class XMakeLookupDocumentationTargetsProvider : LookupElementDocumentat
         if (!ApiContextualAvailability.isAvailable(entry.api, view)) return null
 
         val project = file.project
-        return XMakeApiDocumentationTarget(entry.api, XMakeDocsSignatures.installedXMakeVersion(project), project)
+        return XMakeApiDocumentationTarget(entry.api, ArgumentCatalog.installedVersion(project), project)
     }
 }

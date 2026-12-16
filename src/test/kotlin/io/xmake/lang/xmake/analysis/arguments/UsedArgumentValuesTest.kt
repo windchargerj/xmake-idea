@@ -6,9 +6,7 @@ import io.xmake.lang.XMakeTestCase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 
-/** The values a project's description files pass to an argument: read from every file the
- *  description loads, in the order xmake loads them, one walk per question. */
-class XMakeUsedArgumentValuesTest : XMakeTestCase() {
+class UsedArgumentValuesTest : XMakeTestCase() {
 
     fun testCollectWalksEveryDescriptionFileTheProjectLoads() {
         code {
@@ -24,12 +22,12 @@ class XMakeUsedArgumentValuesTest : XMakeTestCase() {
 
             assertEquals(
                 listOf("all", "none"),
-                XMakeUsedArgumentValues.collect(place, "set_warnings", "target", 0),
+                UsedArgumentValues.collect(place, "set_warnings", "target", 0),
             )
         }
     }
 
-    fun testQuestionForOneScopeIgnoresCallsInAnotherScope() {
+    fun testValuesAreIsolatedByScope() {
         code {
             """
             target("demo")
@@ -42,12 +40,12 @@ class XMakeUsedArgumentValuesTest : XMakeTestCase() {
         }.editor {
             val place = identifiers("set_kind").first()
 
-            assertEquals(listOf("binary"), XMakeUsedArgumentValues.collect(place, "set_kind", "target", 0))
-            assertEquals(listOf("library"), XMakeUsedArgumentValues.collect(place, "set_kind", "package", 0))
+            assertEquals(listOf("binary"), UsedArgumentValues.collect(place, "set_kind", "target", 0))
+            assertEquals(listOf("library"), UsedArgumentValues.collect(place, "set_kind", "package", 0))
         }
     }
 
-    fun testTheSameQuestionWalksTheDescriptionFilesOnce() {
+    fun testRepeatedLookupsReuseCachedValues() {
         code {
             file("sub/xmake.lua", """target("app") set_warnings("none") target_end()""")
             """
@@ -59,13 +57,13 @@ class XMakeUsedArgumentValuesTest : XMakeTestCase() {
         }.editor {
             val place = identifiers("set_warnings").first()
 
-            val first = XMakeUsedArgumentValues.collect(place, "set_warnings", "target", 0)
-            val second = XMakeUsedArgumentValues.collect(place, "set_warnings", "target", 0)
+            val first = UsedArgumentValues.collect(place, "set_warnings", "target", 0)
+            val second = UsedArgumentValues.collect(place, "set_warnings", "target", 0)
             assertSame(first, second)
         }
     }
 
-    fun testEveryValueARestParameterTakesIsReadFromItsPositionOn() {
+    fun testVariadicParameterIncludesTrailingArguments() {
         code {
             file("sub/xmake.lua", """target("app") set_languages("cxx17", "c99") target_end()""")
             """
@@ -79,7 +77,7 @@ class XMakeUsedArgumentValuesTest : XMakeTestCase() {
 
             assertEquals(
                 listOf("c", "c++", "cxx17", "c99"),
-                XMakeUsedArgumentValues.collect(place, "set_languages", "target", 0),
+                UsedArgumentValues.collect(place, "set_languages", "target", 0),
             )
         }
     }
@@ -95,7 +93,7 @@ class XMakeUsedArgumentValuesTest : XMakeTestCase() {
             """.trimIndent()
         }.editor {
             val place = identifiers("set_warnings").first()
-            assertEquals(listOf("all", "none"), XMakeUsedArgumentValues.collect(place, "set_warnings", "target", 0))
+            assertEquals(listOf("all", "none"), UsedArgumentValues.collect(place, "set_warnings", "target", 0))
 
             val included = projectFile("sub/xmake.lua")
             val document = requireNotNull(PsiDocumentManager.getInstance(project).getDocument(included))
@@ -106,7 +104,7 @@ class XMakeUsedArgumentValuesTest : XMakeTestCase() {
 
             assertEquals(
                 listOf("all", "verbose"),
-                XMakeUsedArgumentValues.collect(place, "set_warnings", "target", 0),
+                UsedArgumentValues.collect(place, "set_warnings", "target", 0),
             )
         }
     }

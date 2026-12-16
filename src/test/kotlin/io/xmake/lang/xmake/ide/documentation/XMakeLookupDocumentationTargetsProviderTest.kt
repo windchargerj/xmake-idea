@@ -4,7 +4,7 @@ import com.intellij.codeInsight.lookup.LookupElementBuilder
 import com.intellij.platform.backend.documentation.DocumentationResult
 import com.intellij.platform.backend.documentation.LookupElementDocumentationTargetProvider
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.ide.completion.api.ApiCompletionEntry
 import io.xmake.lang.xmake.ide.completion.api.ApiCompletionInsertKind
 import io.xmake.lang.xmake.ide.completion.api.toApiCompletionEntry
@@ -68,7 +68,7 @@ class XMakeLookupDocumentationTargetsProviderTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val offered = project.xmakeApi.findByName("add").single { it.fullName == "target:add" }
+        val offered = project.xmakeAnalysis.catalog.findByName("add").single { it.fullName == "target:add" }
         val offset = file.text.indexOf("add(")
         val target = provider.documentationTarget(
             file,
@@ -101,7 +101,7 @@ class XMakeLookupDocumentationTargetsProviderTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val offered = project.xmakeApi.findByName("fileconfig").single { it.fullName == "target:fileconfig" }
+        val offered = project.xmakeAnalysis.catalog.findByName("fileconfig").single { it.fullName == "target:fileconfig" }
         val offset = file.text.indexOf("fileconfig(")
         val target = provider.documentationTarget(
             file,
@@ -117,7 +117,7 @@ class XMakeLookupDocumentationTargetsProviderTest : XMakeTestCase() {
 
     /** The API of the option scope that carries [name]. */
     private fun offered(name: String): LookupElementBuilder {
-        val api = project.xmakeApi.apiDeclarationModels().single { it.name == name && it.displayText == "option" }
+        val api = project.xmakeAnalysis.catalog.apiDeclarationModels().single { it.name == name && it.displayText == "option" }
         return XMakeLookupElementFactory.completion(
             XMakeCompletionCandidate.Api(
                 ApiCompletionEntry(api, insertKind = ApiCompletionInsertKind.CALL_WITH_PARENTHESES)

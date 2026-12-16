@@ -19,7 +19,7 @@ class XMakeParameterNameHintsProvider : InlayParameterHintsProvider {
         val call = element as? LuaFunctionCall ?: return emptyList()
         val argumentList = PsiTreeUtil.findChildOfType(call, LuaArgs::class.java) ?: return emptyList()
         val arguments = argumentList.arguments
-        val signature = XMakeCallParameters.resolve(argumentList) ?: return emptyList()
+        val signature = CallParameters.resolve(argumentList) ?: return emptyList()
         val parameters = signature.parameters.map { it.name }
         return (signature.firstValueIndex until arguments.size)
             .filter { it < parameters.size && parameters[it] != REST }
@@ -30,7 +30,7 @@ class XMakeParameterNameHintsProvider : InlayParameterHintsProvider {
     override fun getHintInfo(element: PsiElement, file: PsiFile): HintInfo? {
         val call = element as? LuaFunctionCall ?: return null
         val argumentList = PsiTreeUtil.findChildOfType(call, LuaArgs::class.java) ?: return null
-        val signature = XMakeCallParameters.resolve(argumentList) ?: return null
+        val signature = CallParameters.resolve(argumentList) ?: return null
         if (signature.parameters.isEmpty()) return null
         return HintInfo.MethodInfo(signature.name, signature.parameters.map { it.name })
     }

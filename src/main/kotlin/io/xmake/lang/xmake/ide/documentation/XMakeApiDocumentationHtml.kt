@@ -2,9 +2,9 @@ package io.xmake.lang.xmake.ide.documentation
 
 import com.intellij.openapi.project.Project
 import com.intellij.xml.util.XmlStringUtil
-import io.xmake.lang.xmake.analysis.arguments.XMakeApiSignatures
-import io.xmake.lang.xmake.analysis.arguments.XMakeDocsParameter
-import io.xmake.lang.xmake.analysis.arguments.XMakeDocsSignatures
+import io.xmake.lang.xmake.analysis.arguments.ApiSignatures
+import io.xmake.lang.xmake.analysis.arguments.DocumentedParameter
+import io.xmake.lang.xmake.analysis.arguments.DocumentedSignatures
 import io.xmake.lang.xmake.catalog.api.ApiModel
 
 /** The quick-doc page of an API: its call signature, then what xmake-docs states
@@ -13,8 +13,8 @@ import io.xmake.lang.xmake.catalog.api.ApiModel
 internal object XMakeApiDocumentationHtml {
 
     fun of(api: ApiModel, xmakeVersion: String?, project: Project? = null): String {
-        val docs = XMakeDocsSignatures.forApi(api)
-        val useDocumentedValues = XMakeDocsSignatures.allowed(XMakeDocsSignatures.Fact.VALUE, xmakeVersion)
+        val docs = DocumentedSignatures.forApi(api)
+        val useDocumentedValues = DocumentedSignatures.allowed(DocumentedSignatures.Fact.VALUE, xmakeVersion)
         val enums = if (useDocumentedValues) docs?.enums.orEmpty() else emptyMap()
         val options = if (useDocumentedValues) docs?.options.orEmpty() else emptyList()
         val sections = listOfNotNull(
@@ -24,7 +24,7 @@ internal object XMakeApiDocumentationHtml {
         )
         return buildString {
             append("<div class='definition'><p><code>")
-                .append(text(XMakeApiSignatures.render(project, api) ?: api.fullName))
+                .append(text(ApiSignatures.render(project, api) ?: api.fullName))
             docs?.returns?.let { append(": ").append(text(it)) }
             append("</code></p></div>")
             docs?.summary?.let { append("<p>").append(text(it)).append("</p>") }
@@ -42,14 +42,14 @@ internal object XMakeApiDocumentationHtml {
     /** Where the page's facts come from. A snapshot of the documentation is stated with the
      *  xmake it transcribes: a value it lists is offered only to an xmake at least as new. */
     private fun documentedSource(): String =
-        XMakeDocsSignatures.baselineVersion?.let { "xmake-docs snapshot for xmake $it" } ?: "xmake-docs snapshot"
+        DocumentedSignatures.baselineVersion?.let { "xmake-docs snapshot for xmake $it" } ?: "xmake-docs snapshot"
 
     private fun runtimeSource(): String =
         "xmake runtime"
 
     /** One paragraph per parameter: its name and type, then its description and the values
      *  xmake-docs lists for it. */
-    private fun paragraph(parameters: List<XMakeDocsParameter>, values: Map<String, List<String>>): String =
+    private fun paragraph(parameters: List<DocumentedParameter>, values: Map<String, List<String>>): String =
         buildString {
             for (parameter in parameters) {
                 append("<p><code>").append(text(parameter.name)).append("</code>")
