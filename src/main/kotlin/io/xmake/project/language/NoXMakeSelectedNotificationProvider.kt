@@ -9,7 +9,7 @@ import com.intellij.ui.EditorNotificationPanel
 import com.intellij.ui.EditorNotificationProvider
 import io.xmake.actions.EditXMakeBuildProfilesAction
 import io.xmake.actions.editBuildProfilesActionText
-import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import java.util.function.Function
 import javax.swing.JComponent

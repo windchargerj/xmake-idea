@@ -28,8 +28,8 @@ import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.newvfs.events.VFileContentChangeEvent
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent
 import com.intellij.util.Alarm
-import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
 import io.xmake.project.directory.XMakeBuildDirectoryExclusions
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 import io.xmake.utils.notify
 import java.io.File
 import java.util.concurrent.locks.ReentrantLock

@@ -26,12 +26,12 @@ import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import io.xmake.build.XMakeBuildTask
 import io.xmake.build.XMakeBuildTaskExecution
-import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
 import io.xmake.native.hasNativeModel
 import io.xmake.project.directory.xmakeProjectDirectories
 import io.xmake.project.toolkit.ToolkitHost
 import io.xmake.project.toolkit.ToolkitHostType
 import io.xmake.run.target.activeOrSingleXMakeBuildProfile
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 import io.xmake.utils.execute.createProcess
 import java.io.IOException
 import java.nio.file.Files

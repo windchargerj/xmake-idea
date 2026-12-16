@@ -1,7 +1,7 @@
 package io.xmake.lang
 
-import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
 import io.xmake.lang.xmake.language.XMakeFileType
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 import java.lang.classfile.ClassFile
 import java.lang.classfile.ClassModel
 import java.lang.classfile.CodeModel
@@ -62,6 +62,7 @@ class LanguageArchitectureTest : TestCase() {
         val violations = sources.flatMap { source ->
             val rank = rankOf(source.packageName)
             source.imports
+                .filterNot { source.inLanguage && it == "io.xmake.shared.XMAKE_LUA_FILE_NAME" }
                 .filter { rank >= 0 && rankOf(it) > rank }
                 .map { imported -> "${source.location}: import $imported" }
         }

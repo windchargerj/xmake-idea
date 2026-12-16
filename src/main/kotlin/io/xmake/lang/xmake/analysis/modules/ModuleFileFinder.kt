@@ -4,7 +4,7 @@ import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
-import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 import java.io.File
 import java.io.IOException
 

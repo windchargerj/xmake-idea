@@ -19,7 +19,7 @@ import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.Declar
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.ResolvedReference
 import io.xmake.lang.xmake.analysis.location.storedFileOrNull
 import io.xmake.lang.xmake.analysis.project.xmakeApi
-import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 
 /** Repeated loads share the same PSI but may give each string a different namespace. */
 internal class ProjectDeclarationIndex internal constructor(

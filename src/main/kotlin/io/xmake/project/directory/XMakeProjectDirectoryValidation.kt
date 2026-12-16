@@ -3,7 +3,7 @@ package io.xmake.project.directory
 import com.intellij.execution.configurations.RuntimeConfigurationError
 import com.intellij.openapi.project.Project
 import com.intellij.util.IncorrectOperationException
-import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 import io.xmake.utils.path.WorkingDirectoryResolver
 import io.xmake.utils.path.requireExistingLocalDirectory
 import java.nio.file.Files

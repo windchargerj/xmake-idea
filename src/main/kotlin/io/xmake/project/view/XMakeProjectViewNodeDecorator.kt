@@ -26,8 +26,8 @@ import com.intellij.ide.projectView.ProjectViewNode
 import com.intellij.ide.projectView.ProjectViewNodeDecorator
 import com.intellij.ui.LayeredIcon
 import io.xmake.icons.XMakeIcons
-import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
 import io.xmake.native.hasNativeModel
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 
 /** Marks a linked project's xmake.lua in the project tree only: the editor tab and every
  *  other surface keep the plain brand icon, the way the platform marks source roots in

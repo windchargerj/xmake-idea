@@ -24,7 +24,7 @@ import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.fileTypes.LanguageFileType
 import com.intellij.openapi.vfs.VirtualFile
 import io.xmake.icons.XMakeIcons
-import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 import javax.swing.Icon
 import org.jetbrains.annotations.Contract
 

@@ -28,12 +28,12 @@ import io.xmake.lang.xmake.analysis.context.XMakeCallbackRole
 import io.xmake.lang.xmake.analysis.context.XMakeCallbackRoles
 import io.xmake.lang.xmake.analysis.context.domainState
 import io.xmake.lang.xmake.analysis.lookup.projectScopeKinds
-import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 import io.xmake.lang.xmake.language.XMakeFile
 import io.xmake.lang.xmake.language.XMakeFileType
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 
 internal fun traceDescription(
     project: Project,

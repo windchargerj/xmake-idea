@@ -11,8 +11,8 @@ import com.intellij.openapi.vfs.newvfs.events.VFileEvent
 import com.intellij.openapi.vfs.newvfs.events.VFileMoveEvent
 import com.intellij.openapi.vfs.newvfs.events.VFilePropertyChangeEvent
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
-import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 import java.io.File
 
 private const val LUA_FILE_SUFFIX = ".lua"

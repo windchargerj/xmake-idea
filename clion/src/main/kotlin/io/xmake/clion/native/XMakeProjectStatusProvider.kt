@@ -35,8 +35,8 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
-import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
 import io.xmake.project.directory.hasXMakeProjectDirectorySource
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 
 /** The CMake-style project status surface, on xmake.lua files: the editor banner, the
  *  status-bar widget and the right-click fixes all read the same state — whether the

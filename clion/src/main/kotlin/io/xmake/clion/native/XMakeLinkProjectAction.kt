@@ -33,9 +33,9 @@ import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
-import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
 import io.xmake.project.directory.hasXMakeProjectDirectorySource
 import io.xmake.run.command.projectModelToolkit
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 import io.xmake.utils.notify
 import io.xmake.utils.path.drvfsToWindows
 import java.nio.file.Path

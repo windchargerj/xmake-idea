@@ -5,7 +5,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import io.xmake.lang.xmake.analysis.modules.ModuleFileFinder
 import io.xmake.lang.xmake.analysis.modules.XMakeModuleSearchEnvironment
-import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 
 /**
  * The files one path of `includes(...)` names, by the rules xmake loads them by

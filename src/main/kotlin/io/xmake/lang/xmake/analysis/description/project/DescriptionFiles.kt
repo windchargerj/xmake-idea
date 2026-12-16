@@ -16,7 +16,7 @@ import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
 import io.xmake.lang.xmake.analysis.location.storedFileOrNull
 import io.xmake.lang.xmake.analysis.project.xmakeApi
-import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 
 /** Location of an `includes` call in the caller. */
 internal class IncludeSite internal constructor(

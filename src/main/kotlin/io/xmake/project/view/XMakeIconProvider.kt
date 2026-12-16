@@ -23,7 +23,7 @@ package io.xmake.project.view
 import com.intellij.ide.IconProvider
 import com.intellij.psi.PsiElement
 import io.xmake.icons.XMakeIcons
-import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 import javax.swing.Icon
 
 class XMakeIconProvider : IconProvider() {

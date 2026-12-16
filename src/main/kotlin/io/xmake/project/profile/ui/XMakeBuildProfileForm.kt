@@ -43,7 +43,6 @@ import com.intellij.ui.dsl.builder.RowLayout
 import com.intellij.ui.dsl.builder.panel
 import com.intellij.ui.dsl.gridLayout.toJBEmptyBorder
 import com.intellij.ui.layout.ComboBoxPredicate
-import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
 import io.xmake.project.XMakeInfoManager
 import io.xmake.project.directory.toolkitRunErrorMessage
 import io.xmake.project.directory.ui.DirectoryBrowser
@@ -56,6 +55,7 @@ import io.xmake.project.toolkit.ToolkitInstallationKey
 import io.xmake.project.toolkit.installationKey
 import io.xmake.project.toolkit.ui.ToolkitComboBox
 import io.xmake.project.toolkit.ui.ToolkitListItem
+import io.xmake.shared.XMAKE_LUA_FILE_NAME
 import io.xmake.utils.execute.SyncDirection
 import io.xmake.utils.execute.transferProjectFiles
 import io.xmake.utils.runCancellable
