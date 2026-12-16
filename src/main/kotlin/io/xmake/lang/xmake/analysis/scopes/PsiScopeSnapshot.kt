@@ -1,0 +1,69 @@
+package io.xmake.lang.xmake.analysis.scopes
+
+import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.util.TextRange
+import com.intellij.openapi.vfs.VirtualFileManager
+import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiFile
+import com.intellij.psi.SmartPointerManager
+import com.intellij.psi.SmartPsiElementPointer
+import com.intellij.psi.util.CachedValueProvider
+import com.intellij.psi.util.CachedValuesManager
+import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.scopes.model.DomainRegion
+import io.xmake.lang.xmake.analysis.scopes.model.DomainState
+
+/** The file's offset index plus the PSI blocks needed to scan imports. */
+internal class PsiScopeSnapshot(
+    val fileScope: FileScope,
+    val scriptContextRegions: List<PsiScriptContextRegion> = emptyList(),
+) {
+    fun scriptSearchRootRangeAt(offset: Int): TextRange? =
+        fileScope.scriptSearchRootRangeAt(offset)?.let { TextRange(it.startOffset, it.endOffset) }
+}
+
+/** Read PSI offsets and resolve script pointers against the same file revision as the index. */
+internal fun <T> PsiElement.withScopeSnapshot(query: (PsiFile, PsiScopeSnapshot) -> T): T =
+    ReadAction.computeBlocking<T, RuntimeException> {
+        val file = this as? PsiFile ?: containingFile ?: error("Element has no containing file")
+        val snapshot = CachedValuesManager.getCachedValue(file) {
+            CachedValueProvider.Result.create(
+                XMakePsiDomainInterpreter.interpret(file, projectScopeKinds(file)),
+                file,
+                VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
+                file.project.xmakeAnalysis.catalog.apiModificationTracker,
+            )
+        }
+        query(file, snapshot)
+    }
+
+/** All execution regions and diagnostics in this file, independent of a query position. */
+internal fun PsiFile.xmakeScopes(): FileScope =
+    withScopeSnapshot { _, snapshot -> snapshot.fileScope }
+
+/** The execution state includes the scope opened by the statement at this position. */
+internal fun PsiElement.domainState(): DomainState =
+    withScopeSnapshot { _, snapshot -> snapshot.fileScope.stateAt(textRange.startOffset) }
+
+internal fun PsiFile.domainStateAt(offset: Int): DomainState =
+    withScopeSnapshot { _, snapshot -> snapshot.fileScope.stateAt(offset.coerceIn(0, textLength)) }
+
+/** A script hook can be inside a configuration even while it executes in the script domain. */
+internal fun PsiElement.enclosingConfigurationRegion(): DomainRegion? =
+    withScopeSnapshot { _, snapshot -> snapshot.fileScope.enclosingConfigurationRegion(textRange.startOffset) }
+
+internal class PsiScriptContextRegion private constructor(
+    val range: TextRange,
+    private val pointer: SmartPsiElementPointer<PsiElement>,
+) {
+    fun resolve(): PsiElement? = pointer.element?.takeIf { it.isValid }
+
+    companion object {
+        fun from(range: TextRange, element: PsiElement): PsiScriptContextRegion =
+            PsiScriptContextRegion(
+                range = range,
+                pointer = SmartPointerManager.getInstance(element.project).createSmartPsiElementPointer(element),
+            )
+    }
+}

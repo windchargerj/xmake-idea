@@ -14,9 +14,8 @@ import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaFunctionDefinition
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
-import io.xmake.lang.xmake.analysis.context.DomainRegionCalls
-import io.xmake.lang.xmake.analysis.context.DomainRegionSelection
-import io.xmake.lang.xmake.analysis.context.xmakeScopes
+import io.xmake.lang.xmake.analysis.scopes.DomainRegionCalls
+import io.xmake.lang.xmake.analysis.scopes.xmakeScopes
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
@@ -98,8 +97,7 @@ class XMakeBreadcrumbsProvider : BreadcrumbsProvider {
     }
 
     private fun enclosingScopeOpening(file: PsiFile, element: PsiElement): LuaFunctionCall? {
-        val regions = file.xmakeScopes().regions
-        return DomainRegionSelection.regionsAt(regions, element.textRange.startOffset, file.textLength)
+        return file.xmakeScopes().regionsAt(element.textRange.startOffset)
             .asSequence()
             .filter { it.scopeParentRoot != null }
             .mapNotNull { region -> DomainRegionCalls.opening(file, region) }

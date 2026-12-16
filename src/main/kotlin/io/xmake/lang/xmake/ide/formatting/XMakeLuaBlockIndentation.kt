@@ -8,10 +8,10 @@ import io.xmake.lang.lua.editor.formatting.LuaIndentWidth
 import io.xmake.lang.lua.editor.formatting.LuaFormattingIndentationPolicy
 import io.xmake.lang.lua.psi.LuaBlock
 import io.xmake.lang.lua.psi.LuaStatement
-import io.xmake.lang.xmake.analysis.lookup.DomainState
-import io.xmake.lang.xmake.analysis.context.domainState
-import io.xmake.lang.xmake.analysis.context.domainStateAt
-import io.xmake.lang.xmake.analysis.lookup.namespaceDepth
+import io.xmake.lang.xmake.analysis.scopes.model.DomainState
+import io.xmake.lang.xmake.analysis.scopes.domainState
+import io.xmake.lang.xmake.analysis.scopes.domainStateAt
+import io.xmake.lang.xmake.analysis.scopes.model.namespaceDepth
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.ide.closesScopeOnItsLine
 import io.xmake.lang.xmake.ide.endsScope
@@ -38,7 +38,7 @@ internal class XMakeLuaBlockIndentation(
         if (statement.isStructuralCall()) {
             return false
         }
-        return statement.domainState().domain == DomainKind.CONFIGURATION
+        return statement.domainState().primaryScope.domain == DomainKind.CONFIGURATION
     }
 
     override fun opensStructure(statement: LuaStatement): Boolean =
@@ -97,7 +97,7 @@ internal class XMakeLuaBlockIndentation(
         scopeIndentDepthFor(element.domainState())
 
     private fun scopeIndentDepthFor(state: DomainState): Int =
-        namespaceDepth(state.root) + when (state.domain) {
+        namespaceDepth(state.primaryScope.root) + when (state.primaryScope.domain) {
             DomainKind.CONFIGURATION -> 1
             else -> 0
         }

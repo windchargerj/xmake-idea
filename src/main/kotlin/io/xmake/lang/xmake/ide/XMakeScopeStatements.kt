@@ -5,10 +5,10 @@ import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentKind
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
-import io.xmake.lang.xmake.analysis.context.ConfigurationEntryCallParser
+import io.xmake.lang.xmake.analysis.scopes.ConfigurationEntryCallParser
 import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
-import io.xmake.lang.xmake.analysis.lookup.DomainRegion
-import io.xmake.lang.xmake.analysis.lookup.DomainRoot
+import io.xmake.lang.xmake.analysis.scopes.model.DomainRegion
+import io.xmake.lang.xmake.analysis.scopes.model.DomainRoot
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier

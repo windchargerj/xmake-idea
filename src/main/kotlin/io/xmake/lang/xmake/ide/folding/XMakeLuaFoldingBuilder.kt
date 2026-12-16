@@ -10,9 +10,9 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaString
-import io.xmake.lang.xmake.analysis.context.DomainRegionCalls
-import io.xmake.lang.xmake.analysis.context.xmakeScopes
-import io.xmake.lang.xmake.analysis.lookup.DomainRegion
+import io.xmake.lang.xmake.analysis.scopes.DomainRegionCalls
+import io.xmake.lang.xmake.analysis.scopes.xmakeScopes
+import io.xmake.lang.xmake.analysis.scopes.model.DomainRegion
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull

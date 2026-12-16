@@ -7,10 +7,10 @@ import com.intellij.navigation.ItemPresentation
 import com.intellij.navigation.NavigationItem
 import com.intellij.psi.PsiElement
 import io.xmake.lang.lua.psi.LuaFunctionCall
-import io.xmake.lang.xmake.analysis.context.DomainRegionCalls
-import io.xmake.lang.xmake.analysis.context.xmakeScopes
-import io.xmake.lang.xmake.analysis.lookup.DomainRegion
-import io.xmake.lang.xmake.analysis.lookup.DomainRoot
+import io.xmake.lang.xmake.analysis.scopes.DomainRegionCalls
+import io.xmake.lang.xmake.analysis.scopes.xmakeScopes
+import io.xmake.lang.xmake.analysis.scopes.model.DomainRegion
+import io.xmake.lang.xmake.analysis.scopes.model.DomainRoot
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.ide.declaredNamespace
 import io.xmake.lang.xmake.ide.isScopeEntryByName

@@ -1,5 +1,7 @@
 package io.xmake.lang.xmake.analysis.lookup
 
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
+import io.xmake.lang.xmake.analysis.scopes.model.ExecutionScope
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind

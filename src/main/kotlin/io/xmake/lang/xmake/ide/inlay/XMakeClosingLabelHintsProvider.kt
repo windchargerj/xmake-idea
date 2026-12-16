@@ -11,7 +11,7 @@ import com.intellij.codeInsight.hints.declarative.OwnBypassCollector
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.Editor
 import com.intellij.psi.PsiFile
-import io.xmake.lang.xmake.analysis.context.ScopeClosingLabels
+import io.xmake.lang.xmake.analysis.scopes.ScopeClosingLabels
 import io.xmake.lang.xmake.language.XMakeFile
 
 /** The name of a scope behind the call that closes it, `target_end() core`, the way Kotlin

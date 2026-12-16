@@ -22,7 +22,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
-import io.xmake.lang.xmake.analysis.context.ScopePairs
+import io.xmake.lang.xmake.analysis.scopes.ScopePairs
 import io.xmake.lang.xmake.catalog.XMakeCatalogListener
 import io.xmake.lang.xmake.language.XMakeFile
 import io.xmake.lang.xmake.language.XMakeFileType
