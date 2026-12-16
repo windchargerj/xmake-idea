@@ -1,11 +1,11 @@
 package io.xmake.lang.xmake.ide.completion.context
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
-import io.xmake.lang.xmake.analysis.lookup.DomainRoot
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
+import io.xmake.lang.xmake.analysis.scopes.model.DomainRoot
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
-import io.xmake.lang.xmake.analysis.context.LookupContext
+import io.xmake.lang.xmake.analysis.scopes.LookupContext
 
 /**
  * Scope resolver contract for completion dispatch.

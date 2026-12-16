@@ -2,8 +2,9 @@ package io.xmake.lang.xmake.ide.completion
 
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.test.dsl.completionParametersAt
-import io.xmake.lang.xmake.analysis.arguments.ArgumentSemantic
+import io.xmake.lang.xmake.analysis.arguments.ArgumentRole
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
+import io.xmake.lang.xmake.ide.completion.site.CompletionSite
 
 class CompletionContextDetectorTest : XMakeTestCase() {
 
@@ -154,7 +155,7 @@ class CompletionContextDetectorTest : XMakeTestCase() {
             """set_warnings("all", {public = tr<caret>})""",
         ).forEach { code ->
             val value = assertInstanceOf(detectContext(code), CompletionContext.ArgumentValue::class.java)
-            assertEquals(ArgumentSemantic.BOOLEAN_VALUE, value.semantic)
+            assertEquals(ArgumentRole.BOOLEAN_VALUE, value.role)
         }
         assertNotArgumentValue(
             """
@@ -177,7 +178,7 @@ class CompletionContextDetectorTest : XMakeTestCase() {
         )
 
         val value = assertInstanceOf(context, CompletionContext.ArgumentValue::class.java)
-        assertEquals(ArgumentSemantic.MODE_NAME, value.semantic)
+        assertEquals(ArgumentRole.MODE_NAME, value.role)
         assertEquals(0, value.ordinal)
     }
 
@@ -185,7 +186,7 @@ class CompletionContextDetectorTest : XMakeTestCase() {
         var result: CompletionContext? = null
         this.code { code }.editor {
             val parameters = completionParametersAt(position, file, caretOffset, editor)
-            result = CompletionContextDetector.detect(parameters)
+            result = CompletionContextDetector.detect(requireNotNull(CompletionSite.from(parameters)))
         }
         return requireNotNull(result)
     }

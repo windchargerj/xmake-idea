@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.ide.completion.candidates
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.language.XMakeFile
@@ -16,7 +16,7 @@ class ProjectScopeCompletionTest : XMakeTestCase() {
         publishRuntimeApiTypes(projectScopeKinds = listOf("custom_scope"))
 
         fun names(file: XMakeFile, context: ApiLookupView) =
-            XMakeCompletionCandidateCollector.normalCompletions(
+            XMakeIdentifierCompletionSource.identifierCompletions(
                 project, context, file, structuralEntryPrefix = "tar",
             ).filterIsInstance<XMakeCompletionCandidate.Api>().map { it.entry.name }
 

@@ -1,10 +1,11 @@
 package io.xmake.lang.xmake.ide.completion.member
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.context.LookupContext
+import io.xmake.lang.test.dsl.completionParametersAt
 import io.xmake.lang.xmake.analysis.resolution.MemberAccess
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
-import io.xmake.lang.xmake.language.XMakeFile
+import io.xmake.lang.xmake.ide.completion.site.CompletionSite
+import io.xmake.lang.xmake.ide.completion.site.MemberAccessSyntax
 
 /** The receiver is split before type inference: its first segment names a binding, later
  *  segments are qualifiers, and the completion path keeps the semantic qualifier after a
@@ -26,7 +27,7 @@ class CompletionReceiverPathTest : XMakeTestCase() {
 
         val module = assertInstanceOf(result, CompletionContext.MemberAccess.Module::class.java)
         assertEquals("os", module.modulePath)
-        assertFalse(module.allowImportedModuleApiFallback)
+        assertFalse(module.hasUnknownMembers)
     }
 
     /** `core.base` is not a directly visible bare module here. Returning no context is safer
@@ -41,12 +42,11 @@ class CompletionReceiverPathTest : XMakeTestCase() {
     }
 
     private fun detectMemberContext(code: String): CompletionContext.MemberAccess? {
-        configureXMakeLua(code)
-        return CompletionMemberAccessAnalyzer.detectContext(
-            position = elementAtCaret(),
-            typedAccess = MemberAccessSyntaxDetector.fromDocument(myFixture.editor),
-            originalFile = myFixture.file as XMakeFile,
-            apiContext = LookupContext.at(myFixture.file as XMakeFile, myFixture.caretOffset),
-        )
+        var result: CompletionContext.MemberAccess? = null
+        this.code { code }.editor {
+            val parameters = completionParametersAt(position, file, caretOffset, editor)
+            result = CompletionMemberAccessAnalyzer.detect(requireNotNull(CompletionSite.from(parameters)))
+        }
+        return result
     }
 }

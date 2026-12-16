@@ -2,12 +2,12 @@ package io.xmake.lang.xmake.ide.completion.candidates
 
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
-import io.xmake.lang.xmake.analysis.arguments.XMakeDocsParameter
+import io.xmake.lang.xmake.analysis.arguments.DocumentedParameter
 import io.xmake.lang.xmake.analysis.description.ownership.isScopeVisible
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
-import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
-import io.xmake.lang.xmake.analysis.context.ScopeTable
-import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.scopes.ScopeTable
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
+import io.xmake.lang.xmake.analysis.scopes.model.ExecutionScope
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.description.scope.ScopeTableKeys
@@ -25,7 +25,7 @@ internal object XMakeApiCompletionSource {
         instanceType: InstanceType,
         context: ApiLookupView
     ): List<XMakeCompletionCandidate> {
-        val methods = project.xmakeApi.instanceApis(instanceType, context)
+        val methods = project.xmakeAnalysis.catalog.instanceApis(instanceType, context)
         return methods.map { method ->
             val entry = method.toApiCompletionEntry(
                 typeText = instanceType.value,
@@ -43,7 +43,7 @@ internal object XMakeApiCompletionSource {
         scopeKinds: Collection<String>,
         seenNames: MutableSet<String>
     ): List<XMakeCompletionCandidate> =
-        project.xmakeApi.availableTopLevelCallables(apiContext)
+        project.xmakeAnalysis.catalog.availableTopLevelCallables(apiContext)
             .filter { api -> api.isScopeVisible { scopeKinds } }
             .newCallables(seenNames)
 
@@ -77,7 +77,7 @@ internal object XMakeApiCompletionSource {
     fun optionTableKeyCompletions(
         calleeName: String,
         written: Set<String>,
-        options: List<XMakeDocsParameter>,
+        options: List<DocumentedParameter>,
     ): List<XMakeCompletionCandidate> =
         options
             .filter { it.name !in written }
@@ -102,7 +102,7 @@ internal object XMakeApiCompletionSource {
             else -> sourceFile.findElementAt(place.textOffset.coerceIn(0, sourceFile.textLength - 1)) ?: sourceFile
         }
 
-        return project.xmakeApi.inheritedCallableApis(sourceFile, inheritedPlace)
+        return project.xmakeAnalysis.imports.inheritedCallableApis(sourceFile, inheritedPlace)
             .newCallables(seenNames)
     }
 

@@ -1,8 +1,9 @@
 package io.xmake.lang.xmake.ide.completion.member
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.context.LookupContext
+import io.xmake.lang.test.dsl.completionParametersAt
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
+import io.xmake.lang.xmake.ide.completion.site.CompletionSite
 
 /**
  * Member-access analyzer contract for completion dispatch.
@@ -92,12 +93,8 @@ class CompletionMemberAccessAnalyzerTest : XMakeTestCase() {
     private fun isValidModuleAtCaret(moduleName: String, code: String): Boolean {
         var result = false
         this.code { code }.editor {
-            result = CompletionMemberAccessAnalyzer.isVisibleModule(
-                moduleName,
-                position,
-                xmakeFile,
-                LookupContext.at(xmakeFile, caretOffset)
-            )
+            val parameters = completionParametersAt(position, file, caretOffset, editor)
+            result = CompletionMemberAccessAnalyzer.isVisibleModule(requireNotNull(CompletionSite.from(parameters)), moduleName)
         }
         return result
     }
@@ -105,12 +102,8 @@ class CompletionMemberAccessAnalyzerTest : XMakeTestCase() {
     private fun detectMemberContext(code: String): CompletionContext.MemberAccess? {
         var result: CompletionContext.MemberAccess? = null
         this.code { code }.editor {
-            result = CompletionMemberAccessAnalyzer.detectContext(
-                position,
-                MemberAccessSyntaxDetector.fromDocument(editor),
-                xmakeFile,
-                LookupContext.at(xmakeFile, caretOffset)
-            )
+            val parameters = completionParametersAt(position, file, caretOffset, editor)
+            result = CompletionMemberAccessAnalyzer.detect(requireNotNull(CompletionSite.from(parameters)))
         }
         return result
     }

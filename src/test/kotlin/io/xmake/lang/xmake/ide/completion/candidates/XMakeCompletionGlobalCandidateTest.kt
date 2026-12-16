@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.ide.completion.candidates
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.context.LookupContext
+import io.xmake.lang.xmake.analysis.scopes.LookupContext
 import io.xmake.lang.xmake.language.XMakeFile
 
 class XMakeCompletionGlobalCandidateTest : XMakeTestCase() {
@@ -18,7 +18,7 @@ class XMakeCompletionGlobalCandidateTest : XMakeTestCase() {
         myFixture.configureFromExistingVirtualFile(source.virtualFile)
         val file = myFixture.file as XMakeFile
         val context = LookupContext.at(file, file.text.indexOf("helper"))
-        val candidates = XMakeCompletionCandidateCollector.normalCompletions(
+        val candidates = XMakeIdentifierCompletionSource.identifierCompletions(
             project = project,
             apiContext = context,
             file = file,
@@ -44,7 +44,7 @@ class XMakeCompletionGlobalCandidateTest : XMakeTestCase() {
         myFixture.configureFromExistingVirtualFile(source.virtualFile)
         val file = myFixture.file as XMakeFile
         val context = LookupContext.at(file, myFixture.caretOffset)
-        val candidates = XMakeCompletionCandidateCollector.normalCompletions(
+        val candidates = XMakeIdentifierCompletionSource.identifierCompletions(
             project = project,
             apiContext = context,
             file = file,

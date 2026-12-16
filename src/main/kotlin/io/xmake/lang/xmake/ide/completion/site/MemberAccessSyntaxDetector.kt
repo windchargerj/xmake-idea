@@ -1,4 +1,4 @@
-package io.xmake.lang.xmake.ide.completion.member
+package io.xmake.lang.xmake.ide.completion.site
 
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.util.TextRange

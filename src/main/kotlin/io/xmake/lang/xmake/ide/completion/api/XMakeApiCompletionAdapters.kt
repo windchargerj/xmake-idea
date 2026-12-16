@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.ide.completion.api
 
 import com.intellij.openapi.project.Project
-import io.xmake.lang.xmake.analysis.arguments.XMakeApiSignatures
+import io.xmake.lang.xmake.analysis.arguments.ApiSignatures
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.description.scope.isScriptRegistration
@@ -17,7 +17,7 @@ internal fun ApiModel.toApiCompletionEntry(
         typeText = typeText,
         kind = kind,
         insertKind = insertKind,
-        signature = project?.let { XMakeApiSignatures.parameterList(it, this) } ?: XMakeApiSignatures.parameterList(this)
+        signature = project?.let { ApiSignatures.parameterList(it, this) } ?: ApiSignatures.parameterList(this)
     )
 
 /** What completing the API inserts follows what the catalog says it is: a scope the project's

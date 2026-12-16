@@ -9,7 +9,7 @@ import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 import io.xmake.lang.lua.psi.LuaString
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
-import io.xmake.lang.xmake.analysis.context.TableFields
+import io.xmake.lang.xmake.analysis.scopes.TableFields
 
 /** The argument token the completion caret is in, with the text typed before
  *  the caret: the content of a string literal, the bare name standing for a

@@ -3,6 +3,7 @@ package io.xmake.lang.xmake.ide.completion.member
 import io.xmake.lang.xmake.analysis.resolution.MemberAccess
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
+import io.xmake.lang.xmake.ide.completion.site.MemberAccessSyntax
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
 import junit.framework.TestCase
@@ -17,8 +18,8 @@ class CompletionMemberTargetTest : TestCase() {
             core.copy(hasUnknownMembers = true), MemberAccessSyntax("alias.base", MemberAccess.DOT),
         )
 
-        assertEquals(CompletionContext.MemberAccess.Module("core.base", allowImportedModuleApiFallback = false), direct)
-        assertEquals(CompletionContext.MemberAccess.Module("core.base", allowImportedModuleApiFallback = true), imported)
+        assertEquals(CompletionContext.MemberAccess.Module("core.base", hasUnknownMembers = false), direct)
+        assertEquals(CompletionContext.MemberAccess.Module("core.base", hasUnknownMembers = true), imported)
     }
 
     fun testInstanceResultPreservesTypeName() {

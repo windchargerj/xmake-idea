@@ -1,11 +1,11 @@
 package io.xmake.lang.xmake.ide.completion.candidates
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.arguments.ArgumentSemantic
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
-import io.xmake.lang.xmake.analysis.lookup.DomainRoot
-import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
-import io.xmake.lang.xmake.analysis.context.LookupContext
+import io.xmake.lang.xmake.analysis.arguments.ArgumentRole
+import io.xmake.lang.xmake.analysis.scopes.LookupContext
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
+import io.xmake.lang.xmake.analysis.scopes.model.DomainRoot
+import io.xmake.lang.xmake.analysis.scopes.model.ExecutionScope
 import io.xmake.lang.xmake.language.XMakeFile
 
 /** Declared-name completion follows the same namespace rule as resolution: a short name is
@@ -32,9 +32,9 @@ class XMakeDeclaredNameNamespaceCompletionTest : XMakeTestCase() {
         val offset = myFixture.caretOffset
         val place = file.findElementAt(offset)
         val context = LookupContext.at(file, offset)
-        val values = XMakeCompletionCandidateCollector.visibleDeclaredNameValues(
+        val values = XMakeArgumentCompletionSource.visibleDeclaredNameValues(
             place = place,
-            semantic = ArgumentSemantic.TARGET_NAME,
+            role = ArgumentRole.TARGET_NAME,
             apiContext = context,
             allValues = listOf("builtin-target", "global", "current-target", "other-target"),
         )
@@ -55,9 +55,9 @@ class XMakeDeclaredNameNamespaceCompletionTest : XMakeTestCase() {
         val file = myFixture.file as XMakeFile
         val place = file.findElementAt(0)
         val context = ApiLookupView.UnknownCallers(ExecutionScope.Description(DomainRoot.Unknown))
-        val values = XMakeCompletionCandidateCollector.visibleDeclaredNameValues(
+        val values = XMakeArgumentCompletionSource.visibleDeclaredNameValues(
             place = place,
-            semantic = ArgumentSemantic.TARGET_NAME,
+            role = ArgumentRole.TARGET_NAME,
             apiContext = context,
             allValues = listOf("global", "nested"),
         )

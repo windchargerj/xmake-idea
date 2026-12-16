@@ -11,9 +11,9 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.editor.formatting.LuaIndentWidth
 import io.xmake.lang.lua.psi.LuaString
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
-import io.xmake.lang.xmake.analysis.arguments.XMakeApiSignatures
-import io.xmake.lang.xmake.analysis.context.domainStateAt
-import io.xmake.lang.xmake.analysis.lookup.namespaceDepth
+import io.xmake.lang.xmake.analysis.arguments.ApiSignatures
+import io.xmake.lang.xmake.analysis.scopes.domainStateAt
+import io.xmake.lang.xmake.analysis.scopes.model.namespaceDepth
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
@@ -99,10 +99,10 @@ object XMakeCompletionInsertHandlers {
         }
 
         val state = file.domainStateAt(lineStart)
-        val depth = namespaceDepth(state.root)
+        val depth = namespaceDepth(state.primaryScope.root)
         val indent = indentString(file, depth)
         val bodyIndent = indentString(file, depth + 1)
-        val currentEnd = state.configurationScopeKind?.toDescriptionEndKeywordOrNull()
+        val currentEnd = state.primaryScope.configurationScopeKind?.toDescriptionEndKeywordOrNull()
         val closing = if (DescriptionScopeCallClassifier.classify(keyword) is DescriptionScopeCall.NamespaceEntry) {
             DescriptionScopeCallClassifier.NAMESPACE_END_NAME
         } else {
@@ -110,7 +110,7 @@ object XMakeCompletionInsertHandlers {
         }
 
         // A sibling block closes the current configuration but stays in the same namespace.
-        val prefix = if (state.domain == DomainKind.CONFIGURATION && currentEnd != null) {
+        val prefix = if (state.primaryScope.domain == DomainKind.CONFIGURATION && currentEnd != null) {
             "$indent$currentEnd()\n\n"
         } else ""
         val block = "$prefix$indent$entry\n$bodyIndent\n$indent$closing()"
@@ -125,7 +125,7 @@ object XMakeCompletionInsertHandlers {
         }
 
         val state = file.domainStateAt(lineStart)
-        val depth = namespaceDepth(state.root)
+        val depth = namespaceDepth(state.primaryScope.root)
         val closesNamespace = DescriptionScopeCallClassifier.classify(keyword) is DescriptionScopeCall.NamespaceEnd
         val indent = indentString(file, if (closesNamespace) (depth - 1).coerceAtLeast(0) else depth)
         replaceCall(lineStart, "$indent$keyword()")
@@ -134,7 +134,7 @@ object XMakeCompletionInsertHandlers {
     private fun InsertionContext.insertCallback(keyword: String) {
         if (completionChar == '(') setAddCompletionChar(false)
         val lineStart = lineStart()
-        val scopeKind = file.domainStateAt(lineStart).configurationScopeKind
+        val scopeKind = file.domainStateAt(lineStart).primaryScope.configurationScopeKind
         val receiver = receiverParameters(keyword, scopeKind)
         val header = "$keyword(function ($receiver)"
         if (hasOnlyIndentBefore(lineStart)) {
@@ -153,7 +153,7 @@ object XMakeCompletionInsertHandlers {
             if (scopeKind == ConfigurationScopeKind.RULE) add("target.$keyword")
             add(keyword)
         }
-        XMakeApiSignatures.callbackReceivers(signatures)?.let { return it }
+        ApiSignatures.callbackReceivers(signatures)?.let { return it }
         return when (scopeKind) {
             ConfigurationScopeKind.TARGET, ConfigurationScopeKind.RULE -> "target"
             ConfigurationScopeKind.OPTION -> "option"

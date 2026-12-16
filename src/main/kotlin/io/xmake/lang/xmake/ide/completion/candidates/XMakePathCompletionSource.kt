@@ -6,8 +6,8 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaFunctionCall
-import io.xmake.lang.xmake.analysis.context.domainState
-import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations
+import io.xmake.lang.xmake.analysis.scopes.domainState
+import io.xmake.lang.xmake.analysis.description.ownership.DescriptionProjects
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
 
 internal object XMakePathCompletionSource {
@@ -49,7 +49,7 @@ internal object XMakePathCompletionSource {
         val macroEnd = if (typed.startsWith("\$(")) typed.indexOf(')') else -1
         if (macroEnd >= 0) {
             val base = when (typed.substring(2, macroEnd)) {
-                "projectdir" -> XMakeDeclarations.rootDirectory(place)
+                "projectdir" -> DescriptionProjects.rootDirectory(place)
                 "scriptdir" -> scriptDirectory
                 else -> return null
             } ?: return null

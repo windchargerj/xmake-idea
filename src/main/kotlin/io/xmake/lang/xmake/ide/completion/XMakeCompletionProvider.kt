@@ -7,25 +7,19 @@ import com.intellij.codeInsight.completion.PlainPrefixMatcher
 import com.intellij.codeInsight.completion.PrioritizedLookupElement
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.DumbService
-import com.intellij.openapi.project.Project
-import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.util.ProcessingContext
-import io.xmake.lang.lua.editor.completion.LuaCompletionCandidateSource
-import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.lua.text.LuaStringTextScanner
-import io.xmake.lang.xmake.analysis.arguments.ArgumentSemantic
-import io.xmake.lang.xmake.analysis.arguments.XMakeArgumentCatalog
-import io.xmake.lang.xmake.analysis.arguments.XMakeUsedArgumentValues
+import io.xmake.lang.xmake.analysis.arguments.ArgumentRole
 import io.xmake.lang.xmake.ide.completion.candidates.XMakeApiCompletionSource
+import io.xmake.lang.xmake.ide.completion.candidates.XMakeArgumentCompletionSource
 import io.xmake.lang.xmake.ide.completion.candidates.XMakeCompletionCandidate
-import io.xmake.lang.xmake.ide.completion.candidates.XMakeCompletionCandidateCollector
+import io.xmake.lang.xmake.ide.completion.candidates.XMakeIdentifierCompletionSource
 import io.xmake.lang.xmake.ide.completion.candidates.XMakeModuleCompletionSource
 import io.xmake.lang.xmake.ide.completion.candidates.XMakePathCompletionSource
 import io.xmake.lang.xmake.ide.completion.candidates.XMakePolicyCompletionSource
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
 import io.xmake.lang.xmake.ide.completion.context.CompletionSyntaxContext
 import io.xmake.lang.xmake.ide.completion.lookup.XMakeLookupElementFactory
-import io.xmake.lang.xmake.ide.completion.member.CompletionMemberAccessUnderCaret
+import io.xmake.lang.xmake.ide.completion.site.CompletionSite
 
 class XMakeCompletionProvider : CompletionProvider<CompletionParameters>() {
 
@@ -36,9 +30,11 @@ class XMakeCompletionProvider : CompletionProvider<CompletionParameters>() {
     ) {
         ProgressManager.checkCanceled()
 
-        val project = parameters.editor.project ?: return
-        val request = CompletionRequest(project, CompletionSite(parameters), result)
-        if (DumbService.getInstance(project).isDumb) {
+        val site = CompletionSite.from(parameters) ?: return
+        if (CompletionSyntaxContext.isInsideComment(site)) return
+
+        val request = CompletionRequest(site, result)
+        if (DumbService.getInstance(site.project).isDumb) {
             request.completeDuringIndexing()
         } else {
             request.complete()
@@ -47,30 +43,19 @@ class XMakeCompletionProvider : CompletionProvider<CompletionParameters>() {
 }
 
 private class CompletionRequest(
-    private val project: Project,
     private val site: CompletionSite,
     private val result: CompletionResultSet,
 ) {
-    private val parameters = site.parameters
-    private val psiPosition = site.originalPositionOrCopy
-    private val editor = parameters.editor
+    private val project = site.project
 
     fun complete() {
-        if (CompletionSyntaxContext.isInsideComment(parameters)) return
-
-        val labels = LuaCompletionCandidateSource.labelsAfterGoto(psiPosition)
-        if (labels != null) {
-            result.addCandidates(labels.map(XMakeCompletionCandidate::Label))
-            result.stopHere()
-            return
-        }
-
-        val context = CompletionContextDetector.detect(site)
-        if (CompletionSyntaxContext.isInsideStringLiteral(psiPosition) && context !is CompletionContext.ArgumentValue) return
-
-        when (context) {
+        when (val context = CompletionContextDetector.detect(site)) {
             CompletionContext.Unknown -> Unit
-            CompletionContext.Identifier -> if (CompletionSyntaxContext.allowsIdentifierCompletion(psiPosition)) addIdentifiers()
+            CompletionContext.Identifier -> addIdentifiers()
+            is CompletionContext.GotoLabel -> {
+                result.addCandidates(context.labels.map(XMakeCompletionCandidate::Label))
+                result.stopHere()
+            }
             is CompletionContext.MemberAccess -> addMembers(context)
             is CompletionContext.ArgumentValue -> completeArgument(context)
             is CompletionContext.ScopeTableKey -> {
@@ -83,32 +68,12 @@ private class CompletionRequest(
     }
 
     fun completeDuringIndexing() {
-        val caretOffset = editor.caretModel.offset
-        val documentText = editor.document.text
-        if (CompletionSyntaxContext.isInsideComment(parameters) ||
-            CompletionSyntaxContext.isInsideStringLiteral(psiPosition) ||
-            LuaStringTextScanner.isInsideLongBracketString(documentText, caretOffset, ProgressManager::checkCanceled) ||
-            isInsideUnclosedShortStringOnCurrentLine(caretOffset)
-        ) {
-            return
-        }
+        if (CompletionSyntaxContext.isInsideStringDuringIndexing(site)) return
         // Suppress word completion after a separator even when we cannot offer members.
-        if (!CompletionSyntaxContext.hasMemberAccessSyntax(parameters)) {
-            result.addCandidates(XMakeCompletionCandidateCollector.luaKeywordCompletions())
+        if (!site.hasMemberSeparator) {
+            result.addCandidates(XMakeIdentifierCompletionSource.luaKeywordCompletions())
         }
         result.stopHere()
-    }
-
-    private fun isInsideUnclosedShortStringOnCurrentLine(caretOffset: Int): Boolean {
-        val document = editor.document
-        val normalizedCaretOffset = caretOffset.coerceIn(0, document.textLength)
-        val lineStartOffset = document.getLineStartOffset(document.getLineNumber(normalizedCaretOffset))
-        return LuaStringTextScanner.isInsideUnclosedShortStringOnCurrentLine(
-            document.charsSequence,
-            lineStartOffset,
-            normalizedCaretOffset,
-            ProgressManager::checkCanceled
-        )
     }
 
     private fun addOptionKeys(context: CompletionContext.OptionTableKey) {
@@ -116,16 +81,16 @@ private class CompletionRequest(
         result.addCandidates(keys)
 
         // A table without keyed fields may still be an array of argument values.
-        val values = context.values ?: return result.stopHere()
-        completeArgument(values, expected = ArgumentSemantic.NONE)
+        val values = context.arrayValue ?: return result.stopHere()
+        completeArgument(values, expectedRole = ArgumentRole.NONE)
     }
 
     private fun completeArgument(
         context: CompletionContext.ArgumentValue,
-        expected: ArgumentSemantic = context.semantic,
+        expectedRole: ArgumentRole = context.role,
     ) {
         addArgumentValues(context)
-        if (!context.inStringLiteral) addIdentifiers(expected)
+        if (!context.inStringLiteral) addIdentifiers(expectedRole)
     }
 
     private fun addArgumentValues(context: CompletionContext.ArgumentValue) {
@@ -136,86 +101,62 @@ private class CompletionRequest(
             matching.addCandidates(candidates, effectivePriority, quote = !inString)
         }
 
-        when (context.semantic) {
-            ArgumentSemantic.MODULE_PATH -> {
-                add(XMakeModuleCompletionSource.importPathCompletions(project, context.prefix, parameters.position))
+        when (context.role) {
+            ArgumentRole.MODULE_PATH -> {
+                add(XMakeModuleCompletionSource.importPathCompletions(project, context.prefix, site.importPathPosition))
                 return
             }
-            ArgumentSemantic.POLICY_NAME -> {
+            ArgumentRole.POLICY_NAME -> {
                 add(XMakePolicyCompletionSource.policyNameCompletions(project, context.prefix))
                 return
             }
-            ArgumentSemantic.FILE_PATH -> add(XMakePathCompletionSource.pathCompletions(context) ?: return)
-            ArgumentSemantic.INSTANCE_PROPERTIES -> {
-                val (scope, action) = checkNotNull(context.instanceProperty)
-                val properties = XMakeArgumentCatalog.instanceProperties(project, scope, action)
-                add(properties.map { XMakeCompletionCandidate.Name(it, scope) })
+            ArgumentRole.FILE_PATH -> add(XMakePathCompletionSource.pathCompletions(context) ?: return)
+            ArgumentRole.INSTANCE_PROPERTIES -> add(
+                XMakeArgumentCompletionSource.instancePropertyCompletions(project, checkNotNull(context.instanceProperty))
+            )
+            ArgumentRole.ENUM_VALUES -> {
+                val (used, others) = XMakeArgumentCompletionSource.enumValueCompletions(site, context) ?: return
+                add(used, USED_ARGUMENT_VALUE_PRIORITY)
+                add(others)
             }
-            ArgumentSemantic.ENUM_VALUES -> {
-                val choices = context.enumValues ?: return
-                val parameter = choices.parameter ?: return
-                val used = XMakeUsedArgumentValues.collect(psiPosition, context.calleeName, context.scopeName, context.ordinal)
-                val (usedFirst, others) = choices.values.partition { it in used }
-                fun candidate(value: String) = XMakeCompletionCandidate.EnumValue(value, parameter)
-                add(usedFirst.map(::candidate), USED_ARGUMENT_VALUE_PRIORITY)
-                add(others.map(::candidate))
-            }
-            ArgumentSemantic.TARGET_NAME,
-            ArgumentSemantic.OPTION_NAME,
-            ArgumentSemantic.RULE_NAME,
-            ArgumentSemantic.PACKAGE_NAME,
-            ArgumentSemantic.PLATFORM_NAME,
-            ArgumentSemantic.ARCH_NAME,
-            ArgumentSemantic.MODE_NAME,
-            ArgumentSemantic.TOOLCHAIN_NAME,
-            ArgumentSemantic.TOOL_NAME,
-            -> add(declaredNames(context))
+            ArgumentRole.TARGET_NAME,
+            ArgumentRole.OPTION_NAME,
+            ArgumentRole.RULE_NAME,
+            ArgumentRole.PACKAGE_NAME,
+            ArgumentRole.PLATFORM_NAME,
+            ArgumentRole.ARCH_NAME,
+            ArgumentRole.MODE_NAME,
+            ArgumentRole.TOOLCHAIN_NAME,
+            ArgumentRole.TOOL_NAME,
+            -> add(XMakeArgumentCompletionSource.nameCompletions(site, context.role))
 
             // Booleans and callbacks come from Lua keyword completion.
-            ArgumentSemantic.BOOLEAN_VALUE, ArgumentSemantic.FUNCTION_VALUE, ArgumentSemantic.NONE -> Unit
+            ArgumentRole.BOOLEAN_VALUE, ArgumentRole.FUNCTION_VALUE, ArgumentRole.NONE -> Unit
         }
         if (inString) result.stopHere()
     }
 
-    private fun declaredNames(context: CompletionContext.ArgumentValue): List<XMakeCompletionCandidate> {
-        val kind = context.semantic.name.removeSuffix("_NAME").lowercase()
-        val allValues = XMakeArgumentCatalog.valuesOf(project, psiPosition, context.semantic)
-        val values = XMakeCompletionCandidateCollector.visibleDeclaredNameValues(
-            place = psiPosition,
-            semantic = context.semantic,
-            apiContext = site.semanticView,
-            allValues = allValues,
-        )
-        return values.map { XMakeCompletionCandidate.Name(it, kind) }
-    }
-
     private fun addMembers(memberAccess: CompletionContext.MemberAccess) {
-        // The live prefix may be ahead of the last PSI update.
-        val access = site.typedMemberAccess
-        val prefix = CompletionMemberAccessUnderCaret.memberPrefix(access, editor)
         val candidates = when (memberAccess) {
-            is CompletionContext.MemberAccess.Module -> {
-                val file = site.originalXMakeFile
-                val anchor = CompletionMemberAccessUnderCaret.lookupAnchor(access, psiPosition, file)
-                XMakeModuleCompletionSource.nestedModuleCompletions(project, memberAccess, site.completionView, file, anchor)
-            }
+            is CompletionContext.MemberAccess.Module -> XMakeModuleCompletionSource.nestedModuleCompletions(
+                project, memberAccess, site.completionView, site.originalXMakeFile, site.receiverAnchor,
+            )
             is CompletionContext.MemberAccess.Instance -> XMakeApiCompletionSource.instanceMethodCompletions(
                 project, memberAccess.type, XMakeApiCompletionSource.instanceCompletionView(site.completionView),
             )
         }
-        result.withPrefixMatcher(PlainPrefixMatcher(prefix)).addCandidates(candidates)
+        result.withPrefixMatcher(PlainPrefixMatcher(site.memberPrefix)).addCandidates(candidates)
     }
 
-    private fun addIdentifiers(expected: ArgumentSemantic = ArgumentSemantic.NONE) {
-        val identifier = PsiTreeUtil.getParentOfType(psiPosition, LuaIdentifier::class.java) ?: psiPosition
-        val candidates = XMakeCompletionCandidateCollector.normalCompletions(
+    private fun addIdentifiers(expectedRole: ArgumentRole = ArgumentRole.NONE) {
+        val candidates = XMakeIdentifierCompletionSource.identifierCompletions(
             project,
             site.completionView,
             site.originalXMakeFile,
-            identifier,
-            structuralEntryPrefix = identifierPrefix()
+            site.identifier,
+            structuralEntryPrefix = site.identifierPrefix,
         )
-        val keywords = expected.keywords
+        val keywords = expectedRole.keywords
         if (keywords.isEmpty()) return result.addCandidates(candidates)
 
         val (ofExpectedType, others) = candidates.partition {
@@ -224,26 +165,13 @@ private class CompletionRequest(
         result.addCandidates(others)
         result.addCandidates(ofExpectedType, priority = ARGUMENT_VALUE_PRIORITY)
     }
-
-    private fun identifierPrefix(): String {
-        val documentText = editor.document.text
-        val offset = parameters.offset.coerceIn(0, documentText.length)
-        var start = offset
-        while (start > 0 && isIdentifierPart(documentText[start - 1])) {
-            start--
-        }
-        return documentText.substring(start, offset).substringBefore("IntellijIdeaRulezzz")
-    }
-
-    private fun isIdentifierPart(char: Char): Boolean =
-        char == '_' || char.isLetterOrDigit()
 }
 
 // The matcher also determines how much of the typed text the platform replaces.
 private fun CompletionContext.ArgumentValue.matchingPrefix(): String =
-    when (semantic) {
-        ArgumentSemantic.MODULE_PATH -> XMakeModuleCompletionSource.importSegmentPrefix(prefix)
-        ArgumentSemantic.FILE_PATH -> prefix.replace('\\', '/')
+    when (role) {
+        ArgumentRole.MODULE_PATH -> XMakeModuleCompletionSource.importSegmentPrefix(prefix)
+        ArgumentRole.FILE_PATH -> prefix.replace('\\', '/')
         else -> prefix
     }
 

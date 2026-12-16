@@ -4,9 +4,10 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.inference.receiver.MemberReceiverTypeInference
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
-import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
+import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.types.XMakeType
+import io.xmake.lang.xmake.ide.completion.site.MemberAccessSyntax
 import io.xmake.lang.xmake.language.XMakeFile
 
 internal object CompletionReceiverResolver {

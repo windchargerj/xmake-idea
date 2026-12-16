@@ -1,9 +1,9 @@
 package io.xmake.lang.xmake.ide.completion.api
 
-import io.xmake.lang.xmake.analysis.arguments.XMakeApiParameter
-import io.xmake.lang.xmake.analysis.arguments.XMakeApiSignatures
-import io.xmake.lang.xmake.analysis.arguments.XMakeDocsParameter
-import io.xmake.lang.xmake.analysis.arguments.XMakeDocsSignatures
+import io.xmake.lang.xmake.analysis.arguments.ApiParameter
+import io.xmake.lang.xmake.analysis.arguments.ApiSignatures
+import io.xmake.lang.xmake.analysis.arguments.DocumentedParameter
+import io.xmake.lang.xmake.analysis.arguments.DocumentedSignatures
 import io.xmake.lang.xmake.catalog.api.ApiAvailability
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
@@ -71,42 +71,42 @@ class ApiCompletionEntryTest : TestCase() {
         }
     }
     fun testDocsSignaturesProvideReceiversAndEnumsForScopeApis() {
-        val onLoad = XMakeDocsSignatures.forName("on_load")
+        val onLoad = DocumentedSignatures.forName("on_load")
         assertEquals(listOf("target"), onLoad?.params)
-        val setKind = XMakeDocsSignatures.forName("set_kind")
+        val setKind = DocumentedSignatures.forName("set_kind")
         assertEquals(listOf("kind"), setKind?.params)
         assertEquals(
             listOf("phony", "binary", "static", "shared", "object", "headeronly", "moduleonly"),
             setKind?.enums?.getValue("kind"),
         )
         assertEquals(
-            listOf(XMakeApiParameter("policy", "string"), XMakeApiParameter("value", "boolean")),
-            XMakeApiSignatures.parameters("set_policy", null, null),
+            listOf(ApiParameter("policy", "string"), ApiParameter("value", "boolean")),
+            ApiSignatures.parameters("set_policy", null, null),
         )
     }
 
     fun testCallSignatureNamesTheTypeOfEachParameter() {
-        assertEquals(listOf(XMakeApiParameter("kind", "string")), XMakeApiSignatures.parameters("set_kind", null, null))
-        assertEquals(listOf(XMakeApiParameter("path...")), XMakeApiSignatures.parameters("add_cleanfiles", null, "paths"))
+        assertEquals(listOf(ApiParameter("kind", "string")), ApiSignatures.parameters("set_kind", null, null))
+        assertEquals(listOf(ApiParameter("path...")), ApiSignatures.parameters("add_cleanfiles", null, "paths"))
     }
 
     fun testAHookIsReadFromTheEntryOfTheScopeItIsCalledIn() {
         assertEquals(
-            listOf(XMakeApiParameter("script", "function (toolchain) | string")),
-            XMakeApiSignatures.parameters("on_load", "toolchain", null),
+            listOf(ApiParameter("script", "function (toolchain) | string")),
+            ApiSignatures.parameters("on_load", "toolchain", null),
         )
         // Rule scripts share the target signatures: no entry of their own.
-        assertEquals(listOf(XMakeApiParameter("script", "function (target)")), XMakeApiSignatures.parameters("on_load", "rule", null))
-        assertEquals(listOf(XMakeApiParameter("script", "function (target)")), XMakeApiSignatures.parameters("on_load", null, null))
+        assertEquals(listOf(ApiParameter("script", "function (target)")), ApiSignatures.parameters("on_load", "rule", null))
+        assertEquals(listOf(ApiParameter("script", "function (target)")), ApiSignatures.parameters("on_load", null, null))
     }
 
     fun testDocsSignaturesCarryTheTypeAndDescriptionOfEachParameter() {
-        val setKind = XMakeDocsSignatures.forName("set_kind")
+        val setKind = DocumentedSignatures.forName("set_kind")
 
         assertEquals("Set target kind", setKind?.summary)
         assertEquals(
             listOf(
-                XMakeDocsParameter(
+                DocumentedParameter(
                     name = "kind",
                     type = "string",
                     description = "Target type string, specifies the type of compilation target",
@@ -117,44 +117,44 @@ class ApiCompletionEntryTest : TestCase() {
     }
 
     fun testScriptApiParameterIsTypedAsTheFunctionItTakes() {
-        val script = XMakeDocsSignatures.forName("on_build_file")?.parameters?.single()
+        val script = DocumentedSignatures.forName("on_build_file")?.parameters?.single()
 
         assertEquals("script", script?.name)
         assertEquals("function (target, sourcefile, opt)", script?.type)
         assertEquals(
-            XMakeDocsParameter(
+            DocumentedParameter(
                 name = "script",
                 type = "function (toolchain) | string",
                 description = "Load script function with toolchain parameter, or a string referring to a sibling `.lua` file (v3.0.9 and above)",
             ),
-            XMakeDocsSignatures.forName("toolchain.on_load")?.parameters?.single()
+            DocumentedSignatures.forName("toolchain.on_load")?.parameters?.single()
         )
     }
 
     fun testOptionsListTheKeysOfTheTrailingTable() {
-        val addRequires = XMakeDocsSignatures.forName("add_requires")
+        val addRequires = DocumentedSignatures.forName("add_requires")
 
         assertEquals(
             listOf(
-                XMakeDocsParameter("optional", "boolean", "Set as optional package, boolean value"),
-                XMakeDocsParameter("system", "boolean", "Disable system package detection, boolean value"),
-                XMakeDocsParameter("verify", "boolean", "Disable package verification, boolean value"),
-                XMakeDocsParameter("debug", "boolean", "Use debug version of package, boolean value"),
-                XMakeDocsParameter("private", "boolean", "Use as private package, boolean value"),
-                XMakeDocsParameter("configs", "table", "Package-specific configuration table"),
-                XMakeDocsParameter("alias", "string", "Package alias name"),
+                DocumentedParameter("optional", "boolean", "Set as optional package, boolean value"),
+                DocumentedParameter("system", "boolean", "Disable system package detection, boolean value"),
+                DocumentedParameter("verify", "boolean", "Disable package verification, boolean value"),
+                DocumentedParameter("debug", "boolean", "Use debug version of package, boolean value"),
+                DocumentedParameter("private", "boolean", "Use as private package, boolean value"),
+                DocumentedParameter("configs", "table", "Package-specific configuration table"),
+                DocumentedParameter("alias", "string", "Package alias name"),
             ),
             addRequires?.options
         )
         // One row of the docs table names all three visibility keys.
-        val visibility = XMakeDocsSignatures.forName("set_warnings")?.options.orEmpty()
+        val visibility = DocumentedSignatures.forName("set_warnings")?.options.orEmpty()
         assertEquals(listOf("public", "interface", "private"), visibility.map { it.name })
         assertEquals(1, visibility.map { it.description }.distinct().size)
-        assertEquals("string|boolean|number", XMakeDocsSignatures.forName("get_config")?.returns)
+        assertEquals("string|boolean|number", DocumentedSignatures.forName("get_config")?.returns)
     }
 
     fun testFlagsNotationNamesNoOptionKey() {
-        val addFiles = XMakeDocsSignatures.forName("add_files")?.options.orEmpty()
+        val addFiles = DocumentedSignatures.forName("add_files")?.options.orEmpty()
 
         // `$flags` states that any other key is a flag, `{$flags}` a table of them.
         assertEquals(
@@ -165,37 +165,37 @@ class ApiCompletionEntryTest : TestCase() {
     }
 
     fun testACallbackWithoutParametersIsAFunctionType() {
-        val script = XMakeDocsSignatures.forName("task.on_run")?.parameters?.single()
+        val script = DocumentedSignatures.forName("task.on_run")?.parameters?.single()
 
         assertEquals(
-            XMakeDocsParameter(name = "script", type = "function", description = "Task execution function"),
+            DocumentedParameter(name = "script", type = "function", description = "Task execution function"),
             script
         )
     }
 
     fun testSnapshotCarriesBaselineVersionAndComparesMajorMinorPatchNumerically() {
-        assertEquals("3.1.2+HEAD.5d21e9daf", XMakeDocsSignatures.baselineVersion)
+        assertEquals("3.1.2+HEAD.5d21e9daf", DocumentedSignatures.baselineVersion)
 
-        assertTrue(XMakeDocsSignatures.isAtLeastBaseline("3.1.2"))
-        assertTrue(XMakeDocsSignatures.isAtLeastBaseline("3.1.2+HEAD.5d21e9daf"))
-        assertTrue(XMakeDocsSignatures.isAtLeastBaseline("3.1.2+HEAD.000000000"))
-        assertTrue(XMakeDocsSignatures.isAtLeastBaseline("3.2.0"))
-        assertTrue(XMakeDocsSignatures.isAtLeastBaseline("3.10.0"))
-        assertTrue(XMakeDocsSignatures.isAtLeastBaseline("4.0.0"))
+        assertTrue(DocumentedSignatures.isAtLeastBaseline("3.1.2"))
+        assertTrue(DocumentedSignatures.isAtLeastBaseline("3.1.2+HEAD.5d21e9daf"))
+        assertTrue(DocumentedSignatures.isAtLeastBaseline("3.1.2+HEAD.000000000"))
+        assertTrue(DocumentedSignatures.isAtLeastBaseline("3.2.0"))
+        assertTrue(DocumentedSignatures.isAtLeastBaseline("3.10.0"))
+        assertTrue(DocumentedSignatures.isAtLeastBaseline("4.0.0"))
 
-        assertFalse(XMakeDocsSignatures.isAtLeastBaseline("3.1.1"))
-        assertFalse(XMakeDocsSignatures.isAtLeastBaseline("3.0.9+HEAD.2b184e178"))
-        assertFalse(XMakeDocsSignatures.isAtLeastBaseline("2.9.9"))
-        assertFalse(XMakeDocsSignatures.isAtLeastBaseline(null))
-        assertFalse(XMakeDocsSignatures.isAtLeastBaseline(""))
-        assertFalse(XMakeDocsSignatures.isAtLeastBaseline("   "))
-        assertFalse(XMakeDocsSignatures.isAtLeastBaseline("unknown"))
-        assertFalse(XMakeDocsSignatures.isAtLeastBaseline("3.1"))
-        assertFalse(XMakeDocsSignatures.isAtLeastBaseline("3.1.2.0"))
+        assertFalse(DocumentedSignatures.isAtLeastBaseline("3.1.1"))
+        assertFalse(DocumentedSignatures.isAtLeastBaseline("3.0.9+HEAD.2b184e178"))
+        assertFalse(DocumentedSignatures.isAtLeastBaseline("2.9.9"))
+        assertFalse(DocumentedSignatures.isAtLeastBaseline(null))
+        assertFalse(DocumentedSignatures.isAtLeastBaseline(""))
+        assertFalse(DocumentedSignatures.isAtLeastBaseline("   "))
+        assertFalse(DocumentedSignatures.isAtLeastBaseline("unknown"))
+        assertFalse(DocumentedSignatures.isAtLeastBaseline("3.1"))
+        assertFalse(DocumentedSignatures.isAtLeastBaseline("3.1.2.0"))
 
-        assertTrue(XMakeDocsSignatures.isVersionAtLeast("3.10.0", "3.2.0"))
-        assertFalse(XMakeDocsSignatures.isVersionAtLeast("3.2.0", "3.10.0"))
-        assertFalse(XMakeDocsSignatures.isVersionAtLeast("3.1.2", "invalid"))
+        assertTrue(DocumentedSignatures.isVersionAtLeast("3.10.0", "3.2.0"))
+        assertFalse(DocumentedSignatures.isVersionAtLeast("3.2.0", "3.10.0"))
+        assertFalse(DocumentedSignatures.isVersionAtLeast("3.1.2", "invalid"))
     }
 
 }

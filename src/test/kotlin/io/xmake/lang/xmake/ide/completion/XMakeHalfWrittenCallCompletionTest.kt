@@ -7,6 +7,30 @@ import io.xmake.lang.XMakeTestCase
  *  else. This is how every call is typed, so each of these positions is the usual one. */
 class XMakeHalfWrittenCallCompletionTest : XMakeTestCase() {
 
+    fun testImportedAliasAtEndOfFileKeepsItsSpellingWhenCompletingAMember() {
+        code {
+            """
+            target("demo")
+                on_load(function (target)
+                    import("core.base.json", {alias = "j"})
+                    j.en<caret>
+            """.trimIndent()
+        }.completionInsertion {
+            documentContains("j.encode")
+        }
+    }
+
+    fun testUnresolvedMemberAtEndOfFileDoesNotOfferMatchingLocals() {
+        code {
+            """
+            local prefixMatch = true
+            unknown.pre<caret>
+            """.trimIndent()
+        }.completion {
+            empty()
+        }
+    }
+
     fun testAnOptionTableNotYetClosedOffersItsKeys() {
         code {
             """

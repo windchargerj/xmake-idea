@@ -3,18 +3,15 @@ package io.xmake.lang.xmake.ide.completion.candidates
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
 import io.xmake.lang.lua.editor.completion.LuaCompletionCandidateSource
-import io.xmake.lang.xmake.analysis.arguments.ArgumentSemantic
 import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
-import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
-import io.xmake.lang.xmake.analysis.lookup.DomainRoot
-import io.xmake.lang.xmake.analysis.symbol.visible.resolution.luaEnvironment
+import io.xmake.lang.xmake.analysis.names.luaEnvironment
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.language.XMakeFile
 
-internal object XMakeCompletionCandidateCollector {
+internal object XMakeIdentifierCompletionSource {
 
     // The first source to claim a name determines both its presentation and its insert handler.
-    fun normalCompletions(
+    fun identifierCompletions(
         project: Project,
         apiContext: ApiLookupView,
         file: XMakeFile?,
@@ -59,35 +56,4 @@ internal object XMakeCompletionCandidateCollector {
 
     fun luaKeywordCompletions(): List<XMakeCompletionCandidate> =
         LuaCompletionCandidateSource.keywords().map(XMakeCompletionCandidate::Keyword)
-
-    // A short name resolves globally or in a calling namespace. Builtins have no declaration.
-    internal fun visibleDeclaredNameValues(
-        place: PsiElement?,
-        semantic: ArgumentSemantic,
-        apiContext: ApiLookupView,
-        allValues: List<String>,
-    ): List<String> {
-        val entryKeyword = semantic.declaredBy
-        if (place == null || entryKeyword == null) return allValues
-
-        val namespaces = namespacePathsWhereShortNamesResolve(apiContext)
-        val declaredNames = hashSetOf<String>()
-        val visibleNames = hashSetOf<String>()
-        for ((_, namespacePath, name) in XMakeDeclarations.keys(place, entryKeyword)) {
-            declaredNames += name
-            if (namespacePath in namespaces) visibleNames += name
-        }
-
-        // The catalog mixes declarations and builtins. A hidden declaration must not reappear as a builtin.
-        allValues.filterNotTo(visibleNames) { it in declaredNames }
-        return visibleNames.filter { it.isNotBlank() && "::" !in it }.sorted()
-    }
-
-    private fun namespacePathsWhereShortNamesResolve(apiContext: ApiLookupView): Set<List<String>> = buildSet {
-        add(emptyList())
-        for (scope in apiContext.possibleScopes) {
-            val namespace = scope.root as? DomainRoot.Namespace ?: continue
-            add(namespace.identityPath)
-        }
-    }
 }
