@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: ['**']
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Package the plugin and verify it against CLion and IntelliJ IDEA without running tests
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,6 +32,8 @@ jobs:
 
       - &java
         uses: actions/setup-java@v5
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         with:
           distribution: jetbrains
           java-version: 25
@@ -34,8 +41,12 @@ jobs:
       - &gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - if: github.event_name == 'workflow_dispatch' && inputs.verify_only
+        run: ./gradlew :buildPlugin
+
       # The test job runs the test tasks in parallel with this build.
-      - run: ./gradlew build buildPlugin -x test
+      - if: github.event_name != 'workflow_dispatch' || !inputs.verify_only
+        run: ./gradlew build buildPlugin -x test
 
       - uses: actions/upload-artifact@v7
         with:
@@ -45,15 +56,17 @@ jobs:
 
   test:
     name: Test
+    if: github.event_name != 'workflow_dispatch' || !inputs.verify_only
     runs-on: ubuntu-latest
     steps:
       - *checkout
       - *java
       - *gradle
-      - run: ./gradlew test --continue --no-build-cache
+      - id: test
+        run: ./gradlew test --continue --no-build-cache
 
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure')
         with:
           name: test-reports
           path: |
@@ -79,13 +92,14 @@ jobs:
           path: incoming
           skip-decompress: true
 
-      - run: >-
+      - id: verify
+        run: >-
           ./gradlew :verifyPlugin
           -PverifierIde=${{ matrix.ide }}
           -PverifierArchive=incoming/xmake-idea.zip
 
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && (steps.verify.outcome == 'success' || steps.verify.outcome == 'failure')
         with:
           name: verification-reports-${{ matrix.ide }}
           path: build/reports/pluginVerifier-${{ matrix.ide }}/
