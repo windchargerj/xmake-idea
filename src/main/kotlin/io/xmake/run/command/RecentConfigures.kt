@@ -55,13 +55,13 @@ internal class RecentConfigures(
             ToolkitListener.TOPIC,
             ToolkitListener { invalidate() },
         )
-        VirtualFileManager.getInstance().addAsyncFileListener({ events ->
+        VirtualFileManager.getInstance().addAsyncFileListener(parentScope) { events ->
             val loaded = project.loadedDescriptionFiles
             if (events.any { isDescriptionVfsEvent(it, loaded) }) {
                 invalidate()
             }
             null
-        }, project)
+        }
     }
 
     /** Whether [command] is the configure that just succeeded for the same inputs. */

@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -106,8 +107,12 @@ class RecentConfiguresTest : BasePlatformTestCase() {
     }
 
     fun testASavedDescriptionFileEndsTheRecordedAnswer() {
-        recordConfigure()
         val script = myFixture.configureByText("xmake.lua", "set_project(\"demo\")\n").containingFile.virtualFile
+        val previousOwner = SupervisorJob()
+        val previous = RecentConfigures(project, CoroutineScope(previousOwner))
+        runBlocking { previousOwner.cancelAndJoin() }
+        val previousGeneration = previous.generation
+        recordConfigure()
 
         WriteCommandAction.runWriteCommandAction(project) {
             VfsUtil.saveText(script, "set_project(\"demo\")\n-- saved\n")
@@ -120,5 +125,6 @@ class RecentConfiguresTest : BasePlatformTestCase() {
             Thread.sleep(20)
         }
         assertFalse("the saved description file ended nothing", recentConfigures.justSucceeded(configure()))
+        assertEquals("a stopped executor still received VFS events", previousGeneration, previous.generation)
     }
 }
