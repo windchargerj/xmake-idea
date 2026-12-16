@@ -1,7 +1,6 @@
 package io.xmake.lang.xmake.ide.completion
 
 import com.intellij.codeInsight.completion.CompletionParameters
-import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import io.xmake.lang.lua.analysis.calls.isDirectGlobalCall
 import io.xmake.lang.lua.psi.LuaExpression
@@ -15,10 +14,10 @@ import io.xmake.lang.xmake.analysis.arguments.XMakeApiSignatures
 import io.xmake.lang.xmake.analysis.arguments.XMakeArgumentCatalog
 import io.xmake.lang.xmake.analysis.arguments.XMakeDocsSignatures
 import io.xmake.lang.xmake.analysis.calls.InstancePropertyCall
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.context.ScopeTable
 import io.xmake.lang.xmake.analysis.context.TableFields
 import io.xmake.lang.xmake.analysis.inference.receiver.MemberReceiverTypeInference
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.project.xmakeApi
 import io.xmake.lang.xmake.analysis.script.imports.PsiScriptImportCallParser
 import io.xmake.lang.xmake.analysis.types.XMakeType
@@ -31,53 +30,52 @@ import io.xmake.lang.xmake.ide.completion.context.CompletionSyntaxContext
 import io.xmake.lang.xmake.ide.completion.context.EnumValues
 import io.xmake.lang.xmake.ide.completion.context.InstanceProperty
 import io.xmake.lang.xmake.ide.completion.context.argumentPositionAt
-import io.xmake.lang.xmake.ide.completion.context.completionFileOf
 import io.xmake.lang.xmake.ide.completion.member.CompletionMemberAccessAnalyzer
 
 object CompletionContextDetector {
 
-    private val LOG = logger<CompletionContextDetector>()
+    fun detect(parameters: CompletionParameters): CompletionContext =
+        detect(CompletionSite(parameters))
 
-    fun detect(parameters: CompletionParameters): CompletionContext {
-        val position = parameters.originalPosition ?: parameters.position
+    internal fun detect(site: CompletionSite): CompletionContext {
+        val parameters = site.parameters
         val project = parameters.editor.project ?: return CompletionContext.Unknown
+        CallArguments(site, project).detect()?.let { return it }
 
-        LOG.debug("Starting context analysis at offset ${parameters.offset}")
-
-        resolveScopeTableContext(parameters, project)?.let { return it }
-        resolveOptionTableContext(parameters, project)?.let { return it }
-        resolveArgumentContext(parameters, project)?.let { argumentValue ->
-            LOG.debug(
-                "Detected argument-value context: semantic=${argumentValue.semantic}, " +
-                    "api=${argumentValue.calleeName}, prefix=${argumentValue.prefix}"
-            )
-            return argumentValue
-        }
-
-        val originalFile = completionFileOf(project, parameters.originalFile)
-        val lookupView = CompletionLookupContextResolver.inferLookupView(parameters)
-        CompletionMemberAccessAnalyzer.detectContext(position, parameters.editor, originalFile, lookupView)?.let { memberAccess ->
-            LOG.debug("Detected member access context: receiver=${memberAccess.receiverPath}, kind=${memberAccess.memberCallKind}")
-            return memberAccess
-        }
-        if (CompletionSyntaxContext.hasMemberAccessSyntax(parameters)) {
-            LOG.debug("Detected unsupported member access syntax")
-            return CompletionContext.Unknown
-        }
-
-        LOG.debug("Falling back to identifier context")
+        val member = CompletionMemberAccessAnalyzer.detectContext(
+            site.place, parameters.editor, site.originalFile, site.lookupView,
+        )
+        if (member != null) return member
+        if (CompletionSyntaxContext.hasMemberAccessSyntax(parameters)) return CompletionContext.Unknown
         return CompletionContext.Identifier
     }
+}
 
-    // The original file excludes the platform's placeholder from the replacement prefix.
-    private fun resolveArgumentContext(
-        parameters: CompletionParameters,
-        project: Project,
-    ): CompletionContext.ArgumentValue? {
-        val token = ArgumentTokenAtCaret.resolve(parameters.originalFile, parameters.offset) ?: return null
-        val position = argumentPositionAt(token.node, parameters.offset) ?: return null
+/** Read the call and its replacement prefix from the original PSI, without the dummy identifier. */
+private class CallArguments(private val site: CompletionSite, private val project: Project) {
+    private val file = site.parameters.originalFile
+    private val offset = site.parameters.offset
+    private val leaf = LuaPsiVisibleLeaves.atOffset(file, offset)
+    private val argumentToken by lazy(LazyThreadSafetyMode.NONE) {
+        leaf?.let { ArgumentTokenAtCaret.resolve(file, offset, it) }
+    }
+    private val surface by lazy(LazyThreadSafetyMode.NONE) { XMakeArgumentCatalog.surface(project) }
+
+    fun detect(): CompletionContext? {
+        if (leaf == null) return null
+        val scope = ScopeTable.forCompletion(leaf, offset)
+        if (scope != null) resolveScopeTableContext(scope)?.let { return it }
+
+        val fields = scope?.fields ?: TableFields.around(leaf)
+        if (fields != null) resolveOptionTableContext(fields)?.let { return it }
+        return resolveArgumentContext()
+    }
+
+    private fun resolveArgumentContext(): CompletionContext.ArgumentValue? {
+        val token = argumentToken ?: return null
+        val position = argumentPositionAt(token.node, offset) ?: return null
         InstancePropertyCall.at(position.args)?.let { shape ->
-            return resolveInstanceArgument(project, parameters, shape, token, position)
+            return resolveInstanceArgument(shape, token, position)
         }
 
         val call = position.args.parent as? LuaFunctionCall ?: return null
@@ -94,21 +92,18 @@ object CompletionContextDetector {
             calleeName,
             position.ordinal,
             apiCall.scopeName,
-            XMakeArgumentCatalog.surface(project),
             apiCall.api?.xmakeApiType,
         )
     }
 
     // target:set("kind", value) names the property first, then takes the arguments of set_kind(value).
     private fun resolveInstanceArgument(
-        project: Project,
-        parameters: CompletionParameters,
         shape: InstancePropertyCall,
         token: ArgumentTokenAtCaret,
         position: ArgumentPosition,
     ): CompletionContext.ArgumentValue? {
         val action = shape.action
-        val scopeName = instanceScopeOf(shape, parameters) ?: return null
+        val scopeName = instanceScopeOf(shape) ?: return null
 
         if (position.ordinal == 0) {
             return CompletionContext.ArgumentValue(
@@ -124,24 +119,22 @@ object CompletionContextDetector {
         }
 
         val apiName = shape.propertyApiName(position.args) ?: return null
-        val surface = XMakeArgumentCatalog.surface(project)
         val apiType = surface?.scopeApiType(scopeName, apiName)
-        return token.apiArgument(apiName, position.ordinal - 1, scopeName, surface, apiType)
+        return token.apiArgument(apiName, position.ordinal - 1, scopeName, apiType)
     }
 
-    private fun instanceScopeOf(shape: InstancePropertyCall, parameters: CompletionParameters): String? =
+    private fun instanceScopeOf(shape: InstancePropertyCall): String? =
         (MemberReceiverTypeInference.receiverType(
             place = shape.receiver,
             receiverName = shape.receiver.name,
             beforeOffset = shape.receiver.textOffset,
-            context = CompletionLookupContextResolver.inferLookupView(parameters),
+            context = site.lookupView,
         ) as? XMakeType.Instance)?.instanceType?.value
 
     private fun ArgumentTokenAtCaret.apiArgument(
         apiName: String,
         ordinal: Int,
         scopeName: String?,
-        surface: XMakeArgumentCatalog.Surface?,
         apiType: String?,
     ): CompletionContext.ArgumentValue? {
         fun value(semantic: ArgumentSemantic, values: EnumValues? = null) = CompletionContext.ArgumentValue(
@@ -157,7 +150,7 @@ object CompletionContextDetector {
 
         when (val registered = ArgumentSemanticRegistry.semanticsFor(apiName, ordinal, scopeName)) {
             // A registered enum owns the slot even if its values are unavailable.
-            ArgumentSemantic.ENUM_VALUES -> return value(registered, enumValuesOf(apiName, ordinal, scopeName, surface))
+            ArgumentSemantic.ENUM_VALUES -> return value(registered, enumValuesOf(apiName, ordinal, scopeName))
             ArgumentSemantic.NONE -> Unit
             else -> return value(registered)
         }
@@ -167,7 +160,7 @@ object CompletionContextDetector {
         val parameter = parameters?.let { XMakeApiSignatures.parameterAt(it, ordinal) }
         parameter?.let(::expectedOf)?.let { return value(it) }
 
-        val values = enumValuesOf(apiName, ordinal, scopeName, surface) ?: return null
+        val values = enumValuesOf(apiName, ordinal, scopeName) ?: return null
         return value(ArgumentSemantic.ENUM_VALUES, values)
     }
 
@@ -175,7 +168,6 @@ object CompletionContextDetector {
         apiName: String,
         valueOrdinal: Int,
         scopeName: String?,
-        surface: XMakeArgumentCatalog.Surface?,
     ): EnumValues? {
         val property = ArgumentSemanticRegistry.propertyOf(apiName)
         val runtimeValues = property?.let { surface?.runtimeValuesFor(scopeName, it) }
@@ -191,11 +183,7 @@ object CompletionContextDetector {
         else -> null
     }
 
-    private fun resolveScopeTableContext(parameters: CompletionParameters, project: Project): CompletionContext? {
-        val file = parameters.originalFile
-        val offset = parameters.offset
-        val leaf = LuaPsiVisibleLeaves.atOffset(file, offset) ?: return null
-        val scopeTable = ScopeTable.forCompletion(leaf, offset) ?: return null
+    private fun resolveScopeTableContext(scopeTable: ScopeTable): CompletionContext? {
         val fields = scopeTable.fields
         val apis = project.xmakeApi
             .availableTopLevelCallables(ApiLookupView.configuration(scopeTable.type))
@@ -205,28 +193,22 @@ object CompletionContextDetector {
             is TableFields.Slot.Value -> slot.field
         }
 
-        val apiName = ScopeTableKeys.apiForTableKey(fields.keyOf(field).name, apis.map { it.name }.toSet()) ?: return null
-        val token = ArgumentTokenAtCaret.resolve(file, offset) ?: return null
+        val apiNames = apis.mapTo(hashSetOf()) { it.name }
+        val apiName = ScopeTableKeys.apiForTableKey(fields.keyOf(field).name, apiNames) ?: return null
+        val token = argumentToken ?: return null
         val value = field.children.last { it is LuaExpression }
         if (value.text.trim() != token.node.text) return null
         val scopeName = scopeTable.type.toDescriptionKeyword()
-        val surface = XMakeArgumentCatalog.surface(project)
-        return token.apiArgument(apiName, 0, scopeName, surface, surface?.scopeApiType(scopeName, apiName))
+        return token.apiArgument(apiName, 0, scopeName, surface?.scopeApiType(scopeName, apiName))
     }
 
-    private fun resolveOptionTableContext(parameters: CompletionParameters, project: Project): CompletionContext? {
-        val file = parameters.originalFile
-        val offset = parameters.offset
-        val leaf = LuaPsiVisibleLeaves.atOffset(file, offset) ?: return null
-        val fields = TableFields.around(leaf) ?: return null
-        val slot = fields.slotAt(offset)
+    private fun resolveOptionTableContext(fields: TableFields): CompletionContext? {
         val argument = fields.callArgument() ?: return null
-        val surface = XMakeArgumentCatalog.surface(project)
-        val (calleeName, scopeName) = optionTableApi(argument, parameters, surface) ?: return null
+        val (calleeName, scopeName) = optionTableApi(argument) ?: return null
         val options = XMakeDocsSignatures.optionsFor(calleeName, scopeName, surface?.xmakeVersion)
         if (options.isEmpty()) return null
-        val token = ArgumentTokenAtCaret.resolve(file, offset)
-        return when (slot) {
+        val token = argumentToken
+        return when (val slot = fields.slotAt(offset)) {
             is TableFields.Slot.Key -> {
                 // Until a keyed field appears the table may be an array. Strings can only be values.
                 if (token?.literal == true) return null
@@ -235,7 +217,7 @@ object CompletionContextDetector {
                     scopeName = scopeName,
                     written = fields.keysExcept(slot.typed),
                     options = options,
-                    values = resolveArgumentContext(parameters, project),
+                    values = resolveArgumentContext(),
                 )
             }
 
@@ -256,11 +238,7 @@ object CompletionContextDetector {
         }
     }
 
-    private fun optionTableApi(
-        argument: TableFields.Argument,
-        parameters: CompletionParameters,
-        surface: XMakeArgumentCatalog.Surface?,
-    ): Pair<String, String?>? {
+    private fun optionTableApi(argument: TableFields.Argument): Pair<String, String?>? {
         val instance = InstancePropertyCall.at(argument.args)
         if (instance == null) {
             val call = XMakeApiCallResolution.plainApiCall(argument.call) ?: return null
@@ -268,8 +246,9 @@ object CompletionContextDetector {
         }
 
         val name = instance.propertyApiName(argument.args) ?: return null
-        val scope = instanceScopeOf(instance, parameters) ?: return null
-        if (surface != null && "$scope.$name" !in surface.scopeApis) return null
+        val scope = instanceScopeOf(instance) ?: return null
+        val scopeApis = surface?.scopeApis
+        if (scopeApis != null && "$scope.$name" !in scopeApis) return null
         return name to scope
     }
 }

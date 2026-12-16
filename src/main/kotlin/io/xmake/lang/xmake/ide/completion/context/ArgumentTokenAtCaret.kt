@@ -23,6 +23,10 @@ internal data class ArgumentTokenAtCaret(
 
         fun resolve(file: PsiFile, offset: Int): ArgumentTokenAtCaret? {
             val underCaret = LuaPsiVisibleLeaves.atOffset(file, offset) ?: return null
+            return resolve(file, offset, underCaret)
+        }
+
+        fun resolve(file: PsiFile, offset: Int, underCaret: PsiElement): ArgumentTokenAtCaret? {
             PsiTreeUtil.getParentOfType(underCaret, LuaString::class.java, false)?.let { string ->
                 val content = LuaStaticStringLiterals.contentRange(string) ?: return null
                 if (offset < content.startOffset || offset > content.endOffset) return null

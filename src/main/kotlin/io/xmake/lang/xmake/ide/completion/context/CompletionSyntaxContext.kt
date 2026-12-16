@@ -26,6 +26,9 @@ internal object CompletionSyntaxContext {
     fun isInsideTableConstructor(position: PsiElement): Boolean =
         PsiTreeUtil.getParentOfType(position, LuaTableConstructor::class.java, false) != null
 
+    fun allowsIdentifierCompletion(position: PsiElement): Boolean =
+        !isInsideTableConstructor(position) || shouldAllowIdentifierCompletionInTable(position)
+
     fun shouldAllowIdentifierCompletionInTable(position: PsiElement): Boolean {
         val identifier = position as? LuaIdentifier
             ?: PsiTreeUtil.getParentOfType(position, LuaIdentifier::class.java, false)

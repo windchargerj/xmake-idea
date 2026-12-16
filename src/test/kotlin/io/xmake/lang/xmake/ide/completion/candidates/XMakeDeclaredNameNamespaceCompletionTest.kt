@@ -3,7 +3,7 @@ package io.xmake.lang.xmake.ide.completion.candidates
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.arguments.ArgumentSemantic
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
-import io.xmake.lang.xmake.ide.completion.CompletionLookupContextResolver
+import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.language.XMakeFile
 
 /** Declared-name completion follows the same namespace rule as resolution: a short name is
@@ -29,7 +29,7 @@ class XMakeDeclaredNameNamespaceCompletionTest : XMakeTestCase() {
         val file = myFixture.file as XMakeFile
         val offset = myFixture.caretOffset
         val place = file.findElementAt(offset)
-        val context = CompletionLookupContextResolver.inferLookupView(file, offset)
+        val context = LookupContext.at(file, offset)
         val values = XMakeCompletionCandidateCollector.visibleDeclaredNameValues(
             place = place,
             semantic = ArgumentSemantic.TARGET_NAME,
@@ -52,7 +52,7 @@ class XMakeDeclaredNameNamespaceCompletionTest : XMakeTestCase() {
         )
         val file = myFixture.file as XMakeFile
         val place = file.findElementAt(0)
-        val context = CompletionLookupContextResolver.inferLookupView(file, 0).copy(
+        val context = LookupContext.at(file, 0).copy(
             root = DomainRoot.Unknown,
             callersUnknown = true,
         )

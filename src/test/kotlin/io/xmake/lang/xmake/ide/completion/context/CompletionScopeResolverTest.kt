@@ -5,7 +5,7 @@ import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
-import io.xmake.lang.xmake.ide.completion.CompletionLookupContextResolver
+import io.xmake.lang.xmake.analysis.context.LookupContext
 
 /**
  * Scope resolver contract for completion dispatch.
@@ -118,7 +118,7 @@ class CompletionScopeResolverTest : XMakeTestCase() {
     private fun lookupViewAtCaret(code: String): ApiLookupView {
         var result: ApiLookupView? = null
         this.code { code }.editor {
-            result = CompletionLookupContextResolver.inferLookupView(xmakeFile, caretOffset)
+            result = LookupContext.at(xmakeFile, caretOffset)
         }
         return requireNotNull(result)
     }

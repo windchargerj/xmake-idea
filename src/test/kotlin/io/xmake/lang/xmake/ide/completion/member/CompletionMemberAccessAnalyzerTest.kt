@@ -2,7 +2,7 @@ package io.xmake.lang.xmake.ide.completion.member
 
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.resolution.MemberCallKind
-import io.xmake.lang.xmake.ide.completion.CompletionLookupContextResolver
+import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
 
 /**
@@ -103,7 +103,7 @@ class CompletionMemberAccessAnalyzerTest : XMakeTestCase() {
                 moduleName,
                 position,
                 xmakeFile,
-                CompletionLookupContextResolver.inferLookupView(xmakeFile, caretOffset)
+                LookupContext.at(xmakeFile, caretOffset)
             )
         }
         return result
@@ -116,7 +116,7 @@ class CompletionMemberAccessAnalyzerTest : XMakeTestCase() {
                 position,
                 editor,
                 xmakeFile,
-                CompletionLookupContextResolver.inferLookupView(xmakeFile, caretOffset)
+                LookupContext.at(xmakeFile, caretOffset)
             )
         }
         return result

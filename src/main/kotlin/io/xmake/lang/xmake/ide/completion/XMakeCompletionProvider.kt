@@ -26,7 +26,6 @@ import io.xmake.lang.xmake.ide.completion.candidates.XMakePathCompletionSource
 import io.xmake.lang.xmake.ide.completion.candidates.XMakePolicyCompletionSource
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
 import io.xmake.lang.xmake.ide.completion.context.CompletionSyntaxContext
-import io.xmake.lang.xmake.ide.completion.context.completionFileOf
 import io.xmake.lang.xmake.ide.completion.lookup.XMakeLookupElementFactory
 import io.xmake.lang.xmake.ide.completion.member.CompletionMemberAccessUnderCaret
 
@@ -54,7 +53,9 @@ private class CompletionRequest(
     private val parameters: CompletionParameters,
     private val result: CompletionResultSet,
 ) {
-    private val place = parameters.originalPosition ?: parameters.position
+    private val site = CompletionSite(parameters)
+    private val place = site.place
+    private val editor = parameters.editor
 
     fun complete() {
         if (CompletionSyntaxContext.isInsideComment(parameters)) return
@@ -66,23 +67,14 @@ private class CompletionRequest(
             return
         }
 
-        val context = CompletionContextDetector.detect(parameters)
+        val context = CompletionContextDetector.detect(site)
         if (CompletionSyntaxContext.isInsideStringLiteral(place) && context !is CompletionContext.ArgumentValue) return
 
         when (context) {
             CompletionContext.Unknown -> Unit
-            CompletionContext.Identifier -> {
-                if (!CompletionSyntaxContext.isInsideTableConstructor(place) ||
-                    CompletionSyntaxContext.shouldAllowIdentifierCompletionInTable(place)
-                ) {
-                    addIdentifiers()
-                }
-            }
+            CompletionContext.Identifier -> if (CompletionSyntaxContext.allowsIdentifierCompletion(place)) addIdentifiers()
             is CompletionContext.MemberAccess -> addMembers(context)
-            is CompletionContext.ArgumentValue -> {
-                addArgumentValues(context)
-                if (!context.inStringLiteral) addIdentifiers(context.semantic)
-            }
+            is CompletionContext.ArgumentValue -> completeArgument(context)
             is CompletionContext.ScopeTableKey -> {
                 val keys = XMakeApiCompletionSource.scopeTableKeyCompletions(context.table, context.written, context.apis)
                 result.addCandidates(keys)
@@ -93,8 +85,8 @@ private class CompletionRequest(
     }
 
     fun completeDuringIndexing() {
-        val caretOffset = parameters.editor.caretModel.offset
-        val documentText = parameters.editor.document.text
+        val caretOffset = editor.caretModel.offset
+        val documentText = editor.document.text
         if (CompletionSyntaxContext.isInsideComment(parameters) ||
             CompletionSyntaxContext.isInsideStringLiteral(place) ||
             LuaStringTextScanner.isInsideLongBracketString(documentText, caretOffset, ProgressManager::checkCanceled) ||
@@ -110,7 +102,7 @@ private class CompletionRequest(
     }
 
     private fun isInsideUnclosedShortStringOnCurrentLine(caretOffset: Int): Boolean {
-        val document = parameters.editor.document
+        val document = editor.document
         val normalizedCaretOffset = caretOffset.coerceIn(0, document.textLength)
         val lineStartOffset = document.getLineStartOffset(document.getLineNumber(normalizedCaretOffset))
         return LuaStringTextScanner.isInsideUnclosedShortStringOnCurrentLine(
@@ -126,13 +118,16 @@ private class CompletionRequest(
         result.addCandidates(keys)
 
         // A table without keyed fields may still be an array of argument values.
-        val values = context.values
-        if (values == null) {
-            result.stopHere()
-            return
-        }
-        addArgumentValues(values)
-        if (!values.inStringLiteral) addIdentifiers()
+        val values = context.values ?: return result.stopHere()
+        completeArgument(values, expected = ArgumentSemantic.NONE)
+    }
+
+    private fun completeArgument(
+        context: CompletionContext.ArgumentValue,
+        expected: ArgumentSemantic = context.semantic,
+    ) {
+        addArgumentValues(context)
+        if (!context.inStringLiteral) addIdentifiers(expected)
     }
 
     private fun addArgumentValues(context: CompletionContext.ArgumentValue) {
@@ -145,7 +140,7 @@ private class CompletionRequest(
 
         when (context.semantic) {
             ArgumentSemantic.MODULE_PATH -> {
-                add(XMakeModuleCompletionSource.importPathCompletions(project, context.prefix, parameters.position))
+                add(XMakeModuleCompletionSource.importPathCompletions(project, context.prefix, site.copyPosition))
                 return
             }
             ArgumentSemantic.POLICY_NAME -> {
@@ -187,11 +182,10 @@ private class CompletionRequest(
     private fun declaredNames(context: CompletionContext.ArgumentValue): List<XMakeCompletionCandidate> {
         val kind = context.semantic.name.removeSuffix("_NAME").lowercase()
         val allValues = XMakeArgumentCatalog.valuesOf(project, place, context.semantic)
-        val apiContext = CompletionLookupContextResolver.inferLookupView(parameters)
         val values = XMakeCompletionCandidateCollector.visibleDeclaredNameValues(
             place = place,
             semantic = context.semantic,
-            apiContext = apiContext,
+            apiContext = site.lookupView,
             allValues = allValues,
         )
         return values.map { XMakeCompletionCandidate.Name(it, kind) }
@@ -199,44 +193,37 @@ private class CompletionRequest(
 
     private fun addMembers(memberAccess: CompletionContext.MemberAccess) {
         val receiverPath = memberAccess.receiverPath
-        if (receiverPath.isBlank()) {
-            return
-        }
+        if (receiverPath.isBlank()) return
 
-        val apiContext = CompletionLookupContextResolver.inferLookupView(parameters)
-        val file = completionFileOf(project, parameters.originalFile)
         // The live prefix may be ahead of the last PSI update.
-        val accessUnderCaret = LuaMemberAccessTextRecovery.detectMemberAccess(
-            parameters.editor.document.text,
-            parameters.editor.caretModel.offset
-        )
-        val anchor = CompletionMemberAccessUnderCaret.lookupAnchor(accessUnderCaret, place, file)
-        val prefix = CompletionMemberAccessUnderCaret.memberPrefix(accessUnderCaret, parameters.editor).orEmpty()
-        val memberResult = result.withPrefixMatcher(PlainPrefixMatcher(prefix))
-
+        val access = LuaMemberAccessTextRecovery.detectMemberAccess(editor.document.text, editor.caretModel.offset)
+        val prefix = CompletionMemberAccessUnderCaret.memberPrefix(access, editor).orEmpty()
         val candidates = when (memberAccess.memberCallKind) {
-            MemberCallKind.MODULE_MEMBER ->
-                XMakeModuleCompletionSource.nestedModuleCompletions(project, memberAccess, apiContext, file, anchor)
-            MemberCallKind.INSTANCE_METHOD ->
-                XMakeApiCompletionSource.instanceMethodCompletions(
-                    project, receiverPath, XMakeApiCompletionSource.instanceCompletionView(apiContext)
-                )
-            MemberCallKind.UNKNOWN -> emptyList()
+            MemberCallKind.MODULE_MEMBER -> {
+                val file = site.originalFile
+                val anchor = CompletionMemberAccessUnderCaret.lookupAnchor(access, place, file)
+                XMakeModuleCompletionSource.nestedModuleCompletions(project, memberAccess, site.lookupView, file, anchor)
+            }
+            MemberCallKind.INSTANCE_METHOD -> XMakeApiCompletionSource.instanceMethodCompletions(
+                project, receiverPath, XMakeApiCompletionSource.instanceCompletionView(site.lookupView),
+            )
+            MemberCallKind.UNKNOWN -> return
         }
-        memberResult.addCandidates(candidates)
+        result.withPrefixMatcher(PlainPrefixMatcher(prefix)).addCandidates(candidates)
     }
 
     private fun addIdentifiers(expected: ArgumentSemantic = ArgumentSemantic.NONE) {
-        val apiContext = CompletionLookupContextResolver.inferLookupView(parameters)
         val identifier = PsiTreeUtil.getParentOfType(place, LuaIdentifier::class.java) ?: place
         val candidates = XMakeCompletionCandidateCollector.normalCompletions(
             project,
-            apiContext,
-            completionFileOf(project, parameters.originalFile),
+            site.lookupView,
+            site.originalFile,
             identifier,
             structuralEntryPrefix = identifierPrefix()
         )
         val keywords = expected.keywords
+        if (keywords.isEmpty()) return result.addCandidates(candidates)
+
         val (ofExpectedType, others) = candidates.partition {
             it is XMakeCompletionCandidate.Keyword && it.keyword in keywords
         }
@@ -245,7 +232,7 @@ private class CompletionRequest(
     }
 
     private fun identifierPrefix(): String {
-        val documentText = parameters.editor.document.text
+        val documentText = editor.document.text
         val offset = parameters.offset.coerceIn(0, documentText.length)
         var start = offset
         while (start > 0 && isIdentifierPart(documentText[start - 1])) {

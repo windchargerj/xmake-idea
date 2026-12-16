@@ -2,7 +2,7 @@ package io.xmake.lang.xmake.ide.completion.member
 
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.resolution.MemberCallKind
-import io.xmake.lang.xmake.ide.completion.CompletionLookupContextResolver
+import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
 import io.xmake.lang.xmake.language.XMakeFile
 
@@ -52,7 +52,7 @@ class CompletionReceiverPathTest : XMakeTestCase() {
             position = elementAtCaret(),
             editor = myFixture.editor,
             originalFile = myFixture.file as XMakeFile,
-            apiContext = CompletionLookupContextResolver.inferLookupView(myFixture.file as XMakeFile, myFixture.caretOffset),
+            apiContext = LookupContext.at(myFixture.file as XMakeFile, myFixture.caretOffset),
         )
     }
 }
