@@ -10,6 +10,7 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.registerOrReplaceServiceInstance
+import io.xmake.lang.XMAKE_APIS_FIXTURE_V3_1_2_NAME
 import io.xmake.lang.xmake.catalog.CatalogRevision
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
@@ -23,6 +24,7 @@ import io.xmake.lang.xmake.catalog.policy.XMakePolicyValueSchema
 import io.xmake.project.XMakeCatalogRefreshTrigger
 import io.xmake.project.XMakeInfoChange
 import io.xmake.project.XMakeInfoManager
+import io.xmake.project.XMakeSettings
 import io.xmake.project.profile.XMakeBuildProfile
 import io.xmake.project.profile.XMakeBuildProfileManager
 import io.xmake.project.profile.xmakeBuildProfiles
@@ -35,17 +37,21 @@ import io.xmake.project.xmakeSettings
 import io.xmake.run.command.RemotePathMapper
 import io.xmake.run.command.XMakeCommandException
 import io.xmake.utils.execute.ProcessTimeoutException
-import java.io.File
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentLinkedQueue
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 
 class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
 
     private lateinit var source: XMakeRuntimeCatalogService
+    private lateinit var previousTrigger: XMakeCatalogRefreshTrigger
+    private var previousAutoPopup = false
 
     override fun setUp() {
         super.setUp()
+        previousTrigger = project.xmakeSettings.catalogRefreshTrigger
+        previousAutoPopup = CodeInsightSettings.getInstance().AUTO_POPUP_JAVADOC_INFO
         CodeInsightSettings.getInstance().AUTO_POPUP_JAVADOC_INFO = false
         source = XMakeRuntimeCatalogService(project)
         Disposer.register(testRootDisposable, source)
@@ -53,6 +59,8 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
 
     override fun tearDown() {
         try {
+            CodeInsightSettings.getInstance().AUTO_POPUP_JAVADOC_INFO = previousAutoPopup
+            XMakeSettings.getInstance(project).catalogRefreshTrigger(previousTrigger)
             // The framework keeps the project, and with it its profile manager, between the
             // tests of a class: a profile this class wrote would answer the next test.
             project.xmakeBuildProfiles.replaceProfiles(listOf(XMakeBuildProfile.createDefault(project)))
@@ -157,7 +165,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         val failureGeneration = source.nextApiGeneration()
         source.recordApiFailure(failureGeneration, XMakeCatalogRefreshFailureKind.NON_ZERO_EXIT)
 
-        assertTrue(source.apiCatalog() is CatalogSnapshot.Ready)
+        assertSame(ready, source.apiCatalog())
         assertEquals(
             listOf(XMakeApiName("known")),
             (source.apiCatalog() as CatalogSnapshot.Ready).value.descriptionBuiltinApis,
@@ -251,6 +259,28 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         // The same APIs with no policies are still another answer.
         assertTrue(source.recordApiSuccess(source.nextApiGeneration(), XMakeApis()))
         assertTrue(source.policyCatalog() is CatalogSnapshot.Unavailable)
+    }
+
+    fun testPolicyAvailabilityChangesWithoutInvalidatingApiNames() {
+        val answer = XMakeApis(descriptionBuiltinApis = listOf("set_project"))
+        assertTrue(source.recordApiSuccess(source.nextApiGeneration(), answer))
+        val apis = source.apiCatalog()
+        val missing = source.policyCatalog()
+        assertTrue(missing is CatalogSnapshot.Unavailable)
+
+        assertTrue(source.recordApiSuccess(source.nextApiGeneration(), answer.copy(policies = emptyList())))
+        val empty = source.policyCatalog() as CatalogSnapshot.Ready
+        assertTrue(empty.value.definitions.isEmpty())
+        assertEquals(missing.revision.next(), empty.revision)
+        assertSame(apis, source.apiCatalog())
+
+        assertTrue(source.recordApiSuccess(source.nextApiGeneration(), answer))
+        val unavailable = source.policyCatalog()
+        assertTrue(unavailable is CatalogSnapshot.Unavailable)
+        assertEquals(empty.revision.next(), unavailable.revision)
+        assertSame(apis, source.apiCatalog())
+        assertFalse(source.recordApiSuccess(source.nextApiGeneration(), answer))
+        assertSame(unavailable, source.policyCatalog())
     }
 
     fun testPolicyMappingPreservesBooleanStringAndUnknownTokens() {
@@ -618,7 +648,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
 
     // -- dump v2 exporter (bundled scripts/xmake-api-dump-v2.lua) --
 
-    /** The seven api lists a dump always carries, each empty. */
+    /** Seven required lists. Older dumps have no separate list of callable modules. */
     private val emptyApiLists = """
         {
           "description_builtin_apis": [],
@@ -669,7 +699,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         for ((recording, count) in recordings) {
             val recorded = requireNotNull(javaClass.getResource("/testData/$recording")) { "$recording not found in testData" }
             val decoded = XMakeApiDumpExporter.decodeXMakeApiDumpPayload(
-                dumpPayload(apis = emptyApiLists, policies = File(recorded.toURI()).readText()),
+                dumpPayload(apis = emptyApiLists, policies = recorded.readText()),
             )
 
             val policies = (decoded as XMakeCatalogDecodeResult.Success).value.policies
@@ -793,7 +823,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         for ((recording, loaded) in recordings) {
             val recorded = requireNotNull(javaClass.getResource("/testData/$recording")) { "$recording not found in testData" }
             val decoded = XMakeApiDumpExporter.decodeXMakeApiDumpPayload(
-                dumpPayload(apis = emptyApiLists, descriptionFiles = File(recorded.toURI()).readText()),
+                dumpPayload(apis = emptyApiLists, descriptionFiles = recorded.readText()),
             )
 
             assertEquals(loaded, (decoded as XMakeCatalogDecodeResult.Success).value.descriptionFiles)
@@ -932,6 +962,26 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         gotoAndLabels = true,
         attributes = true,
     )
+
+    fun testRecordedDumpSeparatesCallableModulesFromExtensionFunctions() {
+        val legacy = requireNotNull(javaClass.getResource("/testData/$XMAKE_APIS_FIXTURE_V3_1_2_NAME"))
+        val combined = Json.decodeFromString<XMakeApis>(legacy.readText())
+        val recording = requireNotNull(javaClass.getResource("/testData/xmake_api_dump_v2_v3_1_2.json"))
+        val decoded = XMakeApiDumpExporter.decodeXMakeApiDumpPayload(recording.readText())
+        val dump = (decoded as XMakeCatalogDecodeResult.Success).value
+        val functions = dump.scriptExtensionModuleApis
+        val modules = dump.scriptCallableModuleApis
+
+        assertEquals(585, functions.size)
+        assertEquals(223, modules.size)
+        assertTrue("core.base.json.encode" in functions)
+        assertTrue("target.action.install" in modules)
+        assertTrue(functions.intersect(modules.toSet()).isEmpty())
+        assertEquals(combined.scriptExtensionModuleApis.sorted(), (functions + modules).sorted())
+        val catalog = dump.toApiCatalog()
+        assertEquals(functions.sorted(), catalog.scriptExtensionModuleApis.map { it.value })
+        assertEquals(modules.sorted(), catalog.scriptCallableModuleApis.map { it.value })
+    }
 
     fun testDumpDecoderExtractsApisRegistrationsAndSignatures() {
         val apis = """
@@ -1149,6 +1199,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
 
         assertTrue(result is XMakeCatalogDecodeResult.Success)
         val checks = (result as XMakeCatalogDecodeResult.Success).value.apiValueChecks
+        assertEquals(listOf("target.kind", "target.symbols"), checks.map { "${it.scope}.${it.api}" })
         assertEquals(listOf("binary", "static"), checks.first { it.api == "kind" }.values)
         assertTrue(checks.first { it.api == "kind" }.windowsClValues.isEmpty())
         assertEquals(listOf("edit"), checks.first { it.api == "symbols" }.windowsClValues)
@@ -1261,6 +1312,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
             assertTrue(apis, decoded.scriptBuiltinApis.isEmpty())
             assertTrue(apis, decoded.scriptBuiltinModuleApis.isEmpty())
             assertTrue(apis, decoded.scriptExtensionModuleApis.isEmpty())
+            assertTrue(apis, decoded.scriptCallableModuleApis.isEmpty())
             assertTrue(apis, decoded.scriptInstanceApis.isEmpty())
             assertEquals(
                 XMakeEngineCapabilities(

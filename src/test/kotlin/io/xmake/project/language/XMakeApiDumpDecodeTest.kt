@@ -12,6 +12,7 @@ import java.util.logging.Logger
 class XMakeApiDumpDecodeTest : BasePlatformTestCase() {
 
     private val records = java.util.concurrent.CopyOnWriteArrayList<LogRecord>()
+    private var previousLevel: Level? = null
     private val capture: Handler =
         object : Handler() {
             override fun publish(record: LogRecord) {
@@ -29,6 +30,7 @@ class XMakeApiDumpDecodeTest : BasePlatformTestCase() {
         logger<XMakeApiDumpExporter>()
         records.clear()
         val category = Logger.getLogger("#io.xmake.project.language.XMakeApiDumpExporter")
+        previousLevel = category.level
         category.level = Level.ALL
         category.addHandler(capture)
     }
@@ -37,7 +39,7 @@ class XMakeApiDumpDecodeTest : BasePlatformTestCase() {
         try {
             val category = Logger.getLogger("#io.xmake.project.language.XMakeApiDumpExporter")
             category.removeHandler(capture)
-            category.level = null
+            category.level = previousLevel
         } finally {
             super.tearDown()
         }
@@ -51,37 +53,45 @@ class XMakeApiDumpDecodeTest : BasePlatformTestCase() {
 
     /** Whether a warning naming a left-out registration arrived, waited for since the run's
      *  logger pipeline hands lines over on its own schedule. */
-    private fun awaitLeftOutLine(): Boolean {
+    private fun awaitLeftOutLine(reason: String) {
+        fun seen() = records.any {
+            it.level == Level.WARNING && it.message.contains("registration #1 $reason") && it.message.contains("left out")
+        }
         val deadline = System.currentTimeMillis() + 10_000
-        while (records.none { it.level == java.util.logging.Level.WARNING && it.message.contains("left out") } &&
-            System.currentTimeMillis() < deadline
-        ) {
+        while (!seen() && System.currentTimeMillis() < deadline) {
             Thread.sleep(20)
         }
-        return records.any { it.level == java.util.logging.Level.WARNING && it.message.contains("left out") }
+        assertTrue("Missing warning for registration #1 ($reason). Log was ${records.map { it.message }}", seen())
+    }
+
+    private fun assertSkipsOnlyBrokenRegistration(broken: String, reason: String) {
+        val registrations = """
+            [
+              {"name":"set_project","provider":"project.apis","api_type":"values"},
+              $broken,
+              {"name":"set_config","provider":"project.apis","api_type":"keyvalues"}
+            ]
+        """.trimIndent()
+        val result = XMakeApiDumpExporter.decodeXMakeApiDumpPayload(
+            payload(registrations),
+        )
+
+        assertTrue(result is XMakeCatalogDecodeResult.Success)
+        assertEquals(
+            listOf(
+                XMakeRuntimeApiRegistration("set_project", "project.apis", "values"),
+                XMakeRuntimeApiRegistration("set_config", "project.apis", "keyvalues"),
+            ),
+            (result as XMakeCatalogDecodeResult.Success).value.runtimeApiRegistrations,
+        )
+        awaitLeftOutLine(reason)
     }
 
     fun testARegistrationThatFailsToDecodeIsNamedInTheLog() {
-        val result = XMakeApiDumpExporter.decodeXMakeApiDumpPayload(
-            payload(registrations = """[{"name": "rule"}]"""),
-        )
-
-        assertTrue(result is XMakeCatalogDecodeResult.Success)
-        assertTrue(
-            "no log line names the left-out registration: ${records.map { it.message }}",
-            awaitLeftOutLine(),
-        )
+        assertSkipsOnlyBrokenRegistration("""{"name": "rule"}""", "is of an unreadable shape")
     }
 
     fun testAnEntryThatIsNoObjectIsNamedInTheLog() {
-        val result = XMakeApiDumpExporter.decodeXMakeApiDumpPayload(
-            payload(registrations = """["rule"]"""),
-        )
-
-        assertTrue(result is XMakeCatalogDecodeResult.Success)
-        assertTrue(
-            "no log line names the left-out registration: ${records.map { it.message }}",
-            awaitLeftOutLine(),
-        )
+        assertSkipsOnlyBrokenRegistration("\"rule\"", "is not an object")
     }
 }
