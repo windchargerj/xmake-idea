@@ -1,47 +1,50 @@
 package io.xmake.project
 
+import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
+import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
-import io.xmake.project.directory.XMakeProjectDirectoryManager
-import io.xmake.project.directory.XMakeProjectDirectoryState
-import io.xmake.project.directory.hasXMakeProjectDirectorySource
-import io.xmake.project.directory.xmakeProjectDirectories
+import io.xmake.project.language.XMakeRuntimeCatalogService
 import io.xmake.project.profile.XMakeBuildProfile
 import io.xmake.project.profile.xmakeBuildProfiles
 import io.xmake.project.toolkit.Toolkit
 import io.xmake.project.toolkit.ToolkitHost
 import io.xmake.project.toolkit.ToolkitHostType.LOCAL
-import io.xmake.project.toolkit.ToolkitManager
 import io.xmake.run.command.XMakeCompileCommandsSynchronizer
+import io.xmake.run.command.xmakeExecutor
 import java.io.File
+import java.nio.file.Files
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
-/** What one save of the project's description costs in xmake invocations, under the default
- *  settings: the count is a fact of the save-triggered reactions (the catalogs' dump, the
- *  compile commands' configure and generate, the version-refusal listing), and this test
- *  answers it against a fake xmake that logs every command it is started with. */
+/** Count real process starts for one save with the default refresh settings.
+ *  The executable records requests. The individual services test how answers are handled. */
 class XMakeInfoManagerSaveCostTest : BasePlatformTestCase() {
 
     private lateinit var directory: File
     private lateinit var invocationLog: File
 
+    // A host scan finishing during the save would independently refresh compile_commands.
+    override fun getProjectDescriptor(): LightProjectDescriptor = ManualXMakeStartup
+
     override fun setUp() {
         super.setUp()
         // The save's VFS event must reach the project-scoped listeners, so the fake project
         // lives under the fixture's root, where the events are delivered.
-        directory = File(requireNotNull(project.basePath), "xmake-save-cost").apply { mkdirs() }
+        val root = File(requireNotNull(project.basePath)).apply { mkdirs() }
+        directory = Files.createTempDirectory(root.toPath(), "xmake-save-cost-").toFile()
         invocationLog = File(directory, "invocations.log")
     }
 
     override fun tearDown() {
         try {
-            project.xmakeProjectDirectories.replaceState(XMakeProjectDirectoryState())
-            project.xmakeBuildProfiles.replaceProfiles(listOf(XMakeBuildProfile.createDefault(project)))
             directory.deleteRecursively()
         } finally {
             super.tearDown()
@@ -53,115 +56,125 @@ class XMakeInfoManagerSaveCostTest : BasePlatformTestCase() {
     private fun fakeXmakeLog(): String {
         val logPath = invocationLog.path.replace('\\', '/')
         val windowsFake = File(directory, "fake-xmake.cmd")
-        windowsFake.writeText("@echo off\r\necho %* >> $logPath\r\nexit /b 0\r\n")
+        windowsFake.writeText("@echo off\r\necho %* >> \"$logPath\"\r\nexit /b 0\r\n")
         val posixFake = File(directory, "fake-xmake.sh")
         posixFake.writeText("#!/bin/sh\necho \"\$@\" >> '$logPath'\nexit 0\n")
         posixFake.setExecutable(true)
         return if (isWindowsTestHost) windowsFake.path else posixFake.path
     }
 
-    fun testASaveOfTheDescriptionStartsFourXmakeProcessesUnderDefaultSettings() {
-        val previousState = ToolkitManager.getInstance().state
-        val toolkit = Toolkit(name = "fake xmake", host = ToolkitHost(LOCAL), path = fakeXmakeLog())
-        try {
-            ToolkitManager.getInstance().loadState(ToolkitManager.State().apply {
-                registeredToolkits.add(toolkit)
-                defaultToolkitId = toolkit.id
-            })
-            startReactions()
-            File(directory, "xmake.lua").writeText("set_project(\"save cost\")\n")
-            project.xmakeBuildProfiles.replaceProfiles(
-                listOf(XMakeBuildProfile(name = "p", toolkitId = toolkit.id)),
+    fun testASaveRefreshesTheProjectWithAtMostFourXmakeProcesses() {
+        withConfiguredProject { script, catalog ->
+            val changes = mutableSetOf<XMakeInfoChange>()
+            project.messageBus.connect(testRootDisposable).subscribe(
+                XMakeInfoManager.TOPIC,
+                XMakeInfoManager.Listener { changes.add(it) },
             )
-            project.xmakeProjectDirectories.replaceState(
-                XMakeProjectDirectoryState(localDirectory = directory.path),
-            )
-            project.messageBus.syncPublisher(XMakeProjectDirectoryManager.TOPIC).projectDirectoryChanged()
-            await { project.hasXMakeProjectDirectorySource }
-            // The setup's own announcements ask xmake too; this test counts one save only.
-            await { invocationLog.isFile }
-            awaitQuiet()
-            invocationLog.delete()
-
-            val script = awaitFile { LocalFileSystem.getInstance().refreshAndFindFileByPath(File(directory, "xmake.lua").path) }
             WriteCommandAction.runWriteCommandAction(project) {
                 VfsUtil.saveText(script, VfsUtil.loadText(script) + "-- saved\n")
             }
 
-            // The four invocations may start slowly on a loaded machine; only a fifth one,
-            // should it come, needs the wait for quiet.
-            await { invocationCount() >= 4 }
-            awaitQuiet()
+            val required = refreshCommands()
+            awaitCommands("saving xmake.lua", catalog, required)
+            val commands = invocations()
+            assertTrue("One save started ${commands.size} processes: $commands", commands.size <= 4)
+            // Trust already configured this profile. A comment-only edit need not
+            // cost a separate configure, but it must still refresh all three consumers.
+            assertEquals(required, (commands - CONFIGURE).sorted())
 
-            // The fake quotes every command verbatim; separators and echo's trailing blank
-            // are the spellings of the command line, not the commands themselves.
-            val invocations = invocationLog.readLines()
-                .map { it.trim().replace('\\', '/') }
-                .filter(String::isNotBlank)
-                .sorted()
-            val stagedDump = directory.path.replace('\\', '/') + "/.idea/xmake/xmake-api-dump-v2.lua"
-            assertEquals(
-                listOf(
-                    "config -y -m release",
-                    "l $stagedDump",
-                    "project -k compile_commands",
-                    "show -l toolchains --json",
-                ),
-                invocations,
-            )
-        } finally {
-            ToolkitManager.getInstance().loadState(previousState)
+            // A debounced request can still be outside the queue. Keep watching for
+            // another 2.5 seconds even if the three refreshes have already finished.
+            val settled = TimeSource.Monotonic.markNow()
+            val length = invocationLog.length()
+            PlatformTestUtil.waitWithEventsDispatching("checking for an extra xmake process", {
+                invocationLog.length() != length || settled.elapsedNow() >= 2_500.milliseconds
+            }, 30)
+
+            assertEquals("Unexpected refresh trigger", setOf(XMakeInfoChange.PROJECT_SCRIPT), changes)
+            assertEquals("Another command started after the refreshes finished", commands, invocations())
         }
     }
 
-    /** The services the save's reactions live in: none of them answers unless instantiated. */
-    private fun startReactions() {
-        project.service<XMakeCatalogSource>()
-        project.service<XMakeInfoManager>()
-        project.service<XMakeCompileCommandsSynchronizer>()
-    }
+    private fun withConfiguredProject(test: (VirtualFile, XMakeRuntimeCatalogService) -> Unit) {
+        val profiles = project.xmakeBuildProfiles
+        val originalProfiles = profiles.profiles
+        val toolkit = Toolkit(name = "fake xmake", host = ToolkitHost(LOCAL), path = fakeXmakeLog())
+        val scriptFile = File(directory, "xmake.lua").apply { writeText("set_project(\"save cost\")\n") }
 
-    /** Waits for [condition]; fails when it never holds. */
-    private fun await(condition: () -> Boolean): Boolean {
-        val deadline = System.currentTimeMillis() + 30_000
-        while (!condition() && System.currentTimeMillis() < deadline) {
-            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-            Thread.sleep(20)
-        }
-        assertTrue("timed out waiting for a test condition", condition())
-        return true
-    }
-
-    /** Waits for the VFS to see [find], and returns what it found. */
-    private fun awaitFile(find: () -> VirtualFile?): VirtualFile {
-        await { find() != null }
-        return find()!!
-    }
-
-    /** The invocations logged so far; none before the first one lands. */
-    private fun invocationCount(): Int =
-        if (invocationLog.isFile) invocationLog.readLines().count(String::isNotBlank) else 0
-
-    /** Waits until the invocation log has stopped growing for well past the ask debounce. */
-    private fun awaitQuiet() {
-        var seen = invocationCount()
-        var lastChange = System.currentTimeMillis()
-        val deadline = System.currentTimeMillis() + 30_000
-        while (System.currentTimeMillis() < deadline) {
-            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-            Thread.sleep(100)
-            val now = invocationCount()
-            if (now != seen) {
-                seen = now
-                lastChange = System.currentTimeMillis()
-            } else if (System.currentTimeMillis() - lastChange > 2_500) {
-                return
+        // Assemble the project before allowing any of the listeners to run xmake.
+        // Trust starts one initial refresh for each of the three services.
+        project.withInitiallyUntrustedProject {
+            val lifetime = Disposer.newDisposable()
+            try {
+                installLocalToolkit(toolkit, lifetime)
+                val catalog = project.service<XMakeCatalogSource>() as XMakeRuntimeCatalogService
+                project.service<XMakeInfoManager>()
+                project.service<XMakeCompileCommandsSynchronizer>()
+                val profile = XMakeBuildProfile(name = "p", toolkitId = toolkit.id)
+                profiles.replaceProfiles(listOf(profile))
+                val script = awaitScript(scriptFile)
+                project.withTemporaryXMakeDirectory(directory) {
+                    check(profile.resolveToolkit(project)?.isAvailable == true) {
+                        "The save-cost profile cannot use ${toolkit.path}"
+                    }
+                    assertEquals("Commands before trust", emptyList<String>(), invocations())
+                    TrustedProjects.setProjectTrusted(project, true)
+                    try {
+                        val initial = listOf(CONFIGURE) + refreshCommands()
+                        awaitCommands("trusting the project", catalog, initial)
+                        assertEquals("Initial project refresh", initial, invocations().sorted())
+                        check(invocationLog.delete()) { "Cannot clear the setup commands in $invocationLog" }
+                        test(script, catalog)
+                    } finally {
+                        // Restoring the directory and profiles must not launch more commands.
+                        TrustedProjects.setProjectTrusted(project, false)
+                    }
+                }
+            } finally {
+                Disposer.dispose(lifetime)
+                profiles.replaceProfiles(originalProfiles)
             }
         }
-        fail("the xmake invocations never settled")
+    }
+
+    private fun awaitScript(file: File): VirtualFile {
+        val files = LocalFileSystem.getInstance()
+        var script: VirtualFile? = null
+        PlatformTestUtil.waitWithEventsDispatching("the VFS did not find $file", {
+            script = files.refreshAndFindFileByIoFile(file)
+            script != null
+        }, 30)
+        return requireNotNull(script)
+    }
+
+    private fun refreshCommands(): List<String> = listOf(
+        "l ${directory.invariantSeparatorsPath}/.idea/xmake/xmake-api-dump-v2.lua",
+        "project -k compile_commands",
+        "show -l toolchains --json",
+    )
+
+    private fun invocations(): List<String> =
+        if (!invocationLog.isFile) emptyList()
+        else invocationLog.readLines().map { it.trim().replace('\\', '/') }
+
+    private fun awaitCommands(cause: String, catalog: XMakeRuntimeCatalogService, expected: List<String>) {
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "Expected $expected after $cause, got ${invocations()}" },
+            { !catalog.refreshPending && invocations().containsAll(expected) },
+            30,
+        )
+        // The log records process start. All three services hold the same project
+        // queue until their commands finish, so cross it before inspecting the final log.
+        val barrier = project.xmakeExecutor.submit { Unit }
+        PlatformTestUtil.waitWithEventsDispatching("commands after $cause still own the project queue", {
+            barrier.isCompleted
+        }, 30)
+        assertFalse(barrier.isCancelled)
     }
 
     private companion object {
+        const val CONFIGURE = "config -y -m release"
+
         private val isWindowsTestHost =
             System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
     }
