@@ -21,6 +21,7 @@ class ScopePairsTest : XMakeTestCase() {
     }
 
     fun testTheCaretJustBehindANameStillCounts() {
+        assertEquals(ScopePair(rangeOf("target"), rangeOf("target_end")), ScopePairs.at(file, rangeOf("target").endOffset))
         assertEquals(ScopePair(rangeOf("target"), rangeOf("target_end")), ScopePairs.at(file, rangeOf("target_end").endOffset))
     }
 
@@ -31,6 +32,42 @@ class ScopePairsTest : XMakeTestCase() {
     fun testTheCaretInsideTheBodyNamesNoPair() {
         assertNull(ScopePairs.at(file, offsetOf("set_kind") + 2))
         assertNull(ScopePairs.at(file, offsetOf("binary")))
+        assertNull(ScopePairs.at(file, rangeOf("target").endOffset + 1))
+        assertNull(ScopePairs.at(file, text.length))
+    }
+
+    fun testOnlyTheCallAtTheCaretSelectsAPair() {
+        val source = """
+            target("first")
+                on_load(function(t) t:target_end() end)
+            target_end()
+            target("second")
+            target_end()
+        """.trimIndent()
+        val file = configureXMakeLua(source)
+        assertNull(ScopePairs.at(file, source.indexOf("target_end")))
+        val opening = TextRange.from(source.lastIndexOf("target("), "target".length)
+        val closing = TextRange.from(source.lastIndexOf("target_end"), "target_end".length)
+        assertEquals(ScopePair(opening, closing), ScopePairs.at(file, opening.startOffset))
+        assertEquals(ScopePair(opening, closing), ScopePairs.at(file, closing.endOffset))
+    }
+
+    fun testARecoveredEntryDoesNotFormAPair() {
+        val source = """target("") target_end()"""
+        val file = configureXMakeLua(source)
+        assertNull(ScopePairs.at(file, 0))
+        assertNull(ScopePairs.at(file, source.indexOf("target_end")))
+    }
+
+    fun testShadowedClosingCallIsNotAPairAtEitherEnd() {
+        val source = """
+            target("demo")
+            local target_end = function() end
+            target_end()
+        """.trimIndent()
+        val file = configureXMakeLua(source)
+        assertNull(ScopePairs.at(file, 0))
+        assertNull(ScopePairs.at(file, source.lastIndexOf("target_end")))
     }
 
     fun testAScopeThatIsStillOpenHasNoPair() {

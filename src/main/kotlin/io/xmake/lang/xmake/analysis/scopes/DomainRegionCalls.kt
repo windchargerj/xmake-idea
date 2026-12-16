@@ -4,7 +4,9 @@ import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaFunctionCall
+import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
+import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
 import io.xmake.lang.xmake.analysis.scopes.model.DomainEvidenceSource
 import io.xmake.lang.xmake.analysis.scopes.model.DomainRegion
 import io.xmake.lang.xmake.analysis.scopes.model.DomainRoot
@@ -65,19 +67,36 @@ internal data class ScopePair(val opening: TextRange, val closing: TextRange)
 
 internal object ScopePairs {
 
-    /** Match the caret on either name or immediately after it. */
-    fun at(file: PsiFile, offset: Int): ScopePair? =
-        DomainRegionCalls.closedScopes(file)
-            .mapNotNull { (opening, closing) ->
-                val start = opening.calledFunction ?: return@mapNotNull null
-                val end = closing.calledFunction ?: return@mapNotNull null
-                ScopePair(start.textRange, end.textRange)
-            }
-            .firstOrNull { pair -> pair.touches(offset) }
+    fun at(file: PsiFile, offset: Int): ScopePair? {
+        val name = nameAt(file, offset) ?: return null
+        val call = name.parent as? LuaFunctionCall ?: return null
+        val range = call.textRange
+        if (range.startOffset != name.textOffset || call.calledFunction !== name) return null
+        if (!DescriptionScopeCallClassifier.isStructural(name.name, projectScopeKinds(file))) return null
 
-    private fun ScopePair.touches(offset: Int): Boolean =
-        opening.containsOffset(offset) || closing.containsOffset(offset) ||
-            offset == opening.endOffset || offset == closing.endOffset
+        // Only a region with this exact boundary can own the call. Check the closing
+        // keyword and its binding even when the caret is already on the closing call.
+        for (region in file.xmakeScopes().regions) {
+            val opens = region.rangeStartOffset == range.startOffset
+            if (!opens && region.rangeEndOffset != range.endOffset) continue
+            if (region.evidenceSource != DomainEvidenceSource.PARSED) continue
+            val closing = DomainRegionCalls.closing(file, region) ?: continue
+            if (!opens && closing !== call) continue
+            val start = if (opens) name else DomainRegionCalls.opening(file, region)?.calledFunction ?: continue
+            val end = closing.calledFunction ?: continue
+            return ScopePair(start.textRange, end.textRange)
+        }
+        return null
+    }
+
+    /** The first character after the identifier is usually an opening parenthesis. */
+    private fun nameAt(file: PsiFile, offset: Int): LuaIdentifier? {
+        if (offset !in 0..file.textLength) return null
+        val leaf = file.findElementAt(offset)
+        if (leaf is LuaIdentifier) return leaf
+        if (offset == 0 || (leaf != null && leaf.textOffset != offset)) return null
+        return file.findElementAt(offset - 1) as? LuaIdentifier
+    }
 }
 
 internal data class ScopeClosingLabel(val opensAt: Int, val closesAt: Int, val name: String)

@@ -1,16 +1,19 @@
 package io.xmake.lang.xmake.ide.highlighting
 
 import com.intellij.openapi.Disposable
-import com.intellij.openapi.application.ApplicationManager
-import com.intellij.openapi.application.ModalityState
-import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.application.EDT
+import com.intellij.openapi.application.readAction
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.editor.EditorFactory
+import com.intellij.openapi.editor.EditorKind
 import com.intellij.openapi.editor.colors.CodeInsightColors
 import com.intellij.openapi.editor.event.CaretEvent
 import com.intellij.openapi.editor.event.CaretListener
 import com.intellij.openapi.editor.event.DocumentEvent
 import com.intellij.openapi.editor.event.DocumentListener
+import com.intellij.openapi.editor.event.EditorFactoryEvent
+import com.intellij.openapi.editor.event.EditorFactoryListener
 import com.intellij.openapi.editor.markup.HighlighterLayer
 import com.intellij.openapi.editor.markup.HighlighterTargetArea
 import com.intellij.openapi.editor.markup.RangeHighlighter
@@ -22,107 +25,133 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
+import io.xmake.lang.xmake.analysis.scopes.ScopePair
 import io.xmake.lang.xmake.analysis.scopes.ScopePairs
 import io.xmake.lang.xmake.catalog.XMakeCatalogListener
+import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.lang.xmake.language.XMakeFile
 import io.xmake.lang.xmake.language.XMakeFileType
 import io.xmake.lang.xmake.language.xmakeCatalogSource
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-// Match the platform's brace layer without depending on its internal handler.
 private const val SCOPE_PAIR_LAYER = HighlighterLayer.LAST + 1
 
-/** Highlights the two calls that open and close a scope when the caret is on either, the way the
- *  editor's own brace highlighting does for brackets and block keywords. The pair comes from the
- *  model of the scopes and never from the lexer, which stays the lexer of plain Lua. */
+/** Each split editor owns its own caret, pending lookup and pair of marks. */
 @Service(Service.Level.PROJECT)
-class XMakeScopePairHighlighter(private val project: Project) : FileEditorManagerListener, Disposable {
+class XMakeScopePairHighlighter(
+    private val project: Project,
+    private val scope: CoroutineScope,
+) : FileEditorManagerListener, Disposable {
 
-    private val attachments = mutableListOf<Attachment>()
-    private val listening = AtomicBoolean(false)
-    // Built before the first attach: that one may register it with the catalog.
-    private val catalogListener = XMakeCatalogListener { followCatalog() }
+    private val attachments = mutableMapOf<Editor, Attachment>()
+    private var catalog: XMakeCatalogSource? = null
+
+    // Catalog notifications may arrive on a worker thread without a document change.
+    private val catalogListener = XMakeCatalogListener {
+        scope.launch(Dispatchers.EDT) { attachments.values.forEach { it.update() } }
+    }
 
     init {
         project.messageBus.connect(this).subscribe(FileEditorManagerListener.FILE_EDITOR_MANAGER, this)
+        EditorFactory.getInstance().addEditorFactoryListener(object : EditorFactoryListener {
+            // A split can create a second editor without opening the file again.
+            override fun editorCreated(event: EditorFactoryEvent) {
+                val editor = event.editor
+                if (editor.project !== project || editor.editorKind != EditorKind.MAIN_EDITOR) return
+                if (attachments.keys.any { it.document === editor.document }) attach(editor)
+            }
+
+            override fun editorReleased(event: EditorFactoryEvent) {
+                val attachment = attachments.remove(event.editor) ?: return
+                Disposer.dispose(attachment)
+                if (attachments.isEmpty()) stopListening()
+            }
+        }, this)
         FileEditorManager.getInstance(project).allEditors.forEach(::attach)
     }
 
-    /** The pair is read from the scope model, and the scope model reads the catalog. Another
-     *  answer changes the pair while the document and the caret stay as they are. The answer
-     *  is told on the thread that recorded it; the markup of an editor is read and written on
-     *  the UI thread. */
-    private fun followCatalog() {
-        ApplicationManager.getApplication().invokeLater({
-            ReadAction.run<Throwable> { attachments.forEach { it.update() } }
-        }, ModalityState.any())
-    }
-
     override fun fileOpened(source: FileEditorManager, file: VirtualFile) {
-        source.getEditors(file).forEach(::attach)
-    }
-
-    override fun fileClosed(source: FileEditorManager, file: VirtualFile) {
-        val closed = attachments.filter { it.file == file }
-        attachments.removeAll(closed.toSet())
-        closed.forEach(Disposer::dispose)
-    }
-
-    override fun dispose() {
-        if (listening.get() && !project.isDisposed) {
-            project.xmakeCatalogSource.removeCatalogListener(catalogListener)
-        }
-        attachments.forEach(Disposer::dispose)
+        source.getAllEditors(file).forEach(::attach)
     }
 
     private fun attach(fileEditor: FileEditor) {
-        if (!XMakeFileType.isFileOfType(fileEditor.file)) return
-        (fileEditor as? TextEditor)?.editor?.let(::attach)
+        if (fileEditor is TextEditor && XMakeFileType.isFileOfType(fileEditor.file)) attach(fileEditor.editor)
     }
 
-    /** Follows the caret of one editor of an xmake.lua. The catalog is asked for its changes
-     *  from the first editor on, so that a project with none open never asks for the catalog. */
-    internal fun attach(editor: Editor, file: VirtualFile? = editor.virtualFile) {
-        if (attachments.any { it.editor === editor }) return
-        if (listening.compareAndSet(false, true)) {
-            project.xmakeCatalogSource.addCatalogListener(catalogListener)
+    internal fun attach(editor: Editor) {
+        if (editor.isDisposed || editor in attachments) return
+        if (attachments.isEmpty()) {
+            catalog = project.xmakeCatalogSource.also { it.addCatalogListener(catalogListener) }
         }
-        Attachment(editor, file).let { attachment ->
-            attachments += attachment
-            Disposer.register(this, attachment)
-        }
+        val attachment = Attachment(editor)
+        attachments[editor] = attachment
+        Disposer.register(this, attachment)
+        attachment.update()
     }
 
-    private inner class Attachment(val editor: Editor, val file: VirtualFile?) :
-        CaretListener, DocumentListener, Disposable {
+    private fun stopListening() {
+        catalog?.removeCatalogListener(catalogListener)
+        catalog = null
+    }
 
+    override fun dispose() {
+        stopListening()
+        attachments.clear()
+    }
+
+    private inner class Attachment(private val editor: Editor) : CaretListener, DocumentListener, Disposable {
+        private val document = editor.document
+        private val documents = PsiDocumentManager.getInstance(project)
         private val highlighters = mutableListOf<RangeHighlighter>()
+        private var lookup: Job? = null
+        private var waitingForCommit = false
         private var disposed = false
 
         init {
-            editor.caretModel.addCaretListener(this)
-            editor.document.addDocumentListener(this, this)
+            editor.caretModel.addCaretListener(this, this)
+            document.addDocumentListener(this, this)
         }
 
         override fun caretPositionChanged(event: CaretEvent) = update()
 
         override fun documentChanged(event: DocumentEvent) = update()
 
-        /** Clear stale offsets immediately. Several callbacks can run for one commit, so each
-         *  replaces the previous marks using the current caret and catalog. */
         fun update() {
-            if (disposed) return
+            if (disposed || editor.isDisposed) return
+            lookup?.cancel()
             clear()
-            val documents = PsiDocumentManager.getInstance(project)
-            documents.performForCommittedDocument(editor.document) { highlight(documents) }
+            if (waitingForCommit) return
+
+            // One callback per pending commit reads the latest caret, including moves during typing.
+            waitingForCommit = true
+            documents.performForCommittedDocument(document) {
+                waitingForCommit = false
+                if (!disposed && !editor.isDisposed) findPair()
+            }
         }
 
-        private fun highlight(documents: PsiDocumentManager) {
-            if (disposed) return
-            clear()
-            val psiFile = documents.getPsiFile(editor.document) as? XMakeFile ?: return
-            // Only a parsed pair qualifies. Recovered or still-open regions get no marks.
-            val pair = ScopePairs.at(psiFile, editor.caretModel.offset) ?: return
+        private fun findPair() {
+            val offset = editor.caretModel.offset
+            val stamp = document.modificationStamp
+            lookup = scope.launch {
+                val pair = readAction {
+                    if (document.modificationStamp != stamp || !documents.isCommitted(document)) return@readAction null
+                    val file = documents.getPsiFile(document) as? XMakeFile ?: return@readAction null
+                    ScopePairs.at(file, offset)
+                } ?: return@launch
+
+                withContext(Dispatchers.EDT) {
+                    if (disposed || editor.isDisposed || document.modificationStamp != stamp) return@withContext
+                    if (editor.caretModel.offset == offset) highlight(pair)
+                }
+            }
+        }
+
+        private fun highlight(pair: ScopePair) {
             for (range in listOf(pair.opening, pair.closing)) {
                 highlighters += editor.markupModel.addRangeHighlighter(
                     CodeInsightColors.MATCHED_BRACE_ATTRIBUTES,
@@ -141,7 +170,7 @@ class XMakeScopePairHighlighter(private val project: Project) : FileEditorManage
 
         override fun dispose() {
             disposed = true
-            editor.caretModel.removeCaretListener(this)
+            lookup?.cancel()
             clear()
         }
     }
