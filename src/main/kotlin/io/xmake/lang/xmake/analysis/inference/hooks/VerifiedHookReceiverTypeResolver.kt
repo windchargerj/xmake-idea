@@ -1,7 +1,6 @@
 package io.xmake.lang.xmake.analysis.inference.hooks
 
 import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
-import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.isScriptRegistration
@@ -10,75 +9,28 @@ import io.xmake.lang.xmake.script.instances.InstanceType
 
 internal object VerifiedHookReceiverTypeResolver {
 
-    /** The receiver type of [hookName] for a callback whose scope kind is [scopeKind]. Direct
-     *  hooks derive it from the call's context; scope-table hooks pass the entry's own type. */
+    /** The scope comes from the enclosing description for direct calls and the entry for table hooks. */
     fun resolveReceiverType(
         scopeKind: ConfigurationScopeKind,
         hookName: String,
         api: ProjectApiCatalog
     ): String? {
-        val receiverType = when (scopeKind) {
-            ConfigurationScopeKind.TARGET,
-            ConfigurationScopeKind.OPTION,
-            ConfigurationScopeKind.PACKAGE,
-            ConfigurationScopeKind.TOOLCHAIN -> scopeKind.toDescriptionKeywordOrNull() ?: return null
-            ConfigurationScopeKind.RULE,
-            ConfigurationScopeKind.TASK,
-            is ConfigurationScopeKind.Custom,
-            ConfigurationScopeKind.UNKNOWN -> return null
+        if (hookName !in verifiedReceiverHooksByScope[scopeKind].orEmpty()) return null
+        if (!isScriptRegistration(hookName)) return null
+
+        val receiverType = scopeKind.toDescriptionKeywordOrNull() ?: return null
+        if (InstanceType(receiverType) !in api.instanceTypes()) return null
+
+        val fullName = "$receiverType.$hookName"
+        val registered = api.findByName(hookName).any { model ->
+            model.type == ApiType.DescriptionApi.ConfigurationItem(scopeKind) && model.fullName == fullName
         }
-        if (InstanceType(receiverType) !in api.instanceTypes()) {
-            return null
-        }
-        if (hookName !in verifiedPrimaryReceiverHookNames(api, scopeKind)) {
-            return null
-        }
-        return receiverType
+        return if (registered) receiverType else null
     }
 
-    internal fun verifiedPrimaryReceiverHookFullNames(
-        api: ProjectApiCatalog,
-        scopeKind: ConfigurationScopeKind
-    ): Set<String> {
-        val keyword = scopeKind.toDescriptionKeywordOrNull() ?: return emptySet()
-        return verifiedPrimaryReceiverHookNames(api, scopeKind)
-            .mapTo(linkedSetOf()) { hookName -> "$keyword.$hookName" }
-    }
-
-    internal fun currentHookApiFullNames(
-        api: ProjectApiCatalog,
-        scopeKind: ConfigurationScopeKind
-    ): Set<String> =
-        currentHookApiItems(api, scopeKind)
-            .mapTo(linkedSetOf()) { item -> item.fullName }
-
-    private fun verifiedPrimaryReceiverHookNames(
-        api: ProjectApiCatalog,
-        scopeKind: ConfigurationScopeKind
-    ): Set<String> {
-        val verified = VERIFIED_PRIMARY_RECEIVER_HOOK_NAMES_BY_SCOPE_KIND[scopeKind] ?: return emptySet()
-        return currentHookApiItems(api, scopeKind)
-            .mapTo(linkedSetOf()) { it.name }
-            .intersect(verified)
-    }
-
-    private fun currentHookApiItems(
-        api: ProjectApiCatalog,
-        scopeKind: ConfigurationScopeKind
-    ): Set<ApiModel> {
-        val keyword = scopeKind.toDescriptionKeywordOrNull() ?: return emptySet()
-        return api.apiDeclarationModels()
-            .asSequence()
-            .filter { model -> model.type is ApiType.DescriptionApi.ConfigurationItem }
-            .filter { model -> model.configurationScopeKind == scopeKind }
-            .filter { model -> model.fullName == "$keyword.${model.name}" }
-            .filter { model -> isScriptRegistration(model.name) }
-            .toCollection(linkedSetOf())
-    }
-
-    // Catalog presence alone says nothing about the first parameter. Only hooks verified
-    // against Xmake's docs or source qualify, excluding target.before_config and target.after_config.
-    private val VERIFIED_PRIMARY_RECEIVER_HOOK_NAMES_BY_SCOPE_KIND = mapOf(
+    // Only hooks whose first parameter is the scope instance according to Xmake's docs or source.
+    // Registration alone is insufficient, as with target.before_config and target.after_config.
+    private val verifiedReceiverHooksByScope = mapOf(
         ConfigurationScopeKind.OPTION to setOf(
             "after_check",
             "before_check",
