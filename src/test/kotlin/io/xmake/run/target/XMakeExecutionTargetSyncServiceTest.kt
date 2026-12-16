@@ -6,17 +6,19 @@ import com.intellij.execution.RunManager
 import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.notification.Notification
 import com.intellij.notification.Notifications
-import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.registerOrReplaceServiceInstance
+import io.xmake.project.XMakeInfoManager
 import io.xmake.project.profile.XMakeBuildProfile
 import io.xmake.project.profile.xmakeBuildProfiles
+import io.xmake.run.XMakeProfileRunConfiguration
 import io.xmake.run.XMakeRunConfigurationType
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 
@@ -50,8 +52,9 @@ class XMakeExecutionTargetSyncServiceTest : BasePlatformTestCase() {
         runManager.selectedConfiguration = settings
         // The previous test's active target would answer this test's startup reconciliation.
         ExecutionTargetManager.getInstance(project).setActiveTarget(DefaultExecutionTarget.INSTANCE)
-        startSynchronizer()
-        assertTrue(awaitStartupTarget(first))
+        val startup = startSynchronizer()
+        assertTrue("target synchronizer did not finish startup", awaitStartupTarget(startup, first))
+        assertEquals(first.id, (settings.configuration as XMakeProfileRunConfiguration).preferredBuildProfileId)
         configureFailures.clear()
     }
 
@@ -89,27 +92,35 @@ class XMakeExecutionTargetSyncServiceTest : BasePlatformTestCase() {
 
     /** A target change in a trusted project configures as before. */
     fun testATrustedProjectRunsTheConfigureForATargetChange() {
-        fireTargetChanged(second)
+        val info = XMakeInfoManager.getInstance(project)
+        val checks = info.refusalsAskedForCount
+        ExecutionTargetManager.getInstance(project).setActiveTarget(targetOf(second))
+        val configuration = RunManager.getInstance(project).selectedConfiguration!!.configuration as XMakeProfileRunConfiguration
+        assertEquals(second.id, configuration.preferredBuildProfileId)
+        assertTrue("the newly selected installation needs a version check", info.refusalsAskedForCount > checks)
 
         assertEquals(1, awaitConfigureFailure("Two"))
+        fireTargetChanged(second)
+        awaitQuiet()
+        assertEquals("a repeated target event must not reconfigure", 1, configureFailures.size)
     }
 
     /** A fresh instance per test: the target change state lives in the synchronizer, and a
      *  test must not answer for what an earlier one decided. */
-    private fun startSynchronizer() {
+    private fun startSynchronizer(): Job {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         Disposer.register(testRootDisposable) { scope.cancel() }
         val service = XMakeExecutionTargetSyncService(project, scope)
         project.registerOrReplaceServiceInstance(XMakeExecutionTargetSyncService::class.java, service, testRootDisposable)
-        service.start()
+        return requireNotNull(service.start())
     }
 
-    private fun awaitStartupTarget(profile: XMakeBuildProfile): Boolean {
+    private fun awaitStartupTarget(startup: Job, profile: XMakeBuildProfile): Boolean {
         val deadline = System.currentTimeMillis() + 10_000
         while (System.currentTimeMillis() < deadline) {
             PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
             val target = ExecutionTargetManager.getActiveTarget(project) as? XMakeBuildProfileExecutionTarget
-            if (target?.profileId == profile.id) return true
+            if (startup.isCompleted && !startup.isCancelled && target?.profileId == profile.id) return true
             Thread.sleep(20)
         }
         return false

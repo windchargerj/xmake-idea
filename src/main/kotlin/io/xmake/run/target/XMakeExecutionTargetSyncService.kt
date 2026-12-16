@@ -66,13 +66,15 @@ class XMakeExecutionTargetSyncService(
     private val scope: CoroutineScope,
 ) : Disposable {
     private var connection: SimpleMessageBusConnection? = null
-    private var started = false
+    private var startup: Job? = null
 
-    fun start() {
-        if (started || project.isDisposed) return
-        started = true
+    /** Startup finishes once the listeners are installed and the restored target is reconciled. */
+    @Synchronized
+    fun start(): Job? {
+        if (project.isDisposed) return null
+        startup?.let { return it }
 
-        scope.launch {
+        return scope.launch {
             val runManager = RunManager.getInstanceAsync(project)
             withContext(Dispatchers.EDT) {
                 if (project.isDisposed) return@withContext
@@ -120,7 +122,7 @@ class XMakeExecutionTargetSyncService(
                 // runs for the target the project is on.
                 project.runWhenTrusted(this@XMakeExecutionTargetSyncService) { synchronizer.configureActiveTarget() }
             }
-        }
+        }.also { startup = it }
     }
 
     override fun dispose() {
@@ -171,6 +173,7 @@ private class TargetSynchronizer(
             // The preferred profile is this service's cache; the first call follows the restored target.
             if (activeProfileId != null) {
                 configuration.preferredBuildProfileId = activeProfileId
+                lastProfileId = activeProfileId
                 return
             }
         }
