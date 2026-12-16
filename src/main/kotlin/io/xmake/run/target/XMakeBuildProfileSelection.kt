@@ -34,10 +34,24 @@ internal fun Project.requireXMakeBuildProfileFor(target: ExecutionTarget): XMake
     findXMakeBuildProfileFor(target)
         ?: throw ExecutionException("Select an XMake build profile before running this configuration")
 
-/** Uses the platform target, with an unambiguous fallback while only one profile exists. */
+internal data class XMakeProfileSelection(
+    val targetId: String?,
+    val profile: XMakeBuildProfile?,
+    val hasProfiles: Boolean,
+)
+
+/** Resolve the target and the single-profile fallback against one profile list. */
+internal val Project.xmakeProfileSelection: XMakeProfileSelection
+    get() {
+        val target = ExecutionTargetManager.getActiveTarget(this) as? XMakeBuildProfileExecutionTarget
+        val profiles = xmakeBuildProfiles.profiles
+        val profile = target?.let { selected -> profiles.firstOrNull { it.id == selected.profileId } }
+            ?: profiles.singleOrNull()
+        return XMakeProfileSelection(target?.id, profile, profiles.isNotEmpty())
+    }
+
 internal val Project.activeOrSingleXMakeBuildProfile: XMakeBuildProfile?
-    get() = findXMakeBuildProfileFor(ExecutionTargetManager.getActiveTarget(this))
-        ?: xmakeBuildProfiles.profiles.singleOrNull()
+    get() = xmakeProfileSelection.profile
 
 internal fun Project.notifyMissingBuildProfile() = notify(
     "No XMake build profile is selected",

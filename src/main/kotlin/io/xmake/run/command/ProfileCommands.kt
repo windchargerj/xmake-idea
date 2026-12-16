@@ -18,6 +18,7 @@ package io.xmake.run.command
 
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
+import io.xmake.project.context.XMakeCommandEnvironment
 import io.xmake.project.profile.XMakeBuildProfile
 import io.xmake.project.toolkit.Toolkit
 import io.xmake.project.toolkit.XMakeVersionRefusalException
@@ -77,6 +78,9 @@ internal class ProfileCommands internal constructor(
         executor.captureStandardOutput(factory.createApiDump())
 
     internal fun remotePathMapper(): RemotePathMapper = factory.remotePathMapper()
+
+    internal val environment: XMakeCommandEnvironment
+        get() = XMakeCommandEnvironment(factory.toolkit, factory.projectDirectory, factory.configurationDirectory)
 
     /** Runs `xmake config`; failures are tolerated because targets can be queried without a
      *  fresh config. */

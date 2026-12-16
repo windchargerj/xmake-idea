@@ -77,8 +77,8 @@ internal class XMakeCommandFactory(
         }
     }.arguments
 
-    private val projectDirectory: String = project.xmakeProjectDirectories.resolveProjectDirectory(this.toolkit)
-    private val configurationDirectory: String = profileConfigurationDirectory(
+    val projectDirectory: String = project.xmakeProjectDirectories.resolveProjectDirectory(this.toolkit)
+    val configurationDirectory: String = profileConfigurationDirectory(
         profile.id,
         this.toolkit,
         projectDirectory,
