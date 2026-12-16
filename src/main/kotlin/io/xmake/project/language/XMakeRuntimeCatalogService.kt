@@ -1,6 +1,8 @@
 package io.xmake.project.language
 
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
+import com.intellij.execution.ExecutionTargetListener
+import com.intellij.execution.ExecutionTargetManager
 import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
@@ -9,7 +11,6 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import com.intellij.ui.EditorNotifications
-import com.intellij.util.messages.Topic
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.CatalogSnapshotTransitions
 import io.xmake.lang.xmake.catalog.XMakeCatalogListener
@@ -17,209 +18,197 @@ import io.xmake.lang.xmake.catalog.XMakeCatalogListeners
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.lang.xmake.catalog.XMakeEngineListener
 import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
-import io.xmake.lang.xmake.catalog.api.XMakeApiName
-import io.xmake.lang.xmake.catalog.api.XMakeApiValueCheckFact
 import io.xmake.lang.xmake.catalog.api.XMakeEngineCapabilitiesFact
-import io.xmake.lang.xmake.catalog.api.XMakeInstallLayoutFact
-import io.xmake.lang.xmake.catalog.api.XMakeRuntimeApiFacts
-import io.xmake.lang.xmake.catalog.api.XMakeRuntimeApiRegistrationFact
-import io.xmake.lang.xmake.catalog.api.XMakeRuntimeEnvironment
-import io.xmake.lang.xmake.catalog.api.XMakeRuntimeParameterSignature
-import io.xmake.lang.xmake.catalog.api.XMakeValueEnumerations
 import io.xmake.lang.xmake.catalog.policy.XMakePolicyCatalog
-import io.xmake.lang.xmake.catalog.policy.XMakePolicyDefaultToken
-import io.xmake.lang.xmake.catalog.policy.XMakePolicyDefinition
-import io.xmake.lang.xmake.catalog.policy.XMakePolicyName
-import io.xmake.lang.xmake.catalog.policy.XMakePolicyValueSchema
-import io.xmake.lang.xmake.catalog.policy.XMakeRuntimePolicyFacts
-import io.xmake.project.XMakeCatalogRefreshTrigger
 import io.xmake.project.XMakeInfoChange
 import io.xmake.project.XMakeInfoManager
+import io.xmake.project.context.XMakeRuntimeContext
+import io.xmake.project.context.contextWithoutToolkit
+import io.xmake.project.context.runtimeContext
 import io.xmake.project.profile.XMakeBuildProfileManager
 import io.xmake.project.runWhenTrusted
 import io.xmake.project.xmakeSettings
 import io.xmake.run.command.ProfileCommands
-import io.xmake.run.command.RemotePathMapper
 import io.xmake.run.command.withProfileCommands
-import io.xmake.run.target.activeOrSingleXMakeBuildProfile
+import io.xmake.run.target.xmakeProfileSelection
 import io.xmake.utils.publish
 import io.xmake.utils.runLatestAfterCurrent
 import io.xmake.utils.ui.coroutineScope
-import java.nio.file.InvalidPathException
-import java.nio.file.Path
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import org.jetbrains.annotations.TestOnly
 
-/** The lang-side authority for the runtime api and policy catalogs. It runs the bundled dump
- *  for the active profile through the shared command context, and projects the answer into
- *  read-only [CatalogSnapshot]s for completion. Changes arrive as the info manager's cache
- *  invalidation, which [XMakeCatalogRefreshTrigger] filters, and as build profile changes,
- *  which always count. */
-class XMakeRuntimeCatalogService(private val project: Project) : XMakeCatalogSource, Disposable {
-
-    private val catalogScope = coroutineScope()
-
+/** Publishes only snapshots for the current execution environment. */
+class XMakeRuntimeCatalogService(private val project: Project) : XMakeCatalogSource, XMakeCatalogRefreshControl, Disposable {
     private val stateLock = Any()
     private var latestGeneration = 0L
 
     @Volatile
     private var published = PublishedCatalogs()
 
-    /** Told once an answer is in place that differs from the one before. */
     private val catalogListeners = XMakeCatalogListeners()
-
-    /** Whether the editors were last left with the banner of a missing xmake. */
-    @Volatile
-    private var editorsShowNoXMake = false
-
     private val refreshesAskedFor = AtomicInteger()
     private val dumpsRun = AtomicInteger()
 
-    /** The refresh lane: a burst of requests answers once, after the quiet of [REFRESH_DEBOUNCE],
-     *  and a request made while one answers is answered next. */
-    private val refreshes = catalogScope.runLatestAfterCurrent<Unit>(REFRESH_DEBOUNCE) {
-        if (!project.isDisposed) {
-            refreshCatalogs()
-            project.publish(XMakeCatalogRefreshed.TOPIC) { catalogsRefreshed() }
+    // Reserve the generation before debounce and before waiting for the command executor.
+    private val refreshes = coroutineScope(Dispatchers.IO).runLatestAfterCurrent<Long>(REFRESH_DEBOUNCE) { generation ->
+        if (canRefresh(generation)) {
+            refreshCatalogs(generation)
+            project.publish(XMakeCatalogRefreshed.TOPIC) {
+                // A new request can arrive while this notification waits for the EDT.
+                val current = synchronized(stateLock) {
+                    generation == latestGeneration && published.refresh.generation == generation
+                }
+                if (current) catalogsRefreshed()
+            }
         }
     }
 
-    /** Whether a read has already asked. The answer arrives after the debounce, so the attempt
-     *  state still says `NeverAttempted` for as long as the refresh is pending; asking on that
-     *  state alone queued one refresh per read until the first answer came. */
-    private val firstReadAsked = AtomicBoolean()
     private val messageBusConnection = project.messageBus.connect(this)
 
     init {
+        // The info manager forwards both directory edits and resolution updates, as well
+        // as toolkit changes. It must be listening even before the startup activity runs.
+        XMakeInfoManager.getInstance(project)
+        messageBusConnection.subscribe(XMakeInfoManager.TOPIC, XMakeInfoManager.Listener(::cachesChanged))
+        messageBusConnection.subscribe(ExecutionTargetManager.TOPIC, ExecutionTargetListener { selectionChanged() })
+        messageBusConnection.subscribe(XMakeBuildProfileManager.TOPIC, XMakeBuildProfileManager.Listener(::selectionChanged))
         project.runWhenTrusted(this) { requestRefresh() }
-        messageBusConnection.subscribe(
-            XMakeInfoManager.TOPIC,
-            XMakeInfoManager.Listener(::cachesChanged),
-        )
-        // The profile picks the xmake that answers and the options it answers with.
-        messageBusConnection.subscribe(
-            XMakeBuildProfileManager.TOPIC,
-            XMakeBuildProfileManager.Listener { requestRefresh() },
-        )
     }
 
-    override fun apiCatalog(): CatalogSnapshot<XMakeApiCatalog> {
-        ensureRefreshScheduled()
-        return catalogForActiveToolkit()?.apis ?: UNAVAILABLE
-    }
+    override val allowHostFallback: Boolean
+        get() = published.context?.allowHostFallback == true
 
-    override fun policyCatalog(): CatalogSnapshot<XMakePolicyCatalog> {
-        ensureRefreshScheduled()
-        return catalogForActiveToolkit()?.policies ?: UNAVAILABLE
-    }
+    override val localProjectDirectory: String?
+        get() = published.context?.localProjectDirectory
+
+    override fun apiCatalog(): CatalogSnapshot<XMakeApiCatalog> = published.apis
+
+    override fun policyCatalog(): CatalogSnapshot<XMakePolicyCatalog> = published.policies
 
     override fun addCatalogListener(listener: XMakeCatalogListener) = catalogListeners.add(listener)
 
     override fun removeCatalogListener(listener: XMakeCatalogListener) = catalogListeners.remove(listener)
 
     override fun lastRefreshResult(): String {
-        val answer = published
-        val state = answer.refresh
-        val servesAnAnswer = answer.apis is CatalogSnapshot.Ready && answer.belongsTo(activeToolkitId())
-        return when (val attempt = state.latestAttempt) {
-            XMakeCatalogLatestAttempt.NeverAttempted -> "Not refreshed yet."
-            XMakeCatalogLatestAttempt.Success ->
-                if (servesAnAnswer) {
-                    toldSuccess(state.lastSuccess?.payload)
-                } else {
-                    "Waiting for the selected xmake to answer."
-                }
-            is XMakeCatalogLatestAttempt.Failure ->
-                "Last refresh failed (${reasonOf(attempt.kind)}); " +
-                    if (servesAnAnswer) "the previous answer is still in use." else "no API catalog until a refresh succeeds."
-        }
+        val current = published
+        return current.refresh.settingsSummary(current.apis is CatalogSnapshot.Ready)
     }
-
-    /** xmake answers without loading the project's description when that fails to load; the
-     *  scope kinds it then lists are its own, without the ones an `includes` of the project
-     *  registers. */
-    private fun toldSuccess(answer: XMakeApis?): String {
-        val version = answer?.xmakeVersion?.let { ", $it" }.orEmpty()
-        val notes = listOfNotNull(
-            answer?.projectDescriptionLoaded?.takeIf { !it }?.let {
-                "the project's description did not load, so the scope kinds are xmake's own"
-            },
-            answer?.errors?.takeIf { it.isNotEmpty() }?.let { "the xmake in use answered incompletely: ${it.joinToString("; ")}" },
-        )
-        return if (notes.isEmpty()) "Last refresh: OK$version." else "Last refresh: OK$version; " + notes.joinToString("; ") + "."
-    }
-
-    private fun catalogForActiveToolkit(): PublishedCatalogs? =
-        published.takeIf { it.belongsTo(activeToolkitId()) }
-
-    private fun activeToolkitId(): String? = project.activeOrSingleXMakeBuildProfile?.toolkitId
 
     override fun dispose() {
+        synchronized(stateLock) { ++latestGeneration }
         messageBusConnection.disconnect()
+        refreshes.cancel()
     }
 
     override fun requestRefresh() {
-        if (!project.isDisposed && TrustedProjects.isProjectTrusted(project)) {
-            refreshes(Unit)
+        if (project.isDisposed || !TrustedProjects.isProjectTrusted(project)) return
+        synchronized(stateLock) {
+            refreshes(++latestGeneration)
             refreshesAskedFor.incrementAndGet()
         }
     }
 
-    private fun cachesChanged(change: XMakeInfoChange) {
-        if (project.xmakeSettings.catalogRefreshTrigger.refreshesOn(change)) requestRefresh()
+    private fun selectionChanged() {
+        val selection = project.xmakeProfileSelection
+        if (selection == published.context?.selection) {
+            requestRefresh()
+        } else {
+            contextChanged()
+        }
     }
 
-    /** For tests: how often a refresh was asked for. */
+    private fun contextChanged() {
+        val previous: PublishedCatalogs
+        val current: PublishedCatalogs
+        synchronized(stateLock) {
+            ++latestGeneration
+            previous = published
+            current = previous.withoutAnswer(null)
+            published = current
+        }
+        requestRefresh()
+        notifyChanges(previous, current)
+    }
+
+    private fun cachesChanged(change: XMakeInfoChange) {
+        when (change) {
+            XMakeInfoChange.PROJECT_DIRECTORY, XMakeInfoChange.TOOLKIT -> contextChanged()
+            XMakeInfoChange.PROJECT_SCRIPT ->
+                if (project.xmakeSettings.catalogRefreshTrigger.refreshesOn(change)) requestRefresh()
+        }
+    }
+
     @get:TestOnly
     internal val refreshesAskedForCount: Int
         get() = refreshesAskedFor.get()
 
-    /** For tests: how many dumps started; a refresh that stopped before one leaves it as is. */
     @get:TestOnly
     internal val dumpsRunCount: Int
         get() = dumpsRun.get()
 
-    /** For tests: whether a refresh is waiting or running, so that a test can let xmake's
-     *  answer be recorded before it records one of its own. */
     @get:TestOnly
     internal val refreshPending: Boolean
         get() = refreshes.isOutstanding
 
-    /** The first read after project open schedules the refresh; later reads only serve
-     *  the latest snapshot. */
-    private fun ensureRefreshScheduled() {
-        if (firstReadAsked.compareAndSet(false, true)) {
-            requestRefresh()
-        }
-    }
+    private fun canRefresh(generation: Long): Boolean =
+        !project.isDisposed && TrustedProjects.isProjectTrusted(project) &&
+            synchronized(stateLock) { isUnrecorded(generation) }
 
-    private suspend fun refreshCatalogs() {
-        if (!TrustedProjects.isProjectTrusted(project)) return
-        val profile = project.activeOrSingleXMakeBuildProfile ?: return recordNoProfileThatCanAnswer()
-        profile.resolveToolkit(project) ?: return recordNoProfileThatCanAnswer()
-        val generation = nextApiGeneration()
+    private suspend fun refreshCatalogs(generation: Long) {
         try {
-            project.withProfileCommands(profile) {
-                // A queued dump can wait behind other commands. It loads the project's Lua code.
-                if (TrustedProjects.isProjectTrusted(project)) refreshFromDump(generation, profile.toolkitId)
+            val selection = project.xmakeProfileSelection
+            val profile = selection.profile
+            val toolkit = profile?.resolveToolkit(project)
+            if (profile == null || toolkit == null) {
+                if (useContext(generation, project.contextWithoutToolkit(selection))) {
+                    recordApiFailure(generation, XMakeCatalogRefreshFailureKind.NO_TOOLKIT_SELECTED)
+                }
+                return
+            }
+            if (!toolkit.isAvailable) {
+                if (useContext(generation, null)) {
+                    recordApiFailure(generation, XMakeCatalogRefreshFailureKind.PROCESS_CREATION)
+                }
+                return
+            }
+            project.withProfileCommands(profile, toolkit) {
+                if (!canRefresh(generation)) return@withProfileCommands
+                val mapper = remotePathMapper()
+                if (!useContext(generation, environment.runtimeContext(selection, mapper))) return@withProfileCommands
+                // The dump loads project Lua. Trust may have changed while another command ran.
+                if (!canRefresh(generation)) return@withProfileCommands
+                val result = exportApis()
+                if (!canRefresh(generation)) return@withProfileCommands
+                when (result) {
+                    is XMakeCatalogDecodeResult.Success -> recordApiSuccess(generation, result.value.withLocalPaths(mapper))
+                    is XMakeCatalogDecodeResult.Failure -> recordApiFailure(generation, result.kind)
+                }
             }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
-            // The dump records its own outcome inside exportApis; a failure around it, at
-            // mapping the install layout or applying the answer, fails the attempt the same way.
-            recordApiFailure(generation, failureKindOf(error))
+            // A failed command or mapping in the same generation keeps the last good answer.
+            // Selection and directory changes have already withdrawn incompatible answers.
+            if (canRefresh(generation)) recordApiFailure(generation, failureKindOf(error))
         }
     }
 
-    /** No profile names a toolkit that can answer: the attempt is recorded as the failure it
-     *  was, so the next read serves the snapshot instead of asking again. Registering a toolkit
-     *  or choosing one publishes a profile change, which asks. */
-    private fun recordNoProfileThatCanAnswer() {
-        recordApiFailure(nextApiGeneration(), XMakeCatalogRefreshFailureKind.NO_TOOLKIT_SELECTED)
+    private fun useContext(generation: Long, context: XMakeRuntimeContext?): Boolean {
+        if (!canRefresh(generation)) return false
+        val previous: PublishedCatalogs
+        val current: PublishedCatalogs
+        synchronized(stateLock) {
+            if (!isUnrecorded(generation)) return false
+            previous = published
+            if (context != null && previous.context == context) return true
+            current = previous.withoutAnswer(context)
+            published = current
+        }
+        notifyChanges(previous, current)
+        return true
     }
 
     /** Runs the bundled dump v2 exporter once. It is the one route for the APIs and the
@@ -259,250 +248,104 @@ class XMakeRuntimeCatalogService(private val project: Project) : XMakeCatalogSou
             XMakeCatalogDecodeResult.Failure(failureKindOf(error))
         }
 
-    private suspend fun ProfileCommands.refreshFromDump(generation: Long, installation: String?) {
-        val changed = when (val result = exportApis()) {
-            is XMakeCatalogDecodeResult.Success ->
-                adoptApis(generation, result.value.withLocalPaths(remotePathMapper()), installation)
-
-            is XMakeCatalogDecodeResult.Failure -> recordApiFailure(generation, result.kind)
-        }
-        if (changed && !project.isDisposed) {
-            // Completion reads the snapshots lazily; the analyzer restart makes open
-            // editors re-run their resolvers against the new vocabulary.
-            DaemonCodeAnalyzer.getInstance(project).restart("Xmake catalog refreshed")
-        }
-    }
-
-    /** Takes what xmake answered, for the APIs and the policies alike; true when a catalog
-     *  changed. Files parse by what the engine compiles, so another answer than the last has
-     *  them parse again. [installation] is the profile toolkit the answer belongs to; a catalog
-     *  serves only while the profile names it. */
-    internal fun adoptApis(generation: Long, payload: XMakeApis, installation: String? = null): Boolean {
-        val engineBefore = engineOf(catalogForActiveToolkit()?.apis ?: UNAVAILABLE)
-        val changed = recordApiSuccess(generation, payload, installation)
-        if (changed && !project.isDisposed) {
-            if (engineOf(catalogForActiveToolkit()?.apis ?: UNAVAILABLE) != engineBefore) {
-                project.service<XMakeEngineListener>().luaEngineChanged()
-            }
-            catalogListeners.tell()
-        }
-        return changed
-    }
-
-    private fun engineOf(snapshot: CatalogSnapshot<XMakeApiCatalog>): XMakeEngineCapabilitiesFact? =
-        (snapshot as? CatalogSnapshot.Ready)?.value?.environment?.engine
-
+    @TestOnly
     internal fun nextApiGeneration(): Long = synchronized(stateLock) { ++latestGeneration }
 
-    internal fun recordApiSuccess(
-        generation: Long,
-        payload: XMakeApis,
-        installation: String? = null,
-    ): Boolean = synchronized(stateLock) {
-        if (!isUnrecorded(generation)) {
-            return@synchronized false
-        }
-        val previous = published
+    internal fun recordApiSuccess(generation: Long, payload: XMakeApis): Boolean {
         val answer = payload.snapshot()
-        val apis = CatalogSnapshotTransitions.ready(previous.apis, answer.toApiCatalog())
-        val policies = answer.policies?.let { CatalogSnapshotTransitions.ready(previous.policies, it.toPolicyCatalog()) }
-            ?: when (val oldPolicies = previous.policies) {
-                is CatalogSnapshot.Unavailable -> oldPolicies
-                is CatalogSnapshot.Ready -> CatalogSnapshot.Unavailable(oldPolicies.revision.next())
-            }
-        published = PublishedCatalogs(
-            toolkitId = installation,
-            apis = apis,
-            policies = policies,
-            refresh = XMakeCatalogRefreshState(
-                generation = generation,
-                latestAttempt = XMakeCatalogLatestAttempt.Success,
-                lastSuccess = XMakeCatalogRefreshSuccess(answer, generation),
-            ),
-        )
-        installation != previous.toolkitId || apis != previous.apis || policies != previous.policies
-    }.also { refreshEditorNotifications() }
+        val apiCatalog = answer.toApiCatalog()
+        val policyCatalog = answer.policies?.toPolicyCatalog()
+        return record(generation) { previous ->
+            previous.copy(
+                apis = CatalogSnapshotTransitions.ready(previous.apis, apiCatalog),
+                policies = policyCatalog?.let { CatalogSnapshotTransitions.ready(previous.policies, it) }
+                    ?: previous.policies.unavailable(),
+                refresh = XMakeCatalogRefreshState(
+                    generation = generation,
+                    latestAttempt = XMakeCatalogLatestAttempt.Success,
+                    lastSuccess = XMakeCatalogRefreshSuccess(answer, generation),
+                ),
+            )
+        }
+    }
 
     internal fun recordApiFailure(generation: Long, kind: XMakeCatalogRefreshFailureKind): Boolean =
-        synchronized(stateLock) {
-            if (!isUnrecorded(generation)) {
-                return@synchronized false
-            }
-            published = published.copy(
-                refresh = published.refresh.copy(
+        record(generation) { previous ->
+            previous.copy(
+                refresh = previous.refresh.copy(
                     generation = generation,
                     latestAttempt = XMakeCatalogLatestAttempt.Failure(kind),
                 ),
             )
-            false
-        }.also { refreshEditorNotifications() }
+        }
 
-    /** The banner of an xmake.lua follows the latest attempt: it names the missing xmake while
-     *  that failed for no build profile selecting one. The editors are told when that begins
-     *  or ends, and only then. */
-    private fun refreshEditorNotifications() {
-        val noXMake = editorsShowNoXmake()
-        if (noXMake == editorsShowNoXMake) return
-        editorsShowNoXMake = noXMake
-        ApplicationManager.getApplication().invokeLater({
-            if (!project.isDisposed) EditorNotifications.getInstance(project).updateAllNotifications()
-        }, ModalityState.any())
+    private inline fun record(generation: Long, update: (PublishedCatalogs) -> PublishedCatalogs): Boolean {
+        val previous: PublishedCatalogs
+        val current: PublishedCatalogs
+        synchronized(stateLock) {
+            if (!isUnrecorded(generation)) return false
+            previous = published
+            current = update(previous)
+            published = current
+        }
+        return notifyChanges(previous, current)
     }
 
-    /** Whether [generation] is the latest attempt and recorded no outcome yet: the dump records
-     *  its own inside [exportApis], and the handler of the refresh adds nothing once it did. */
     private fun isUnrecorded(generation: Long): Boolean =
         generation == latestGeneration && published.refresh.generation != generation
 
-    private fun reasonOf(kind: XMakeCatalogRefreshFailureKind): String = when (kind) {
-        XMakeCatalogRefreshFailureKind.NO_TOOLKIT_SELECTED -> "no build profile selects an xmake"
-        XMakeCatalogRefreshFailureKind.PROCESS_CREATION -> "the xmake process could not start"
-        XMakeCatalogRefreshFailureKind.PROCESS_OUTPUT -> "xmake gave no usable answer"
-        XMakeCatalogRefreshFailureKind.NON_ZERO_EXIT -> "xmake exited with an error"
-        XMakeCatalogRefreshFailureKind.VERSION_REFUSAL -> "the project requires a newer xmake"
-        XMakeCatalogRefreshFailureKind.JSON_PARSE, XMakeCatalogRefreshFailureKind.SCHEMA ->
-            "the answer of xmake could not be read"
+    private fun notifyChanges(previous: PublishedCatalogs, current: PublishedCatalogs): Boolean {
+        if (project.isDisposed) return false
+        if (previous.noXMake != current.noXMake) {
+            ApplicationManager.getApplication().invokeLater({
+                if (!project.isDisposed) EditorNotifications.getInstance(project).updateAllNotifications()
+            }, ModalityState.any())
+        }
+        if (previous.apis === current.apis && previous.policies === current.policies &&
+            previous.context == current.context) return false
+        if (previous.engine != current.engine) project.service<XMakeEngineListener>().luaEngineChanged()
+        catalogListeners.tell()
+        DaemonCodeAnalyzer.getInstance(project).restart("Xmake catalog changed")
+        return true
     }
 
-    override fun editorsShowNoXmake(): Boolean =
-        published.refresh.latestAttempt ==
-            XMakeCatalogLatestAttempt.Failure(XMakeCatalogRefreshFailureKind.NO_TOOLKIT_SELECTED)
+    override fun editorsShowNoXmake(): Boolean = published.noXMake
 
     internal fun apiCatalogRefreshState(): XMakeCatalogRefreshState<XMakeApis> = published.refresh
 
-    /** One published answer and the outcome of the latest attempt. A failure keeps the answer. */
     private data class PublishedCatalogs(
-        val toolkitId: String? = null,
+        val context: XMakeRuntimeContext? = null,
         val apis: CatalogSnapshot<XMakeApiCatalog> = UNAVAILABLE,
         val policies: CatalogSnapshot<XMakePolicyCatalog> = UNAVAILABLE,
         val refresh: XMakeCatalogRefreshState<XMakeApis> = XMakeCatalogRefreshState(),
     ) {
-        fun belongsTo(activeToolkitId: String?): Boolean =
-            toolkitId == null || toolkitId == activeToolkitId
+        val engine: XMakeEngineCapabilitiesFact?
+            get() = (apis as? CatalogSnapshot.Ready)?.value?.environment?.engine
+
+        val noXMake: Boolean
+            get() = refresh.latestAttempt ==
+                XMakeCatalogLatestAttempt.Failure(XMakeCatalogRefreshFailureKind.NO_TOOLKIT_SELECTED)
+
+        fun withoutAnswer(context: XMakeRuntimeContext?) = PublishedCatalogs(
+            context = context,
+            apis = apis.unavailable(),
+            policies = policies.unavailable(),
+            refresh = XMakeCatalogRefreshState(
+                latestAttempt = if (refresh.latestAttempt == XMakeCatalogLatestAttempt.Success) {
+                    XMakeCatalogLatestAttempt.Success
+                } else XMakeCatalogLatestAttempt.NeverAttempted,
+            ),
+        )
     }
 
     companion object {
         private val Log = logger<XMakeRuntimeCatalogService>()
-
         private val UNAVAILABLE = CatalogSnapshot.Unavailable()
         private val REFRESH_DEBOUNCE = 300.milliseconds
+
+        private fun CatalogSnapshot<*>.unavailable(): CatalogSnapshot.Unavailable = when (this) {
+            is CatalogSnapshot.Unavailable -> this
+            is CatalogSnapshot.Ready -> CatalogSnapshot.Unavailable(revision.next())
+        }
     }
-}
-
-/** The catalog a decoded dump becomes; the tests build theirs the same way. */
-internal fun XMakeApis.toApiCatalog(): XMakeApiCatalog =
-    XMakeApiCatalog.from(
-        XMakeRuntimeApiFacts(
-            descriptionBuiltinApis = descriptionBuiltinApis.map(::XMakeApiName),
-            descriptionBuiltinModuleApis = descriptionBuiltinModuleApis.map(::XMakeApiName),
-            descriptionScopeApis = descriptionScopeApis.map(::XMakeApiName),
-            scriptBuiltinApis = scriptBuiltinApis.map(::XMakeApiName),
-            scriptBuiltinModuleApis = scriptBuiltinModuleApis.map(::XMakeApiName),
-            scriptExtensionModuleApis = scriptExtensionModuleApis.map(::XMakeApiName),
-            scriptCallableModuleApis = scriptCallableModuleApis.map(::XMakeApiName),
-            scriptInstanceApis = scriptInstanceApis.map(::XMakeApiName),
-            runtimeApiRegistrations = runtimeApiRegistrations.map { registration ->
-                XMakeRuntimeApiRegistrationFact(
-                    name = XMakeApiName(registration.name),
-                    provider = registration.provider,
-                    apiType = registration.apiType,
-                )
-            },
-            rootApiRegistrations = rootApiRegistrations,
-            sourcesOk = sourcesOk,
-            valueEnumerations = XMakeValueEnumerations(
-                platforms = platforms.map(::XMakeApiName),
-                archs = archs.map(::XMakeApiName),
-                modes = modes.map(::XMakeApiName),
-                toolchains = toolchains.map(::XMakeApiName),
-                tools = tools.map(::XMakeApiName),
-                builtinRules = builtinRules.map(::XMakeApiName),
-                runtimes = runtimes.map(::XMakeApiName),
-                checks = apiValueChecks.map { check ->
-                    XMakeApiValueCheckFact(
-                        scope = check.scope,
-                        api = check.api,
-                        values = check.values.map(::XMakeApiName),
-                        windowsClValues = check.windowsClValues.map(::XMakeApiName),
-                    )
-                },
-            ),
-            environment = toRuntimeEnvironment(),
-            parameterSignatures = signatures.mapValues { (_, signature) ->
-                XMakeRuntimeParameterSignature(
-                    parameterCount = signature.nparams,
-                    names = signature.params,
-                    takesTheRest = signature.isVararg,
-                )
-            },
-        ),
-    )
-
-private fun XMakeApis.toRuntimeEnvironment(): XMakeRuntimeEnvironment = XMakeRuntimeEnvironment(
-    xmakeVersion = xmakeVersion,
-    engine = engineCapabilities?.let { engine ->
-        XMakeEngineCapabilitiesFact(
-            integerDivision = engine.integerDivision,
-            bitwise = engine.bitwise,
-            gotoAndLabels = engine.gotoAndLabels,
-            attributes = engine.attributes,
-            globalDeclarations = engine.globalDeclarations,
-            namedVararg = engine.namedVararg,
-            globalAsName = engine.globalAsName,
-        )
-    },
-    installation = installLayout?.let { layout ->
-        XMakeInstallLayoutFact(
-            programDirectory = layout.programDirectory,
-            programFile = layout.programFile,
-            globalDirectory = layout.globalDirectory,
-            builtinIncludesDirectory = layout.builtinIncludesDirectory,
-            moduleDirectories = layout.moduleDirectories,
-        )
-    },
-    projectScopeKinds = projectScopeKinds,
-    projectDescriptionLoaded = projectDescriptionLoaded,
-    descriptionFiles = descriptionFiles,
-)
-
-private fun XMakePolicies.toPolicyCatalog(): XMakePolicyCatalog =
-    XMakePolicyCatalog.from(
-        XMakeRuntimePolicyFacts(
-            map { policy ->
-                XMakePolicyDefinition(
-                    name = XMakePolicyName(policy.name),
-                    description = policy.description,
-                    valueSchema = policy.defaultValue?.let { defaultValue ->
-                        XMakePolicyValueSchema.Partial(XMakePolicyDefaultToken(defaultValue.toString()))
-                    } ?: XMakePolicyValueSchema.Unknown,
-                )
-            },
-        ),
-    )
-
-/** The answer with the paths the build host spells rewritten for this machine, the ones of
- *  the installation and the ones of the description files alike. A description file this
- *  machine cannot place is left out. */
-internal fun XMakeApis.withLocalPaths(mapper: RemotePathMapper): XMakeApis = copy(
-    installLayout = installLayout?.toLocal(mapper),
-    descriptionFiles = descriptionFiles.mapNotNull { mapToLocalPath(it, mapper) },
-)
-
-internal fun XMakeInstallLayout.toLocal(mapper: RemotePathMapper): XMakeInstallLayout =
-    XMakeInstallLayout(
-        programDirectory = mapToLocalPath(programDirectory, mapper).orEmpty(),
-        programFile = mapToLocalPath(programFile, mapper).orEmpty(),
-        globalDirectory = mapToLocalPath(globalDirectory, mapper).orEmpty(),
-        builtinIncludesDirectory = mapToLocalPath(builtinIncludesDirectory, mapper).orEmpty(),
-        moduleDirectories = moduleDirectories.mapNotNull { mapToLocalPath(it, mapper) },
-    )
-
-private fun mapToLocalPath(rawPath: String, mapper: RemotePathMapper): String? {
-    if (rawPath.isBlank()) return null
-    val path = try {
-        Path.of(rawPath)
-    } catch (_: InvalidPathException) {
-        return null
-    }
-    return mapper.toLocal(path)?.toString()?.takeIf { it.isNotBlank() }
 }

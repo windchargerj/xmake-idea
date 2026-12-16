@@ -6,6 +6,12 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** API and policy snapshots from the selected Xmake runtime. */
 interface XMakeCatalogSource {
+    /** Host discovery is only valid when no toolkit or remote environment supplies the runtime. */
+    val allowHostFallback: Boolean get() = true
+
+    /** The locally readable project directory, or null when no local path is known. */
+    val localProjectDirectory: String? get() = null
+
     fun apiCatalog(): CatalogSnapshot<XMakeApiCatalog>
 
     fun policyCatalog(): CatalogSnapshot<XMakePolicyCatalog>
@@ -14,15 +20,6 @@ interface XMakeCatalogSource {
     fun addCatalogListener(listener: XMakeCatalogListener)
 
     fun removeCatalogListener(listener: XMakeCatalogListener)
-
-    /** Refreshes both catalogs, coalescing pending requests. */
-    fun requestRefresh() {}
-
-    /** Settings summary of the latest refresh, including any failure and fallback data. */
-    fun lastRefreshResult(): String = ""
-
-    /** Show the editor banner when the last refresh found no build profile with Xmake configured. */
-    fun editorsShowNoXmake(): Boolean = false
 }
 
 /** Sorted, distinct policy names. An unavailable catalog returns null, an empty one returns an empty list. */

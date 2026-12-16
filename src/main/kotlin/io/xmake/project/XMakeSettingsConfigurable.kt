@@ -19,7 +19,6 @@ package io.xmake.project
 
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
-import com.intellij.openapi.components.service
 import com.intellij.openapi.options.BoundConfigurable
 import com.intellij.openapi.options.SearchableConfigurable
 import com.intellij.openapi.project.Project
@@ -37,10 +36,10 @@ import com.intellij.ui.dsl.builder.bindItem
 import com.intellij.ui.dsl.builder.bindSelected
 import com.intellij.ui.dsl.builder.bindText
 import com.intellij.ui.dsl.builder.panel
-import io.xmake.lang.xmake.catalog.XMakeCatalogSource
-import io.xmake.project.language.XMakeCatalogRefreshed
 import io.xmake.native.hasNativeModel
 import io.xmake.project.directory.ui.XMakeProjectDirectoryPanel
+import io.xmake.project.language.XMakeCatalogRefreshed
+import io.xmake.project.language.xmakeCatalogRefreshControl
 import io.xmake.project.toolkit.ToolkitListener
 import io.xmake.project.toolkit.ToolkitManager
 import io.xmake.project.toolkit.ui.ToolkitListItem
@@ -60,9 +59,6 @@ class XMakeSettingsConfigurable(private val project: Project) :
     private val pendingToolkitRemovals = mutableSetOf<String>()
 
     private var lastRefreshResult: JBLabel? = null
-
-    private val catalogService: XMakeCatalogSource
-        get() = project.service()
 
     override fun getId(): String = "XMakeSettings"
 
@@ -203,12 +199,14 @@ class XMakeSettingsConfigurable(private val project: Project) :
             }
             row {
                 button("Refresh now") {
-                    catalogService.requestRefresh()
+                    val control = project.xmakeCatalogRefreshControl ?: return@button
                     lastRefreshResult?.text = "Refreshing..."
-                }
+                    control.requestRefresh()
+                }.enabled(project.xmakeCatalogRefreshControl != null)
             }
             row {
-                cell(JBLabel(catalogService.lastRefreshResult()).also { lastRefreshResult = it })
+                cell(JBLabel().also { lastRefreshResult = it })
+                showLastRefreshResult()
             }
             row("Compile commands directory:") {
                 textField()
@@ -283,7 +281,7 @@ class XMakeSettingsConfigurable(private val project: Project) :
     }
 
     private fun showLastRefreshResult() {
-        lastRefreshResult?.text = catalogService.lastRefreshResult()
+        lastRefreshResult?.text = project.xmakeCatalogRefreshControl?.lastRefreshResult().orEmpty()
     }
 
     override fun cancel() {

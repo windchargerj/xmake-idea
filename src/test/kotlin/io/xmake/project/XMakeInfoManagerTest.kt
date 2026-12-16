@@ -196,6 +196,22 @@ class XMakeInfoManagerTest : BasePlatformTestCase() {
         assertEquals(2, refusalAnnouncements().size)
     }
 
+    fun testSwitchingBackToARefusedInstallationDoesNotRepeatItsNotification() {
+        val manager = XMakeInfoManager.getInstance(project)
+        val first = Toolkit(name = "first", path = "C:/first/xmake.exe")
+        val second = Toolkit(name = "second", path = "C:/second/xmake.exe")
+        try {
+            manager.updateVersionRefusal(first, XMakeVersionRefusal(first, "3.0"))
+            manager.updateVersionRefusal(second, XMakeVersionRefusal(second, "3.0"))
+            manager.updateVersionRefusal(first, XMakeVersionRefusal(first, "3.1"))
+            assertEquals("3.1", manager.versionRefusal(first)?.minimumVersion)
+            assertEquals(2, refusalAnnouncements().size)
+        } finally {
+            manager.updateVersionRefusal(first, null)
+            manager.updateVersionRefusal(second, null)
+        }
+    }
+
     fun testAnnouncesAToolkitChangeAsSuch() {
         project.messageBus.syncPublisher(ToolkitListener.TOPIC).toolkitsChanged()
 

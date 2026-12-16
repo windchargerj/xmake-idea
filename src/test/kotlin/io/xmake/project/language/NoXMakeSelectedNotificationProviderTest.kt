@@ -4,14 +4,18 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.testFramework.registerOrReplaceServiceInstance
 import com.intellij.ui.EditorNotificationPanel
 import com.intellij.ui.EditorNotificationProvider
 import com.intellij.ui.EditorNotifications
 import com.intellij.ui.EditorNotificationsImpl
+import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.project.directory.XMakeProjectDirectoryState
 import io.xmake.project.directory.hasXMakeProjectDirectorySource
 import io.xmake.project.directory.xmakeProjectDirectories
+import io.xmake.project.profile.XMakeBuildProfile
+import io.xmake.project.profile.xmakeBuildProfiles
 import java.io.File
 import java.nio.file.Files
 
@@ -34,12 +38,9 @@ class NoXMakeSelectedNotificationProviderTest : BasePlatformTestCase() {
         answer()
     }
 
-    /** Lets the refresh xmake was asked for record its outcome. No build profile of this
-     *  project selects an xmake, so it ends as a missing one. The read asks when nothing has
-     *  yet, and the events queued by an earlier change are delivered before the wait. */
+    /** Drain startup and profile changes before recording a test outcome. Catalog reads are passive. */
     private fun settle() {
         PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-        service.apiCatalog()
         await("the refresh") { !service.refreshPending }
     }
 
@@ -76,6 +77,20 @@ class NoXMakeSelectedNotificationProviderTest : BasePlatformTestCase() {
         return notifications.getNotificationPanels(editor)[provider.javaClass] as? EditorNotificationPanel
     }
 
+    fun testAReadOnlyCatalogDoesNotProvideABanner() {
+        assertSame(service, project.xmakeCatalogRefreshControl)
+        selectNoXmake()
+        assertNotNull(bannerOf())
+
+        project.registerOrReplaceServiceInstance(
+            XMakeCatalogSource::class.java,
+            FakeXMakeCatalogSource(),
+            testRootDisposable,
+        )
+        assertNull(project.xmakeCatalogRefreshControl)
+        assertNull(bannerOf())
+    }
+
     fun testAnXmakeLuaIsToldWhyItGetsNoApiKnowledge() {
         assertNull("no banner after a refresh that ended well", bannerOf())
 
@@ -93,22 +108,32 @@ class NoXMakeSelectedNotificationProviderTest : BasePlatformTestCase() {
     /** The link is the action the toolbar already carries: the profiles once the project has a
      *  directory, the directory before that. */
     fun testTheBannerLinksToWhatTheProjectStillNeeds() {
-        selectNoXmake()
-        assertNotNull(requireNotNull(bannerOf()).findLabelByName("Configure XMake Project..."))
-
+        val profiles = project.xmakeBuildProfiles
+        val originalProfiles = profiles.profiles
+        val originalDirectory = project.xmakeProjectDirectories.state
         val directory = Files.createTempDirectory("xmake-banner-").toFile()
         try {
+            profiles.replaceProfiles(listOf(XMakeBuildProfile(id = "banner")))
+            service.requestRefresh()
+            settle()
+            assertNotNull(requireNotNull(bannerOf()).findLabelByName("Configure XMake Project..."))
+
             File(directory, "xmake.lua").writeText("set_project(\"p\")\n")
             project.xmakeProjectDirectories.replaceState(XMakeProjectDirectoryState(localDirectory = directory.path))
             assertTrue(await("a project directory") { project.hasXMakeProjectDirectorySource })
-
+            settle()
             assertNotNull(requireNotNull(bannerOf()).findLabelByName("Edit XMake Profiles..."))
+
+            project.xmakeProjectDirectories.replaceState(originalDirectory)
+            assertTrue(await("no project directory") { !project.hasXMakeProjectDirectorySource })
+            settle()
+            assertNotNull(requireNotNull(bannerOf()).findLabelByName("Configure XMake Project..."))
         } finally {
-            project.xmakeProjectDirectories.replaceState(XMakeProjectDirectoryState())
+            project.xmakeProjectDirectories.replaceState(originalDirectory)
+            profiles.replaceProfiles(originalProfiles)
             directory.deleteRecursively()
+            settle()
         }
-        assertTrue(await("no project directory") { !project.hasXMakeProjectDirectorySource })
-        settle()
     }
 
     fun testOnlyAnXmakeLuaCarriesTheBanner() {

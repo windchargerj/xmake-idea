@@ -19,9 +19,11 @@ package io.xmake.project
 
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.startup.ProjectActivity
+import io.xmake.project.language.xmakeCatalogRefreshControl
 
 class XMakeInfoActivity : ProjectActivity {
     override suspend fun execute(project: Project) {
+        project.xmakeCatalogRefreshControl?.requestRefresh()
         XMakeInfoManager.getInstance(project).learnActiveProfileRefusal()
     }
 }

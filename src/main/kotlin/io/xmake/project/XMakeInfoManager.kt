@@ -20,6 +20,8 @@
  */
 package io.xmake.project
 
+import com.intellij.execution.ExecutionTargetListener
+import com.intellij.execution.ExecutionTargetManager
 import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.components.Service
@@ -88,10 +90,6 @@ class XMakeInfoManager(
     /** The refusal per installation, so run configuration checks can refuse without querying. */
     private val versionRefusals = ConcurrentHashMap<ToolkitInstallationKey, XMakeVersionRefusal>()
 
-    /** One proactive balloon per refused installation, whichever path answers first. */
-    @Volatile
-    private var notifiedRefusalKey: ToolkitInstallationKey? = null
-
     private val buildOptions = CacheLayer<ToolkitInstallationKey, XMakeBuildOptions>(scope)
     private val buildTargets = CacheLayer<XMakeBuildProfile, List<String>>(scope)
 
@@ -115,6 +113,10 @@ class XMakeInfoManager(
         messageBusConnection.subscribe(
             XMakeBuildProfileManager.TOPIC,
             XMakeBuildProfileManager.Listener { enqueueActiveProfile() },
+        )
+        messageBusConnection.subscribe(
+            ExecutionTargetManager.TOPIC,
+            ExecutionTargetListener { enqueueActiveProfile() },
         )
         messageBusConnection.subscribe(
             XMakeProjectDirectoryManager.TOPIC,
@@ -156,13 +158,8 @@ class XMakeInfoManager(
         val key = toolkit.installationKey()
         if (refusal == null) {
             versionRefusals.remove(key)
-            if (notifiedRefusalKey == key) notifiedRefusalKey = null
-        } else {
-            versionRefusals[key] = refusal
-            if (notifiedRefusalKey != key) {
-                notifiedRefusalKey = key
-                project.notify("The project needs a newer xmake", StringUtil.escapeXmlEntities(refusal.message))
-            }
+        } else if (versionRefusals.put(key, refusal) == null) {
+            project.notify("The project needs a newer xmake", StringUtil.escapeXmlEntities(refusal.message))
         }
     }
 
@@ -229,23 +226,31 @@ class XMakeInfoManager(
                 if (!project.hasXMakeProjectDirectorySource && !project.hasRootXMakeLua) {
                     return@withContext
                 }
-                try {
-                    project.withProfileCommands(profile) { listing("toolchains") }
-                } catch (notLoaded: XMakeCommandException) {
-                    Log.info("The project script did not load, so its version refusal stays as it was: ${notLoaded.output}")
-                    return@withContext
+                val toolkit = profile.resolveToolkit(project)?.takeIf { it.isAvailable } ?: return@withContext
+                project.withProfileCommands(profile, toolkit) {
+                    // The active profile can change while a build owns the project queue.
+                    if (!canCheckVersion(profile)) return@withProfileCommands
+                    val refusal = try {
+                        listing("toolchains")
+                        null
+                    } catch (error: XMakeVersionRefusalException) {
+                        Log.warn(error.message)
+                        error.refusal
+                    }
+                    if (canCheckVersion(profile)) updateVersionRefusal(toolkit, refusal)
                 }
-                profile.resolveToolkit(project)?.let { updateVersionRefusal(it, null) }
             }
         } catch (cancellation: CancellationException) {
             throw cancellation
-        } catch (error: XMakeVersionRefusalException) {
-            Log.warn(error.message)
-            updateVersionRefusal(error.refusal.toolkit, error.refusal)
+        } catch (notLoaded: XMakeCommandException) {
+            Log.info("The project script did not load, so its version refusal stays as it was: ${notLoaded.output}")
         } catch (error: Exception) {
             Log.warn("Failed to learn the version refusal for profile ${profile.id}", error)
         }
     }
+
+    private fun canCheckVersion(profile: XMakeBuildProfile): Boolean =
+        !project.isDisposed && TrustedProjects.isProjectTrusted(project) && project.activeOrSingleXMakeBuildProfile == profile
 
     override fun dispose() {
         messageBusConnection.disconnect()
@@ -333,8 +338,8 @@ private class CacheLayer<K : Any, R : Any>(
     }
 
     fun invalidate() {
-        generation++
         val cancelled = synchronized(lock) {
+            generation++
             values.clear()
             pending.values.toList().also { pending.clear() }
         }

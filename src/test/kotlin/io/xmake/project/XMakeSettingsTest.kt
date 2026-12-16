@@ -9,6 +9,8 @@ import com.intellij.util.xmlb.XmlSerializer
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.project.language.XMakeApis
 import io.xmake.project.language.XMakeRuntimeCatalogService
+import io.xmake.project.profile.XMakeBuildProfile
+import io.xmake.project.profile.xmakeBuildProfiles
 import javax.swing.JButton
 import javax.swing.JComboBox
 import javax.swing.JComponent
@@ -72,9 +74,22 @@ class XMakeSettingsTest : BasePlatformTestCase() {
      *  here is waited for: one still on its way when the test ends would run in the next. */
     fun testTheSettingsPageTellsTheResultOfTheLastRefresh() {
         val service = project.service<XMakeCatalogSource>() as XMakeRuntimeCatalogService
-        service.recordApiSuccess(service.nextApiGeneration(), XMakeApis(xmakeVersion = "xmake v3.1.2+"))
+        val profiles = project.xmakeBuildProfiles
+        val original = profiles.profiles
         val configurable = XMakeSettingsConfigurable(project)
         try {
+            // Establish the same command context for the recorded answer and the retry.
+            profiles.replaceProfiles(listOf(XMakeBuildProfile(id = "settings")))
+            service.requestRefresh()
+            val initialDeadline = System.currentTimeMillis() + 10_000
+            while (service.refreshPending && System.currentTimeMillis() < initialDeadline) {
+                PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+                Thread.sleep(20)
+            }
+            assertFalse("initial refresh did not finish", service.refreshPending)
+            assertTrue(service.editorsShowNoXmake())
+            service.recordApiSuccess(service.nextApiGeneration(), XMakeApis(xmakeVersion = "xmake v3.1.2+"))
+            val catalog = service.apiCatalog()
             val component = configurable.createComponent()
 
             assertEquals("Last refresh: OK, xmake v3.1.2+.", refreshResultOf(component).text)
@@ -91,8 +106,10 @@ class XMakeSettingsTest : BasePlatformTestCase() {
             }
 
             assertEquals(settled, refreshResultOf(component).text)
+            assertSame(catalog, service.apiCatalog())
         } finally {
             configurable.disposeUIResources()
+            profiles.replaceProfiles(original)
         }
     }
 

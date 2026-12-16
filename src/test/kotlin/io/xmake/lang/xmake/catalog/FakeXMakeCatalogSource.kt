@@ -3,7 +3,10 @@ package io.xmake.lang.xmake.catalog
 import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
 import io.xmake.lang.xmake.catalog.policy.XMakePolicyCatalog
 
-class FakeXMakeCatalogSource : XMakeCatalogSource {
+class FakeXMakeCatalogSource(
+    override var allowHostFallback: Boolean = true,
+    override var localProjectDirectory: String? = null,
+) : XMakeCatalogSource {
     private var apiSnapshot: CatalogSnapshot<XMakeApiCatalog> = CatalogSnapshot.Unavailable()
     private var policySnapshot: CatalogSnapshot<XMakePolicyCatalog> = CatalogSnapshot.Unavailable()
     private val listeners = XMakeCatalogListeners()

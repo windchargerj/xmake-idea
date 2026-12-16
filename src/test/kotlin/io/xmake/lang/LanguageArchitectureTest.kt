@@ -1,6 +1,10 @@
 package io.xmake.lang
 
+import io.xmake.lang.xmake.analysis.catalog.ProjectApiIndex
+import io.xmake.lang.xmake.analysis.project.XMakeProjectSemantics
+import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.lang.xmake.language.XMakeFileType
+import io.xmake.project.language.XMakeCatalogRefreshControl
 import io.xmake.shared.XMAKE_LUA_FILE_NAME
 import java.lang.classfile.ClassFile
 import java.lang.classfile.ClassModel
@@ -110,17 +114,39 @@ class LanguageArchitectureTest : TestCase() {
         )
     }
 
-    /** Inside the language support, callers reach the catalog through `xmakeCatalogSource` and the
-     *  project analysis through `xmakeApi`; only `ProjectAnalysisParts` looks up the concrete index. */
+    /** Refresh commands and UI state belong to the project, even when one service implements both roles. */
+    fun testCatalogReadingAndRefreshControlAreSeparateCapabilitiesOfOneService() {
+        val source = XMakeCatalogSource::class.java
+        val control = XMakeCatalogRefreshControl::class.java
+        val overlap = source.methods.map { it.name }.intersect(control.methods.map { it.name }.toSet())
+        assertTrue("Refresh controls exposed to catalog readers: $overlap", overlap.isEmpty())
+        for (method in source.methods) {
+            val types = method.parameterTypes.toList() + method.returnType
+            assertFalse("Catalog method depends on refresh control: $method", types.any(control::isAssignableFrom))
+        }
+
+        val registration = descriptorElements().map { it.second }.single {
+            it.tagName == "projectService" && it.getAttribute("serviceInterface") == source.name
+        }
+        val runtime = Class.forName(registration.getAttribute("serviceImplementation"))
+        assertTrue(source.isAssignableFrom(runtime))
+        assertTrue(control.isAssignableFrom(runtime))
+    }
+
+    /** One lookup per service. The IntelliJ integration assembles the analysis; language clients
+     *  use the project accessors regardless of which file or class implements them. */
     fun testTheLanguageSupportReachesTheCatalogAndApiThroughTheirAccessors() {
-        val owners = mapOf(
-            "$XMAKE.analysis.catalog.ProjectApiIndex" to "$LANGUAGE.intellij.project.ProjectAnalysisParts.<init>",
-            "$CATALOG.XMakeCatalogSource" to "$XMAKE.language.ProjectCatalogSourceKt.getXmakeCatalogSource",
-            "$XMAKE.analysis.project.XMakeProjectSemantics" to "$XMAKE.analysis.project.XMakeProjectSemanticsKt.getXmakeApi",
+        val packages = mapOf(
+            ProjectApiIndex::class.java.name to "$LANGUAGE.intellij.project",
+            XMakeCatalogSource::class.java.name to "$XMAKE.language",
+            XMakeProjectSemantics::class.java.name to "$XMAKE.analysis.project",
         )
-        val lookups = serviceLookups(owners.keys)
-        // Require all three lookups so a broken scan cannot pass with an empty result.
-        assertEquals(owners.toList().toSet(), lookups)
+        val lookups = serviceLookups(packages.keys).groupBy { it.service }
+        for ((service, expectedPackage) in packages) {
+            val callers = lookups[service].orEmpty()
+            assertEquals("Expected one caller of $service, found $callers", 1, callers.size)
+            assertEquals(service, expectedPackage, callers.single().owner.substringBeforeLast('.'))
+        }
     }
 
     fun testTheDescriptorNamesClassesThatExist() {
@@ -281,7 +307,9 @@ class LanguageArchitectureTest : TestCase() {
         }
     }
 
-    private fun serviceLookups(services: Set<String>): Set<Pair<String, String>> {
+    private data class ServiceLookup(val service: String, val owner: String, val method: String)
+
+    private fun serviceLookups(services: Set<String>): Set<ServiceLookup> {
         // IntelliJ's PathClassLoader can leave CodeSource.location unset.
         val anchor = XMakeFileType::class.java
         val resource = requireNotNull(anchor.getResource("XMakeFileType.class")).toURI()
@@ -295,24 +323,30 @@ class LanguageArchitectureTest : TestCase() {
         return serviceLookups(root, services)
     }
 
-    private fun serviceLookups(root: Path, services: Set<String>): Set<Pair<String, String>> = buildSet {
+    private fun serviceLookups(root: Path, services: Set<String>): Set<ServiceLookup> = buildSet {
         val reader = ClassFile.of()
+        val control = XMakeCatalogRefreshControl::class.java.name.replace('.', '/')
         Files.walk(root.resolve(LANGUAGE.replace('.', '/'))).use { paths ->
             paths.filter { it.name.endsWith(".class") }.forEach { path ->
-                addAll(serviceLookups(reader.parse(path), services))
+                val type = reader.parse(path)
+                // A fully qualified cast to the control interface would evade the import rules.
+                assertFalse("Language class accesses refresh control: $path", type.constantPool().any {
+                    it is ClassEntry && it.asInternalName() == control
+                })
+                addAll(serviceLookups(type, services))
             }
         }
     }
 
-    private fun serviceLookups(type: ClassModel, services: Set<String>): Set<Pair<String, String>> = buildSet {
+    private fun serviceLookups(type: ClassModel, services: Set<String>): Set<ServiceLookup> = buildSet {
         for (method in type.methods()) {
             val code = method.code().orElse(null) ?: continue
-            if (code.none { it is InvokeInstruction && it.name().equalsString("getService") }) continue
+            if (code.none { it is InvokeInstruction && it.name().stringValue().startsWith("getService") }) continue
 
             val owner = type.thisClass().asInternalName().replace('/', '.')
-            val caller = "$owner.${method.methodName().stringValue()}"
+            val signature = method.methodName().stringValue() + method.methodType().stringValue()
             for (service in code.serviceLiterals(services)) {
-                add(service to caller)
+                add(ServiceLookup(service, owner, signature))
             }
         }
     }
@@ -362,7 +396,6 @@ class LanguageArchitectureTest : TestCase() {
             CATALOG,
             "io.xmake.lang.xmake.description",
             "io.xmake.lang.xmake.script",
-            "io.xmake.lang.xmake.modules",
             "io.xmake.lang.xmake.language.source",
         )
 
@@ -379,7 +412,6 @@ class LanguageArchitectureTest : TestCase() {
             "$LUA.editor",
             "$XMAKE.language.source",
             "$XMAKE.script",
-            "$XMAKE.modules",
             "$XMAKE.description",
             "$XMAKE.catalog",
             "$XMAKE.language",

@@ -1,6 +1,5 @@
 package io.xmake.project.language
 
-import com.intellij.openapi.components.service
 import com.intellij.openapi.fileEditor.FileEditor
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
@@ -10,7 +9,6 @@ import com.intellij.ui.EditorNotificationProvider
 import io.xmake.actions.EditXMakeBuildProfilesAction
 import io.xmake.actions.editBuildProfilesActionText
 import io.xmake.shared.XMAKE_LUA_FILE_NAME
-import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import java.util.function.Function
 import javax.swing.JComponent
 
@@ -21,8 +19,7 @@ class NoXMakeSelectedNotificationProvider : EditorNotificationProvider, DumbAwar
 
     override fun collectNotificationData(project: Project, file: VirtualFile): Function<FileEditor, out JComponent?>? {
         if (!file.name.equals(XMAKE_LUA_FILE_NAME, ignoreCase = true)) return null
-        val service = project.service<XMakeCatalogSource>()
-        if (!service.editorsShowNoXmake()) return null
+        if (project.xmakeCatalogRefreshControl?.editorsShowNoXmake() != true) return null
         return Function { fileEditor ->
             EditorNotificationPanel(fileEditor, EditorNotificationPanel.Status.Warning).apply {
                 text(MESSAGE)
@@ -33,6 +30,5 @@ class NoXMakeSelectedNotificationProvider : EditorNotificationProvider, DumbAwar
 
     companion object {
         internal const val MESSAGE = "No build profile selects an xmake: this file gets no completion and no checks."
-
     }
 }

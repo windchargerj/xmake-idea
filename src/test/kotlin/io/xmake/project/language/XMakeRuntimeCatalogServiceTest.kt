@@ -2,6 +2,8 @@ package io.xmake.project.language
 
 import com.intellij.codeInsight.CodeInsightSettings
 import com.intellij.execution.ExecutionException
+import com.intellij.execution.ExecutionTargetManager
+import com.intellij.execution.RunManager
 import com.intellij.execution.configurations.RuntimeConfigurationError
 import com.intellij.execution.wsl.WSLDistribution
 import com.intellij.ide.trustedProjects.TrustedProjects
@@ -22,23 +24,37 @@ import io.xmake.lang.xmake.catalog.api.XMakeEngineCapabilitiesFact
 import io.xmake.lang.xmake.catalog.api.XMakeInstallLayoutFact
 import io.xmake.lang.xmake.catalog.policy.XMakePolicyValueSchema
 import io.xmake.project.XMakeCatalogRefreshTrigger
+import io.xmake.project.XMakeInfoActivity
 import io.xmake.project.XMakeInfoChange
 import io.xmake.project.XMakeInfoManager
 import io.xmake.project.XMakeSettings
+import io.xmake.project.context.XMakeCommandEnvironment
+import io.xmake.project.context.XMakeRuntimeContext
+import io.xmake.project.context.runtimeContext
+import io.xmake.project.directory.XMakeProjectDirectoryManager
+import io.xmake.project.directory.XMakeProjectDirectoryResolutionService
+import io.xmake.project.directory.XMakeProjectDirectoryState
+import io.xmake.project.directory.xmakeProjectDirectories
 import io.xmake.project.profile.XMakeBuildProfile
 import io.xmake.project.profile.XMakeBuildProfileManager
 import io.xmake.project.profile.xmakeBuildProfiles
 import io.xmake.project.toolkit.Toolkit
 import io.xmake.project.toolkit.ToolkitHost
 import io.xmake.project.toolkit.ToolkitHostType
+import io.xmake.project.toolkit.ToolkitListener
 import io.xmake.project.toolkit.XMakeVersionRefusal
 import io.xmake.project.toolkit.XMakeVersionRefusalException
 import io.xmake.project.xmakeSettings
+import io.xmake.run.XMakeRunConfigurationType
 import io.xmake.run.command.RemotePathMapper
 import io.xmake.run.command.XMakeCommandException
+import io.xmake.run.target.XMakeBuildProfileExecutionTarget
+import io.xmake.run.target.XMakeProfileSelection
+import io.xmake.run.target.xmakeProfileSelection
 import io.xmake.utils.execute.ProcessTimeoutException
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentLinkedQueue
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -84,6 +100,8 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
             assertFalse(TrustedProjects.isProjectTrusted(project))
             val requests = source.refreshesAskedForCount
 
+            project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, source, testRootDisposable)
+            runBlocking { XMakeInfoActivity().execute(project) }
             assertTrue(source.apiCatalog() is CatalogSnapshot.Unavailable)
             source.requestRefresh()
             assertEquals(requests, source.refreshesAskedForCount)
@@ -314,21 +332,20 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         assertSame(ready, source.policyCatalog())
     }
 
-    fun testTheFirstReadAsksForARefresh() {
-        source.apiCatalog()
-
+    fun testStartupRequestsARefreshWithoutReadingTheCatalog() {
+        project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, source, testRootDisposable)
+        runBlocking { XMakeInfoActivity().execute(project) }
         assertEquals(1, source.refreshesAskedForCount)
     }
 
-    /** A project with no profile that names a toolkit cannot refresh; reading its catalog again
-     *  must not ask again. One read asks once, and the next change to the toolkit is what asks. */
-    fun testReadingTheCatalogAgainAsksNoFurtherRefresh() {
-        source.apiCatalog()
-        val askedSoFar = source.refreshesAskedForCount
-
-        repeat(5) { source.apiCatalog() }
-
-        assertEquals(askedSoFar, source.refreshesAskedForCount)
+    fun testNeitherInitialNorRepeatedReadsScheduleRefreshes() {
+        repeat(5) {
+            source.apiCatalog()
+            source.policyCatalog()
+            assertFalse(source.allowHostFallback)
+            assertNull(source.localProjectDirectory)
+        }
+        assertEquals(0, source.refreshesAskedForCount)
     }
 
     fun testAsksAgainOnEveryChange() {
@@ -341,6 +358,16 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         project.messageBus.syncPublisher(XMakeBuildProfileManager.TOPIC).profilesChanged()
 
         assertEquals(XMakeInfoChange.entries.size + 1, source.refreshesAskedForCount)
+    }
+
+    fun testEachProjectEventSchedulesOneRefreshIncludingDirectoryRecovery() {
+        val before = source.refreshesAskedForCount
+        project.messageBus.syncPublisher(ToolkitListener.TOPIC).toolkitsChanged()
+        assertEquals(before + 1, source.refreshesAskedForCount)
+        project.messageBus.syncPublisher(XMakeProjectDirectoryManager.TOPIC).projectDirectoryChanged()
+        assertEquals(before + 2, source.refreshesAskedForCount)
+        project.messageBus.syncPublisher(XMakeProjectDirectoryResolutionService.TOPIC).projectDirectoryResolutionUpdated()
+        assertEquals(before + 3, source.refreshesAskedForCount)
     }
 
     fun testAsksAgainWithoutFollowingAnXmakeLuaChangeWhenToldSo() {
@@ -376,7 +403,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
     fun testACatalogAnswersOnlyForTheInstallationThatWasAsked() {
         val profile = XMakeBuildProfile(id = "profile", toolkitId = "installed-a")
         project.xmakeBuildProfiles.replaceProfiles(listOf(profile))
-        source.adoptApis(source.nextApiGeneration(), XMakeApis(descriptionBuiltinApis = listOf("add_embeddirs")), "installed-a")
+        source.recordApiSuccess(source.nextApiGeneration(), XMakeApis(descriptionBuiltinApis = listOf("add_embeddirs")))
         assertTrue(source.apiCatalog() is CatalogSnapshot.Ready)
 
         // The profile now names another installation; its answer has not arrived.
@@ -386,8 +413,107 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         assertSame(waiting, source.apiCatalog())
 
         // The new installation answers, and the catalog serves again.
-        source.adoptApis(source.nextApiGeneration(), XMakeApis(descriptionBuiltinApis = listOf("add_embeddirs")), "installed-b")
+        source.recordApiSuccess(source.nextApiGeneration(), XMakeApis(descriptionBuiltinApis = listOf("add_embeddirs")))
         assertTrue(source.apiCatalog() is CatalogSnapshot.Ready)
+    }
+
+    fun testActiveTargetSwitchRejectsLateAnswersEvenWithTheSameToolkit() {
+        val first = XMakeBuildProfile(id = "one", name = "One", toolkitId = "shared")
+        val second = first.copy(id = "two", name = "Two", buildMode = "debug")
+        val edited = second.copy(buildDirectory = "out")
+        project.xmakeBuildProfiles.replaceProfiles(listOf(first, second))
+        val runs = RunManager.getInstance(project)
+        val original = runs.selectedConfiguration
+        val targets = ExecutionTargetManager.getInstance(project)
+        val originalTarget = ExecutionTargetManager.getActiveTarget(project)
+        val settings = runs.createConfiguration("catalog", XMakeRunConfigurationType.getInstance().factory)
+        runs.addConfiguration(settings)
+        try {
+            runs.selectedConfiguration = settings
+            targets.setActiveTarget(XMakeBuildProfileExecutionTarget(project, first))
+            assertEquals(first, project.xmakeProfileSelection.profile)
+            source.requestRefresh()
+            awaitRefreshSettled()
+            val answer = XMakeApis(descriptionBuiltinApis = listOf("first"), policies = listOf(XMakePolicy("first")))
+            source.recordApiSuccess(source.nextApiGeneration(), answer)
+            val firstCatalog = source.apiCatalog()
+            project.xmakeBuildProfiles.replaceProfiles(listOf(first, edited))
+            assertSame("editing an inactive profile keeps the active catalog", firstCatalog, source.apiCatalog())
+            source.recordApiFailure(source.nextApiGeneration(), XMakeCatalogRefreshFailureKind.NON_ZERO_EXIT)
+            assertSame(firstCatalog, source.apiCatalog())
+            val late = source.nextApiGeneration()
+            val requests = source.refreshesAskedForCount
+
+            targets.setActiveTarget(XMakeBuildProfileExecutionTarget(project, edited))
+            assertEquals(edited, project.xmakeProfileSelection.profile)
+            assertTrue(source.refreshesAskedForCount > requests)
+            assertTrue(source.apiCatalog() is CatalogSnapshot.Unavailable)
+            assertTrue(source.policyCatalog() is CatalogSnapshot.Unavailable)
+            assertNull(source.apiCatalogRefreshState().lastSuccess)
+            assertFalse(source.recordApiSuccess(late, answer))
+            source.recordApiFailure(source.nextApiGeneration(), XMakeCatalogRefreshFailureKind.NON_ZERO_EXIT)
+            assertTrue(source.apiCatalog() is CatalogSnapshot.Unavailable)
+
+            source.recordApiSuccess(source.nextApiGeneration(), XMakeApis(descriptionBuiltinApis = listOf("second")))
+            val ready = source.apiCatalog()
+            assertFalse(source.recordApiSuccess(late, answer))
+            assertFalse(source.recordApiFailure(late, XMakeCatalogRefreshFailureKind.JSON_PARSE))
+            assertSame(ready, source.apiCatalog())
+            assertEquals(XMakeCatalogLatestAttempt.Success, source.apiCatalogRefreshState().latestAttempt)
+        } finally {
+            runs.selectedConfiguration = original
+            runs.removeConfiguration(settings)
+            targets.setActiveTarget(originalTarget)
+        }
+    }
+
+    fun testProfileEditsDirectoryAndToolkitChangesInvalidateBeforeDebounce() {
+        val profile = XMakeBuildProfile(id = "same", toolkitId = "shared")
+        project.xmakeBuildProfiles.replaceProfiles(listOf(profile))
+        val directories = project.xmakeProjectDirectories
+        val original = directories.state
+        fun checkSwitch(change: () -> Unit) {
+            val answer = XMakeApis(policies = listOf(XMakePolicy("old")))
+            source.recordApiSuccess(source.nextApiGeneration(), answer)
+            val generation = source.nextApiGeneration()
+            val requests = source.refreshesAskedForCount
+            change()
+            assertTrue(source.refreshesAskedForCount > requests)
+            assertFalse(source.recordApiSuccess(generation, answer))
+            assertTrue(source.apiCatalog() is CatalogSnapshot.Unavailable)
+            assertTrue(source.policyCatalog() is CatalogSnapshot.Unavailable)
+            assertNull(source.apiCatalogRefreshState().lastSuccess)
+        }
+        try {
+            checkSwitch {
+                project.xmakeBuildProfiles.replaceProfiles(listOf(profile.copy(configureArguments = "--feature=y")))
+            }
+            checkSwitch {
+                directories.replaceState(XMakeProjectDirectoryState(localDirectory = "${project.basePath}/other"))
+            }
+            checkSwitch {
+                project.messageBus.syncPublisher(XMakeInfoManager.TOPIC).cachesChanged(XMakeInfoChange.PROJECT_DIRECTORY)
+            }
+            checkSwitch { project.messageBus.syncPublisher(ToolkitListener.TOPIC).toolkitsChanged() }
+        } finally {
+            directories.replaceState(original)
+        }
+    }
+
+    fun testLocalFallbackRequiresAnUnambiguousLocalProjectWithoutAToolkit() {
+        val empty = XMakeProfileSelection(null, null, hasProfiles = false)
+        val local = XMakeRuntimeContext(empty, null, project.basePath ?: "local")
+        assertTrue(local.allowHostFallback)
+        assertFalse(local.copy(localProjectDirectory = null).allowHostFallback)
+        assertFalse(local.copy(selection = empty.copy(hasProfiles = true)).allowHostFallback)
+        val profile = XMakeBuildProfile(toolkitId = "missing")
+        val selected = empty.copy(profile = profile, hasProfiles = true)
+        assertFalse(local.copy(selection = selected).allowHostFallback)
+        val ssh = Toolkit(host = ToolkitHost(ToolkitHostType.SSH, "dev@host:22"), path = "/bin/xmake")
+        val remote = XMakeCommandEnvironment(ssh, "/remote/\u0000", "/config")
+            .runtimeContext(selected, RemotePathMapper { null })
+        assertNull(remote.localProjectDirectory)
+        assertFalse(remote.allowHostFallback)
     }
 
     /** A burst of refresh requests answers once, and a request made after that answer
@@ -468,14 +594,15 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         val profile = XMakeBuildProfile(id = "profile", toolkitId = "installed-a")
         val answer = XMakeApis(engineCapabilities = engineOfLua54)
         project.xmakeBuildProfiles.replaceProfiles(listOf(profile))
-        source.adoptApis(source.nextApiGeneration(), answer, profile.toolkitId)
+        source.recordApiSuccess(source.nextApiGeneration(), answer)
         assertEquals(1, changes)
 
         project.xmakeBuildProfiles.replaceProfiles(listOf(profile.copy(toolkitId = "installed-b")))
         assertTrue(source.apiCatalog() is CatalogSnapshot.Unavailable)
-        source.adoptApis(source.nextApiGeneration(), answer, "installed-b")
+        assertEquals("the old dialect must be withdrawn immediately", 2, changes)
+        source.recordApiSuccess(source.nextApiGeneration(), answer)
 
-        assertEquals(2, changes)
+        assertEquals(3, changes)
     }
 
     /** What the settings page tells of the refreshes so far: nothing before the first one,
@@ -485,13 +612,12 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         project.xmakeBuildProfiles.replaceProfiles(listOf(profile))
         assertEquals("Not refreshed yet.", source.lastRefreshResult())
 
-        source.recordApiSuccess(source.nextApiGeneration(), XMakeApis(), "installed-a")
+        source.recordApiSuccess(source.nextApiGeneration(), XMakeApis())
         assertEquals("Last refresh: OK.", source.lastRefreshResult())
 
         source.recordApiSuccess(
             source.nextApiGeneration(),
             XMakeApis(xmakeVersion = "xmake v3.1.2+"),
-            "installed-a",
         )
         assertEquals("Last refresh: OK, xmake v3.1.2+.", source.lastRefreshResult())
 
@@ -505,8 +631,12 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
             source.lastRefreshResult(),
         )
 
-        // Back on the installation that answered: its answer serves again.
+        // Returning to A cannot resurrect its old answer or inherit B's failure.
         project.xmakeBuildProfiles.replaceProfiles(listOf(profile))
+        assertTrue(source.apiCatalog() is CatalogSnapshot.Unavailable)
+        assertNull(source.apiCatalogRefreshState().lastSuccess)
+        source.recordApiSuccess(source.nextApiGeneration(), XMakeApis())
+        source.recordApiFailure(source.nextApiGeneration(), XMakeCatalogRefreshFailureKind.NON_ZERO_EXIT)
         assertEquals(
             "Last refresh failed (xmake exited with an error); the previous answer is still in use.",
             source.lastRefreshResult(),
@@ -522,7 +652,6 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         source.recordApiSuccess(
             source.nextApiGeneration(),
             XMakeApis(xmakeVersion = "xmake v3.1.2+", projectDescriptionLoaded = false),
-            "installed-a",
         )
         assertEquals(
             "Last refresh: OK, xmake v3.1.2+; the project's description did not load, so the scope kinds are xmake's own.",
@@ -532,7 +661,6 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         source.recordApiSuccess(
             source.nextApiGeneration(),
             XMakeApis(xmakeVersion = "xmake v3.1.2+", projectDescriptionLoaded = true),
-            "installed-a",
         )
         assertEquals("Last refresh: OK, xmake v3.1.2+.", source.lastRefreshResult())
     }
@@ -583,14 +711,16 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         var told = 0
         source.addCatalogListener(XMakeCatalogListener { told++ })
 
-        assertTrue(source.adoptApis(source.nextApiGeneration(), XMakeApis(xmakeVersion = "xmake v3.1.2+")))
+        assertTrue(source.recordApiSuccess(source.nextApiGeneration(), XMakeApis(xmakeVersion = "xmake v3.1.2+")))
         assertEquals(1, told)
 
-        assertFalse(source.adoptApis(source.nextApiGeneration(), XMakeApis(xmakeVersion = "xmake v3.1.2+")))
+        assertFalse(source.recordApiSuccess(source.nextApiGeneration(), XMakeApis(xmakeVersion = "xmake v3.1.2+")))
         assertEquals("an answer that changed nothing tells no one", 1, told)
     }
 
     fun testARefreshEndsByTellingItsListeners() {
+        source.requestRefresh()
+        awaitRefreshSettled()
         source.recordApiSuccess(source.nextApiGeneration(), XMakeApis(xmakeVersion = "xmake of this test"))
         val told = ConcurrentLinkedQueue<String>()
         project.messageBus.connect(testRootDisposable).subscribe(
@@ -846,7 +976,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         val wslAnswer = XMakeApis(descriptionFiles = listOf("/mnt/c/Proj/xmake.lua", "/mnt/c/Proj/cfg/settings.lua"))
             .withLocalPaths(RemotePathMapper.forToolkit(wsl, "/mnt/c/Proj", project))
 
-        source.adoptApis(source.nextApiGeneration(), wslAnswer)
+        source.recordApiSuccess(source.nextApiGeneration(), wslAnswer)
 
         val environment = (source.apiCatalog() as CatalogSnapshot.Ready).value.environment
         assertEquals(
@@ -922,11 +1052,11 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
             XMakeEngineListener { changes++ },
             testRootDisposable,
         )
-        source.adoptApis(source.nextApiGeneration(), XMakeApis(engineCapabilities = engineOfLua54))
+        source.recordApiSuccess(source.nextApiGeneration(), XMakeApis(engineCapabilities = engineOfLua54))
         val changesSoFar = changes
 
         assertTrue(
-            source.adoptApis(
+            source.recordApiSuccess(
                 source.nextApiGeneration(),
                 XMakeApis(engineCapabilities = XMakeEngineCapabilities(gotoAndLabels = true)),
             ),
@@ -942,11 +1072,11 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
             XMakeEngineListener { changes++ },
             testRootDisposable,
         )
-        source.adoptApis(source.nextApiGeneration(), XMakeApis(engineCapabilities = engineOfLua54))
+        source.recordApiSuccess(source.nextApiGeneration(), XMakeApis(engineCapabilities = engineOfLua54))
         val changesSoFar = changes
 
         assertTrue(
-            source.adoptApis(
+            source.recordApiSuccess(
                 source.nextApiGeneration(),
                 XMakeApis(engineCapabilities = engineOfLua54, xmakeVersion = "3.0.8"),
             ),
