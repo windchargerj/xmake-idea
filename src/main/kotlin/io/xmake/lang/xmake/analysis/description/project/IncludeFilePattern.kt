@@ -139,11 +139,18 @@ internal object IncludeFilePattern {
             if (base.fileSystem.isCaseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE),
         )
         val found = mutableListOf<VirtualFile>()
-        var entriesRead = 0
+        var remaining = maxReadEntries
         // The VFS visitor checks cancellation per entry and follows only non-circular links.
         val visitor = object : VirtualFileVisitor<String>(SKIP_ROOT, limit(fileDepth)) {
+            override fun getChildrenIterable(file: VirtualFile): Iterable<VirtualFile> {
+                // Listing a directory spends the budget for all its entries at once.
+                val children = file.children
+                remaining -= children.size
+                return children.asIterable()
+            }
+
             override fun visitFileEx(file: VirtualFile): VirtualFileVisitor.Result {
-                if (++entriesRead > maxReadEntries) return skipTo(root)
+                if (remaining < 0) return skipTo(root)
                 val parent = currentValue ?: rootPath
                 val path = if (parent.isEmpty()) file.name else "$parent/${file.name}"
                 if (file.isDirectory) {
@@ -155,7 +162,7 @@ internal object IncludeFilePattern {
             }
         }
         VfsUtilCore.visitChildrenRecursively(root, visitor)
-        if (entriesRead > maxReadEntries) return Result.Unknown(UnknownReason.READ_LIMIT_EXCEEDED)
+        if (remaining < 0) return Result.Unknown(UnknownReason.READ_LIMIT_EXCEEDED)
         return if (found.isEmpty()) Result.NoMatch(NoMatchReason.NO_FILES) else Result.Matched(found.sortedBy { it.path })
     }
 

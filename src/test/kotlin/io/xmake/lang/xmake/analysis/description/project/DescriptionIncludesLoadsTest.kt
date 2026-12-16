@@ -284,6 +284,6 @@ class DescriptionIncludesLoadsTest : XMakeTestCase() {
     }
 
     private fun callNamed(file: PsiFile): LuaFunctionCall? =
-        PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java).toList()
-            .filter { it.calleeName in DESCRIPTION_INCLUDE_CALL_NAMES }.singleOrNull()
+        PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java)
+            .singleOrNull { it.calleeName in DESCRIPTION_INCLUDE_CALL_NAMES }
 }
