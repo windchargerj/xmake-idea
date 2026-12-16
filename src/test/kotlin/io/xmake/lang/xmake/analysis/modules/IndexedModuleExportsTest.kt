@@ -1,14 +1,13 @@
 package io.xmake.lang.xmake.analysis.modules
 
-import com.intellij.openapi.components.service
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.catalog.ProjectApiIndex
 import io.xmake.lang.xmake.script.modules.ImportedObjectKind
 
 class IndexedModuleExportsTest : XMakeTestCase() {
 
     fun testProjectsTheIndexedApisOfAModuleInTheirOrder() {
-        val lookup = project.service<ProjectApiIndex>()
+        val lookup = project.xmakeAnalysis.catalog
         val expectedApis = lookup.importableModuleApis("core.base.json")
 
         val result = requireNotNull(lookup.findIndexedModuleExports("core.base.json"))
@@ -19,7 +18,7 @@ class IndexedModuleExportsTest : XMakeTestCase() {
     }
 
     fun testAParentWithoutDirectApisResolvesWithoutApis() {
-        val lookup = project.service<ProjectApiIndex>()
+        val lookup = project.xmakeAnalysis.catalog
         val modulePath = listOf("core", "core.base").first { path ->
             lookup.importableModuleApis(path).isEmpty() && lookup.hasExtensionModuleOrChildren(path)
         }
@@ -30,7 +29,7 @@ class IndexedModuleExportsTest : XMakeTestCase() {
     }
 
     fun testMissingModuleWithoutChildrenReturnsNull() {
-        val lookup = project.service<ProjectApiIndex>()
+        val lookup = project.xmakeAnalysis.catalog
 
         assertNull(lookup.findIndexedModuleExports("core.base.missing"))
     }

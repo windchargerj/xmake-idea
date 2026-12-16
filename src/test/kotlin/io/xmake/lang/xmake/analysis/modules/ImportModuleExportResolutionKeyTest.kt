@@ -7,12 +7,9 @@ import io.xmake.lang.xmake.script.environment.ImportBinding
 import io.xmake.lang.xmake.script.modules.ImportedObjectKind
 import io.xmake.lang.xmake.script.modules.ModulePath
 
-/**
- * Imported-module resolution key coverage.
- */
 class ImportModuleExportResolutionKeyTest : XMakeTestCase() {
 
-    fun testResolvedKeyPreservesEveryResolutionDimensionAndOptionalSuffix() {
+    fun testFileAndMemberKeysKeepTheSearchRootAndNoLocalOption() {
         val file = LightVirtualFile("hello.lua", XMakeLanguage, "")
         val binding = ImportBinding(ModulePath("hello"), rootDir = "mods/a", noLocal = true)
         val resolvedFile = ResolvedModuleFile(
@@ -21,25 +18,25 @@ class ImportModuleExportResolutionKeyTest : XMakeTestCase() {
             source = ModuleFileSource.XMAKE,
             searchRootSource = ModuleSearchRootSource.ROOTDIR_RELATIVE_VIRTUAL,
         )
-        val prefix = "resolved|hello|${file.url}|LUA_FILE|XMAKE|ROOTDIR_RELATIVE_VIRTUAL|nolocal=true"
-
-        assertEquals(prefix, binding.resolutionKeyFor(resolvedFile))
-        assertEquals("$prefix|callable", binding.resolutionKeyFor(resolvedFile, "callable"))
-    }
-
-    fun testIndexedAndAggregateKeysPreserveModuleIdentity() {
-        val binding = ImportBinding(ModulePath("core.base.json"))
-        val aggregate = ModuleExports(
-            modulePathText = "core.base.json",
-            apis = emptyList(),
-            kind = ImportedObjectKind.MODULE,
+        val resolver = ModuleExportResolver(
+            findModuleFile = { if (it == binding) resolvedFile else null },
+            findIndexedExports = { null },
+            luaModules = { _, path ->
+                ModuleExports(
+                    modulePathText = path,
+                    apis = emptyList(),
+                    memberDeclarations = listOf(PsiModuleExport.detached("callable")),
+                    kind = ImportedObjectKind.MODULE,
+                )
+            },
         )
 
-        assertEquals("indexed|core.base.json", binding.indexedResolutionKey())
-        val keyed = aggregate.withResolutionKey("resolved|core.base.json|sentinel")
-        assertEquals("resolved|core.base.json|sentinel", keyed.resolutionKey)
-        assertEquals(aggregate.modulePathText, keyed.modulePathText)
-        assertEquals(aggregate.kind, keyed.kind)
+        val module = requireNotNull(resolver.resolve(binding))
+        val member = requireNotNull(resolver.resolve(binding.copy(modulePath = ModulePath("hello.callable"))))
+
+        val fileIdentity = "${file.url}|LUA_FILE|XMAKE|ROOTDIR_RELATIVE_VIRTUAL|nolocal=true"
+        assertEquals("resolved|hello|$fileIdentity", module.resolutionKey)
+        assertEquals("resolved|hello.callable|$fileIdentity|callable", member.resolutionKey)
     }
 
     fun testSameModulePathWithDifferentRootDirsKeepsSeparateResolutionKeys() {

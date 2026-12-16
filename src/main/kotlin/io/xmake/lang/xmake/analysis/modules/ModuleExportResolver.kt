@@ -2,89 +2,99 @@ package io.xmake.lang.xmake.analysis.modules
 
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
-import io.xmake.lang.xmake.analysis.catalog.ProjectApiSemantics
+import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
 import io.xmake.lang.xmake.script.environment.ImportBinding
 import io.xmake.lang.xmake.script.modules.ImportedObjectKind
 import io.xmake.lang.xmake.script.modules.ModulePath
 import io.xmake.lang.xmake.script.modules.splitByLastDot
 
 internal class ModuleExportResolver(
-    project: Project,
-    lookup: ProjectApiSemantics,
-    scriptDirectory: VirtualFile?,
-    moduleDirectories: Collection<VirtualFile> = emptyList(),
+    private val findModuleFile: (ImportBinding) -> ResolvedModuleFile?,
+    private val findIndexedExports: (String) -> ModuleExports?,
+    private val luaModules: LuaModuleReader,
 ) {
-    fun resolve(binding: ImportBinding): ModuleExports? =
-        sources.firstNotNullOfOrNull { it.resolve(binding) }
+    constructor(
+        project: Project,
+        lookup: ProjectApiCatalog,
+        scriptDirectory: VirtualFile?,
+        moduleDirectories: Collection<VirtualFile> = emptyList(),
+    ) : this(
+        findModuleFile = { binding ->
+            ImportModuleFileResolver.resolveModuleFile(
+                modulePath = binding.modulePath.value,
+                search = LocalModuleSearch(
+                    scriptDirectory = scriptDirectory,
+                    rootDir = binding.rootDir,
+                    noLocal = binding.noLocal,
+                    moduleDirectories = moduleDirectories,
+                ),
+                project = project,
+            )
+        },
+        findIndexedExports = lookup::findIndexedModuleExports,
+        luaModules = LuaModuleExports(project),
+    )
 
-    private val indexedExportsLookup = IndexedModuleExportsLookup(lookup::findIndexedModuleExports)
-    private val luaModules = LuaModuleExports(project)
-    private val moduleFileLookup = ImportedModuleFileLookup { binding ->
-        ImportModuleFileResolver.resolveModuleFile(
-            modulePath = binding.modulePath.value,
-            search = LocalModuleSearch(
-                scriptDirectory = scriptDirectory,
-                rootDir = binding.rootDir,
-                noLocal = binding.noLocal,
-                moduleDirectories = moduleDirectories,
-            ),
-            project = project,
-        )
+    fun resolve(binding: ImportBinding): ModuleExports? {
+        val file = findModuleFile(binding)
+        if (file != null) return fileExports(binding, file)
+
+        val path = binding.modulePath.value
+        val indexed = findIndexedExports(path)
+        if (indexed != null) return indexed.copy(resolutionKey = "indexed|$path")
+
+        if (binding.inheritsApis) return null
+        return resolveParentMember(binding)
     }
 
-    // A path may identify a file, a member of its parent module, or a catalog entry.
-    private val sources: List<ImportSource> = listOf(
-        ModuleFileImport(
-            moduleFileLookup = moduleFileLookup,
-            luaModules = luaModules,
-            indexedExportsLookup = indexedExportsLookup,
-        ),
-        ExportedMemberImport(
-            moduleFileLookup = moduleFileLookup,
-            indexedExportsLookup = indexedExportsLookup,
-            luaModules = luaModules
-        ),
-        IndexedModuleImport(indexedExportsLookup)
-    )
-}
-
-internal fun interface ImportSource {
-    /** A null result leaves the next source free to resolve the same path. */
-    fun resolve(binding: ImportBinding): ModuleExports?
-}
-
-internal class ModuleFileImport(
-    private val moduleFileLookup: ImportedModuleFileLookup,
-    private val luaModules: LuaModuleReader,
-    private val indexedExportsLookup: IndexedModuleExportsLookup = IndexedModuleExportsLookup { null },
-) : ImportSource {
-    override fun resolve(binding: ImportBinding): ModuleExports? {
-        val file = moduleFileLookup.resolveModuleFile(binding) ?: return null
-        val key = binding.resolutionKeyFor(file)
+    private fun fileExports(binding: ImportBinding, file: ResolvedModuleFile): ModuleExports {
         val path = binding.modulePath.value
+        val key = binding.fileResolutionKey(file)
         if (file.kind != ModuleFileKind.LUA_FILE) {
             return ModuleExports(
                 modulePathText = path,
                 resolutionKey = key,
                 apis = emptyList(),
-                kind = file.kind.toImportedObjectKind()
+                kind = file.kind.toImportedObjectKind(),
             )
         }
 
-        val local = luaModules.extract(file, path)
-        if (file.source == ModuleFileSource.LOCAL) return local.withResolutionKey(key)
+        val source = luaModules.extract(file, path)
+        if (file.source == ModuleFileSource.LOCAL) return source.copy(resolutionKey = key)
 
-        // For Xmake's own files prefer runtime APIs, but keep source declarations for navigation.
-        val indexedApis = indexedExportsLookup.indexedExports(path)?.apis.orEmpty()
+        // Xmake's runtime APIs take precedence, but navigation still needs the Lua declarations.
+        val runtimeApis = findIndexedExports(path)?.apis.orEmpty()
+        return source.copy(resolutionKey = key, apis = runtimeApis.ifEmpty { source.apis })
+    }
+
+    /** An import of `a.b` can refer to a callable declared by the Lua module `a`. */
+    private fun resolveParentMember(binding: ImportBinding): ModuleExports? {
+        val path = binding.modulePath.value
+        val (parentPath, memberName) = path.splitByLastDot()
+        if (parentPath == null) return null
+
+        val parent = binding.copy(modulePath = ModulePath(parentPath))
+        val file = findModuleFile(parent) ?: return null
+        if (file.kind != ModuleFileKind.LUA_FILE) return null
+
+        val exports = luaModules.extract(file, parentPath)
+        if (exports.memberDeclarations.none { it.name == memberName }) return null
         return ModuleExports(
             modulePathText = path,
-            resolutionKey = key,
-            apis = indexedApis.ifEmpty { local.apis },
-            memberDeclarations = local.memberDeclarations,
-            kind = ImportedObjectKind.MODULE,
+            resolutionKey = binding.fileResolutionKey(file, memberName),
+            apis = emptyList(),
+            kind = ImportedObjectKind.CALLABLE,
         )
     }
 }
+
+private fun ImportBinding.fileResolutionKey(module: ResolvedModuleFile, memberName: String? = null): String =
+    buildString {
+        append("resolved|$modulePath|${module.file.url}")
+        append("|${module.kind.name}|${module.source.name}|${module.searchRootSource.name}")
+        append("|nolocal=$noLocal")
+        if (memberName != null) append("|$memberName")
+    }
 
 private fun ModuleFileKind.toImportedObjectKind(): ImportedObjectKind =
     when (this) {
@@ -94,56 +104,11 @@ private fun ModuleFileKind.toImportedObjectKind(): ImportedObjectKind =
         ModuleFileKind.NATIVE_SHARED -> ImportedObjectKind.NATIVE_SHARED
     }
 
-/** When `a.b` has no module of its own, it can name the callable `b` exported by `a`. */
-internal class ExportedMemberImport(
-    private val moduleFileLookup: ImportedModuleFileLookup,
-    private val indexedExportsLookup: IndexedModuleExportsLookup,
-    private val luaModules: LuaModuleReader
-) : ImportSource {
-    override fun resolve(binding: ImportBinding): ModuleExports? {
-        if (binding.inheritsApis) return null
-        if (moduleFileLookup.resolveModuleFile(binding) != null) return null
-        val path = binding.modulePath.value
-        if (indexedExportsLookup.indexedExports(path) != null) return null
-
-        val (parentPath, memberName) = path.splitByLastDot()
-        if (parentPath == null) return null
-        val parent = binding.copy(modulePath = ModulePath(parentPath))
-        val file = moduleFileLookup.resolveModuleFile(parent) ?: return null
-        if (file.kind != ModuleFileKind.LUA_FILE) return null
-
-        val exports = luaModules.extract(file, parentPath)
-        if (exports.memberDeclarations.none { it.name == memberName }) return null
-        return ModuleExports(
-            modulePathText = path,
-            resolutionKey = binding.resolutionKeyFor(file, memberName),
-            apis = emptyList(),
-            kind = ImportedObjectKind.CALLABLE,
-        )
-    }
-}
-
-internal class IndexedModuleImport(
-    private val indexedExportsLookup: IndexedModuleExportsLookup
-) : ImportSource {
-    override fun resolve(binding: ImportBinding): ModuleExports? =
-        indexedExportsLookup.indexedExports(binding.modulePath.value)
-            ?.withResolutionKey(binding.indexedResolutionKey())
-}
-
-internal fun interface IndexedModuleExportsLookup {
-    fun indexedExports(modulePath: String): ModuleExports?
-}
-
-internal fun interface ImportedModuleFileLookup {
-    fun resolveModuleFile(binding: ImportBinding): ResolvedModuleFile?
-}
-
 internal fun interface LuaModuleReader {
     fun extract(module: ResolvedModuleFile, modulePath: String): ModuleExports
 }
 
-internal fun ProjectApiSemantics.findIndexedModuleExports(modulePath: String): ModuleExports? {
+internal fun ProjectApiCatalog.findIndexedModuleExports(modulePath: String): ModuleExports? {
     if (isCallableExtensionModule(modulePath)) {
         return ModuleExports(
             modulePathText = modulePath,
@@ -161,19 +126,3 @@ internal fun ProjectApiSemantics.findIndexedModuleExports(modulePath: String): M
         kind = ImportedObjectKind.MODULE
     )
 }
-
-internal fun ModuleExports.withResolutionKey(resolutionKey: String): ModuleExports =
-    copy(resolutionKey = resolutionKey)
-
-internal fun ImportBinding.resolutionKeyFor(
-    resolvedFile: ResolvedModuleFile,
-    suffix: String? = null
-): String = buildString {
-    append("resolved|$modulePath|${resolvedFile.file.url}")
-    append("|${resolvedFile.kind.name}|${resolvedFile.source.name}|${resolvedFile.searchRootSource.name}")
-    append("|nolocal=$noLocal")
-    if (suffix != null) append("|$suffix")
-}
-
-internal fun ImportBinding.indexedResolutionKey(): String =
-    "indexed|$modulePath"
