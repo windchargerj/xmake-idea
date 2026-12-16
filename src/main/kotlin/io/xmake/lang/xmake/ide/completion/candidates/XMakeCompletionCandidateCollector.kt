@@ -55,16 +55,21 @@ internal object XMakeCompletionCandidateCollector {
             if (seenNames.add(declaration.name)) add(XMakeCompletionCandidate.VisibleDeclaration(declaration))
         }
 
-        // Cross-file writes from includes currently claim names before this file's Lua bindings.
-        if (!apiContext.isScript) {
-            for (identifier in DescriptionFiles.globalDeclarationsBefore(place)) {
+        val bindings = LuaCompletionCandidateSource.visibleNames(file, place, apiContext.includesEnvironmentBindings)
+        val globals = if (apiContext.isScript) emptyList() else DescriptionFiles.globalDeclarationsBefore(place)
+        if (globals.isNotEmpty()) {
+            // Only lexical bindings shadow includes. Keep both sources in their original completion order.
+            val lexicalNames = bindings.asSequence()
+                .filterNot { it.isEnvironmentBound }
+                .mapTo(hashSetOf()) { it.name }
+            for (identifier in globals) {
                 if (identifier !is LuaIdentifier) continue
-                addDeclaration(LuaNameCompletion(identifier.text, LuaIdentifierRoles.declarationKind(identifier)))
+                val name = identifier.text
+                if (name in lexicalNames) continue
+                val kind = LuaIdentifierRoles.declarationKind(identifier)
+                addDeclaration(LuaNameCompletion(name, kind, isEnvironmentBound = true))
             }
         }
-
-        // Script hooks retain lexical captures even when the description environment is hidden.
-        val bindings = LuaCompletionCandidateSource.visibleNames(file, place, apiContext.includesEnvironmentBindings)
         for (binding in bindings) addDeclaration(binding)
     }
 

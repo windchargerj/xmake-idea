@@ -93,7 +93,7 @@ internal object XMakeLookupElementFactory {
             IdentifierDeclarationKind.FUNCTION ->
                 LookupElementBuilder.create(declaration.name)
                     .withIcon(AllIcons.Nodes.Function)
-                    .withTypeText("local function")
+                    .withTypeText(if (declaration.isEnvironmentBound) "global function" else "local function")
                     .withInsertHandler(ParenthesesInsertHandler.getInstance(true))
 
             IdentifierDeclarationKind.PARAMETER ->
@@ -104,7 +104,7 @@ internal object XMakeLookupElementFactory {
             else ->
                 LookupElementBuilder.create(declaration.name)
                     .withIcon(AllIcons.Nodes.Variable)
-                    .withTypeText("local")
+                    .withTypeText(if (declaration.isEnvironmentBound) "global" else "local")
         }
 
     private fun keywordCompletion(keyword: String): LookupElementBuilder =

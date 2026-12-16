@@ -75,7 +75,7 @@ internal object LuaNameVisibility {
     }
 
     /** A bare function declaration may reassign a visible local instead of creating a global. */
-    private fun LuaIdentifier.isEnvironmentBound(): Boolean {
+    fun LuaIdentifier.isEnvironmentBound(): Boolean {
         if (LuaIdentifierRoles.isAssignmentTarget(this)) return true
         if (LuaIdentifierRoles.isBareFunctionAssignment(this)) {
             return LuaLexicalNameResolver.findVisibleLexicalDeclaration(this, name, textOffset) == null

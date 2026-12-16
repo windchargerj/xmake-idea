@@ -3,8 +3,6 @@ package io.xmake.lang.xmake.ide.completion.candidates
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.language.XMakeFile
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 
 class XMakeCompletionGlobalCandidateTest : XMakeTestCase() {
 
@@ -54,6 +52,50 @@ class XMakeCompletionGlobalCandidateTest : XMakeTestCase() {
         )
 
         assertFalse(declarationNames(candidates).contains("helper"))
+    }
+
+    fun testLocalShadowingIncludedFunctionIsShownAsLocal() {
+        helperCompletion(shadowed = true).completion {
+            item("helper").typeTextIs("local")
+        }
+    }
+
+    fun testLocalShadowingIncludedFunctionInsertsWithoutParentheses() {
+        helperCompletion(shadowed = true).completionInsertion(select = "helper") {
+            documentEndsWith("local result = helper")
+        }
+    }
+
+    fun testIncludedFunctionIsNotShownAsLocalFunction() {
+        helperCompletion(shadowed = false).completion {
+            item("helper").typeTextIs("global function")
+        }
+    }
+
+    fun testIncludedVariableIsNotShownAsLocal() {
+        helperCompletion(shadowed = false, declaration = "helper = 42").completion {
+            item("helper").typeTextIs("global")
+        }
+    }
+
+    fun testIncludedFunctionInsertsWithParentheses() {
+        helperCompletion(shadowed = false).completionInsertion(select = "helper") {
+            documentEndsWith("local result = helper()")
+        }
+    }
+
+    private fun helperCompletion(shadowed: Boolean, declaration: String = "function helper() end") = code {
+        file("project/inc/xmake.lua", declaration)
+        // A second prefix match keeps the lookup open for presentation checks.
+        script(
+            "project/xmake.lua",
+            """
+            includes("inc")
+            local help_text = ""
+            ${if (shadowed) "local helper = 42" else ""}
+            local result = hel<caret>
+            """,
+        )
     }
 
     private fun declarationNames(candidates: List<XMakeCompletionCandidate>): List<String> =

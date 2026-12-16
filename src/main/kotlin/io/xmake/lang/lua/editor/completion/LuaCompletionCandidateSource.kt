@@ -5,13 +5,18 @@ import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.analysis.LuaLabelVisibility
 import io.xmake.lang.lua.analysis.LuaNameVisibility
+import io.xmake.lang.lua.analysis.LuaNameVisibility.isEnvironmentBound
 import io.xmake.lang.lua.parser.luaKeywordTexts
 import io.xmake.lang.lua.psi.IdentifierDeclarationKind
 import io.xmake.lang.lua.psi.LuaFile
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
 
-internal data class LuaNameCompletion(val name: String, val kind: IdentifierDeclarationKind) {
+internal data class LuaNameCompletion(
+    val name: String,
+    val kind: IdentifierDeclarationKind,
+    val isEnvironmentBound: Boolean = false,
+) {
     init {
         require(name.isNotBlank()) { "name must not be blank" }
     }
@@ -46,7 +51,11 @@ internal object LuaCompletionCandidateSource {
         return LuaNameVisibility.visibleBindings(anchor, beforeOffset, includeEnvironment).map { binding ->
             // Completion presents implicit globals and recovered names with the usual variable icon.
             val kind = LuaIdentifierRoles.bindingKind(binding) ?: IdentifierDeclarationKind.LOCAL_VARIABLE
-            LuaNameCompletion(binding.name, kind)
+            LuaNameCompletion(
+                name = binding.name,
+                kind = kind,
+                isEnvironmentBound = includeEnvironment && binding.isEnvironmentBound(),
+            )
         }
     }
 
