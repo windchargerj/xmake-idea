@@ -1,6 +1,6 @@
 package io.xmake.lang.xmake.ide.completion.candidates
 
-import io.xmake.lang.lua.analysis.VisibleDeclarationSemantics
+import io.xmake.lang.lua.editor.completion.LuaNameCompletion
 import io.xmake.lang.xmake.ide.completion.api.ApiCompletionEntry
 
 internal sealed interface XMakeCompletionCandidate {
@@ -13,7 +13,7 @@ internal sealed interface XMakeCompletionCandidate {
     /** A named thing the argument refers to (a property, a target, a platform...). */
     data class Name(val name: String, val typeText: String) : XMakeCompletionCandidate
     data class FilePath(val name: String) : XMakeCompletionCandidate
-    data class VisibleDeclaration(val declaration: VisibleDeclarationSemantics) : XMakeCompletionCandidate
+    data class VisibleDeclaration(val declaration: LuaNameCompletion) : XMakeCompletionCandidate
     data class Keyword(val keyword: String) : XMakeCompletionCandidate
     /** A key of a scope table: `showmenu` for `set_showmenu` in `option("fast", {showmenu = true})`. */
     data class TableKey(val key: String, val signature: String?, val scope: String) : XMakeCompletionCandidate

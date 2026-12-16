@@ -3,11 +3,12 @@ package io.xmake.lang.xmake.ide.completion.member
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
 import io.xmake.lang.xmake.analysis.inference.receiver.MemberReceiverTypeInference
 import io.xmake.lang.xmake.analysis.resolution.MemberAccess
-import io.xmake.lang.xmake.analysis.resolution.MemberCallKind
 import io.xmake.lang.xmake.analysis.resolution.member.MemberCallClassifier
+import io.xmake.lang.xmake.analysis.resolution.member.MemberReceiver
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
 import io.xmake.lang.xmake.language.XMakeFile
@@ -28,150 +29,131 @@ internal object CompletionReceiverResolver {
         originalFile: XMakeFile?,
         apiContext: ApiLookupView
     ): CompletionMemberAccessResolution {
-        return resolveAliasedMemberAccess(candidate, position, originalFile, apiContext)
-    }
-
-    /** The receiver's type, asked first where its offsets say it is written, at every
-     *  position the analysis can read, and finally where completion runs. */
-    private fun resolveAliasedMemberAccess(
-        candidate: CompletionMemberAccessCandidate,
-        position: PsiElement,
-        originalFile: XMakeFile?,
-        apiContext: ApiLookupView
-    ): CompletionMemberAccessResolution {
-        val receiverStartOffset = candidate.receiverStartOffset
-        val receiverEndOffset = candidate.receiverEndOffset
-        if (receiverStartOffset != null && receiverEndOffset != null) {
-            resolveReceiverBindingType(position, originalFile, receiverStartOffset, receiverEndOffset, apiContext)
-                ?.let { return matchReceiverType(candidate.memberAccess, it) }
-
-            val semanticOffset = receiverSemanticLookupOffset(receiverStartOffset, receiverEndOffset)
-            return resolveAnalysisPositions(position, originalFile, receiverStartOffset, receiverEndOffset)
-                .map { analysisPosition ->
-                    resolveAt(analysisPosition, candidate.receiverPath, candidate.memberAccess, semanticOffset, apiContext)
+        val path = receiverPathOf(candidate)
+        val start = candidate.receiverStartOffset
+        val end = candidate.receiverEndOffset
+        val type = if (start == null || end == null) {
+            inferType(path, position, position.textOffset, apiContext)
+        } else {
+            val positions = analysisPositions(position, originalFile, start, end)
+            val bindingEnd = start + path.bindingRangeLength
+            // Prefer an exact binding in either PSI tree before trying the full receiver range.
+            positions.firstNotNullOfOrNull { place ->
+                val binding = bindingIdentifierInRange(place, path.bindingName, start, bindingEnd)
+                    ?: return@firstNotNullOfOrNull null
+                if (!canInferReceiverPath(path, binding, binding.textOffset, apiContext)) {
+                    return@firstNotNullOfOrNull null
                 }
-                .firstOrNull { it !is CompletionMemberAccessResolution.Unresolved }
-                ?: CompletionMemberAccessResolution.Unresolved
-        }
-
-        return resolveAt(position, candidate.receiverPath, candidate.memberAccess, position.textOffset, apiContext)
-    }
-
-    private fun resolveAt(
-        place: PsiElement,
-        receiverPath: String,
-        memberAccess: MemberAccess,
-        caretOffset: Int,
-        apiContext: ApiLookupView
-    ): CompletionMemberAccessResolution {
-        MemberReceiverTypeInference.receiverType(place, receiverPath, caretOffset, apiContext)
-            ?.let { return matchReceiverType(memberAccess, it) }
-
-        return CompletionMemberAccessResolution.Unresolved
-    }
-
-    private fun resolveReceiverBindingType(
-        position: PsiElement,
-        originalFile: XMakeFile?,
-        receiverStartOffset: Int,
-        receiverEndOffset: Int,
-        apiContext: ApiLookupView
-    ): XMakeType? {
-        return resolveAnalysisPositions(position, originalFile, receiverStartOffset, receiverEndOffset)
-            .mapNotNull { candidate ->
-                val candidateFile = candidate.containingFile ?: return@mapNotNull null
-                val receiverIdentifier = identifiersInRange(candidateFile, receiverStartOffset, receiverEndOffset)
-                    .firstOrNull() ?: return@mapNotNull null
-                MemberReceiverTypeInference.receiverType(
-                    candidate,
-                    receiverIdentifier.text,
-                    receiverSemanticLookupOffset(receiverStartOffset, receiverEndOffset),
-                    apiContext
-                )
+                MemberReceiverTypeInference.receiverType(place, binding.text, lookupOffset(start, bindingEnd), apiContext)
+            } ?: positions.firstNotNullOfOrNull { place ->
+                inferType(path, place, lookupOffset(start, end), apiContext)
             }
-            .firstOrNull()
+        }
+        if (type == null) return CompletionMemberAccessResolution.Unresolved
+        return matchReceiverType(candidate.memberAccess, path, type)
     }
 
-    /** The member call the separator asks for and the receiver's type answers: the classifier
-     *  is where a `.` receiver must be a module and a `:` receiver must be an instance. */
+    /** For `alias.base.json`, only `alias` is a binding. Keep the suffix when expanding it. */
+    internal data class ReceiverPath(
+        val bindingName: String,
+        val qualifierSegments: List<String>,
+    ) {
+        val bindingRangeLength: Int get() = bindingName.length
+
+        fun semanticPathOf(modulePath: String): String =
+            if (qualifierSegments.isEmpty()) {
+                modulePath
+            } else {
+                (listOf(modulePath) + qualifierSegments).joinToString(".")
+            }
+    }
+
+    internal fun receiverPathOf(candidate: CompletionMemberAccessCandidate): ReceiverPath {
+        val segments = candidate.receiverPath.split('.')
+        return ReceiverPath(bindingName = segments.first(), qualifierSegments = segments.drop(1))
+    }
+
+    private fun inferType(
+        path: ReceiverPath,
+        place: PsiElement,
+        offset: Int,
+        apiContext: ApiLookupView,
+    ): XMakeType? {
+        if (!canInferReceiverPath(path, place, offset, apiContext)) return null
+        return MemberReceiverTypeInference.receiverType(place, path.bindingName, offset, apiContext)
+    }
+
+    // Only local and imported bindings can qualify a path. A builtin like core cannot stand for core.base.
+    private fun canInferReceiverPath(
+        path: ReceiverPath,
+        place: PsiElement,
+        beforeOffset: Int,
+        apiContext: ApiLookupView,
+    ): Boolean {
+        if (path.qualifierSegments.isEmpty()) return true
+        val symbol = MemberReceiverTypeInference.receiverSymbol(
+            place = place,
+            name = path.bindingName,
+            beforeOffset = beforeOffset,
+            context = apiContext,
+        )
+        return symbol is VisibleSymbol.Local || symbol is VisibleSymbol.ImportedModule
+    }
+
+    private fun bindingIdentifierInRange(
+        place: PsiElement,
+        bindingName: String,
+        start: Int,
+        end: Int,
+    ): LuaIdentifier? {
+        if (end <= start) return null
+        val file = place.containingFile ?: return null
+        for (offset in preferredAnalysisOffsets(file.textLength, start, end)) {
+            val leaf = file.findElementAt(offset) ?: continue
+            val identifier = PsiTreeUtil.getParentOfType(leaf, LuaIdentifier::class.java, false) ?: continue
+            val range = identifier.textRange
+            if (identifier.text == bindingName && range.startOffset >= start && range.endOffset <= end) {
+                return identifier
+            }
+        }
+        return null
+    }
+
     private fun matchReceiverType(
         memberAccess: MemberAccess,
-        receiverType: XMakeType?
-    ): CompletionMemberAccessResolution =
-        when (MemberCallClassifier.classify(receiverType ?: XMakeType.Unknown, memberAccess)) {
-            MemberCallKind.MODULE_MEMBER ->
-                CompletionMemberAccessResolution.Matched(
-                    CompletionMemberAccessResultFactory.importedModuleMemberAccessResult(
-                        (receiverType as XMakeType.Module).path.value,
-                    )
-                )
-
-            MemberCallKind.INSTANCE_METHOD ->
-                CompletionMemberAccessResolution.Matched(
-                    CompletionMemberAccessResultFactory.instanceMethodAccessResult(
-                        (receiverType as XMakeType.Instance).instanceType.value
-                    )
-                )
-
-            MemberCallKind.UNKNOWN -> CompletionMemberAccessResolution.Incompatible
-        }
-
-    private fun receiverSemanticLookupOffset(receiverStartOffset: Int, receiverEndOffset: Int): Int =
-        (receiverEndOffset - 1).coerceAtLeast(receiverStartOffset)
-
-    private fun identifiersInRange(
-        file: PsiElement,
-        receiverStartOffset: Int,
-        receiverEndOffset: Int
-    ): Sequence<LuaIdentifier> {
-        if (receiverEndOffset <= receiverStartOffset) {
-            return emptySequence()
-        }
-        val containingFile = file.containingFile ?: return emptySequence()
-        return preferredAnalysisOffsets(
-            containingFile.textLength,
-            receiverStartOffset,
-            receiverEndOffset
-        ).asSequence()
-            .mapNotNull { offset ->
-                containingFile.findElementAt(offset)
-                    ?.let { leaf -> PsiTreeUtil.getParentOfType(leaf, LuaIdentifier::class.java, false) }
+        path: ReceiverPath,
+        type: XMakeType,
+    ): CompletionMemberAccessResolution {
+        val result = when (val receiver = MemberCallClassifier.classifyReceiver(type, memberAccess)) {
+            is MemberReceiver.Module -> {
+                val modulePath = path.semanticPathOf(receiver.path.value)
+                if (type is XMakeType.Module && type.hasUnknownMembers) {
+                    CompletionMemberAccessResultFactory.importedModuleMemberAccessResult(modulePath)
+                } else {
+                    CompletionMemberAccessResultFactory.moduleMemberAccessResult(modulePath)
+                }
             }
-            .filter { identifier ->
-                identifier.textRange.startOffset >= receiverStartOffset &&
-                    identifier.textRange.endOffset <= receiverEndOffset
-            }
-            .distinctBy { it.textRange }
-            .sortedByDescending { it.textOffset }
+            is MemberReceiver.Instance ->
+                CompletionMemberAccessResultFactory.instanceMethodAccessResult(receiver.type.value)
+            MemberReceiver.Incompatible, MemberReceiver.Unknown ->
+                return CompletionMemberAccessResolution.Incompatible
+        }
+        return CompletionMemberAccessResolution.Matched(result)
     }
 
-    private fun resolveAnalysisPositions(
+    private fun lookupOffset(start: Int, end: Int): Int = (end - 1).coerceAtLeast(start)
+
+    private fun analysisPositions(
         position: PsiElement,
         originalFile: XMakeFile?,
-        receiverStartOffset: Int,
-        receiverEndOffset: Int
+        start: Int,
+        end: Int,
     ): Sequence<PsiElement> = sequence {
         val file = originalFile ?: return@sequence
-        if (position.containingFile == file) {
-            yieldAll(
-                preferredAnalysisOffsets(file.textLength, receiverStartOffset, receiverEndOffset)
-                    .mapNotNull(file::findElementAt)
-                    .filter { it != position }
-            )
-            yield(position)
-            return@sequence
+        for (offset in preferredAnalysisOffsets(file.textLength, start, end)) {
+            val leaf = file.findElementAt(offset) ?: continue
+            if (leaf != position) yield(leaf)
         }
-
-        val textLength = file.textLength
-        if (textLength > 0) {
-            yieldAll(
-                preferredAnalysisOffsets(textLength, receiverStartOffset, receiverEndOffset)
-                    .asSequence()
-                    .mapNotNull(file::findElementAt)
-                    .filter { it != position }
-            )
-        }
-
         yield(position)
     }
 

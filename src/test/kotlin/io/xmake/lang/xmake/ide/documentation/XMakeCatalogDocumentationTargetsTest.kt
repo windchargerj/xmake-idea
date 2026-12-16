@@ -1,10 +1,10 @@
 package io.xmake.lang.xmake.ide.documentation
 
+import com.intellij.platform.backend.documentation.DocumentationTargetProvider
+import com.intellij.platform.backend.documentation.LookupElementDocumentationTargetProvider
 import io.xmake.lang.XMakeTestCase
-import java.nio.file.Files
-import java.nio.file.Paths
 
-/** Quick-doc targets for catalog API calls (deep-dive step 6). */
+/** Quick-doc targets for catalog API calls. */
 class XMakeCatalogDocumentationTargetsTest : XMakeTestCase() {
 
     fun testHoverOnCatalogApiCallProducesDocsTarget() {
@@ -15,7 +15,7 @@ class XMakeCatalogDocumentationTargetsTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         )
-        val provider = XMakeCatalogDocumentationTargetsProvider()
+        val provider = registeredProvider()
         val targets = provider.documentationTargets(myFixture.file, myFixture.caretOffset)
 
         assertEquals(1, targets.size)
@@ -34,7 +34,7 @@ class XMakeCatalogDocumentationTargetsTest : XMakeTestCase() {
             toolchain_end()
             """.trimIndent()
         )
-        val provider = XMakeCatalogDocumentationTargetsProvider()
+        val provider = registeredProvider()
         val target = provider.documentationTargets(myFixture.file, myFixture.caretOffset).single()
 
         assertEquals("toolchain.on_load", target.computePresentation().presentableText)
@@ -51,7 +51,7 @@ class XMakeCatalogDocumentationTargetsTest : XMakeTestCase() {
             target_end()
             """.trimIndent(),
         )
-        val provider = XMakeCatalogDocumentationTargetsProvider()
+        val provider = registeredProvider()
         val stripHtml = (provider.documentationTargets(myFixture.file, myFixture.caretOffset).single() as XMakeApiDocumentationTarget)
             .buildHtml()
 
@@ -80,7 +80,7 @@ class XMakeCatalogDocumentationTargetsTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         )
-        val provider = XMakeCatalogDocumentationTargetsProvider()
+        val provider = registeredProvider()
         val targets = provider.documentationTargets(myFixture.file, myFixture.caretOffset)
 
         assertTrue(
@@ -89,26 +89,14 @@ class XMakeCatalogDocumentationTargetsTest : XMakeTestCase() {
         )
     }
 
-    /** The IDE reaches [XMakeCatalogDocumentationTargetsProvider] through the
-     *  `platform.backend.documentation.targetProvider` extension point `plugin.xml` registers,
-     *  which a fixture does not load; that registration is what puts the page in front of the
-     *  user, so its presence is asserted here rather than the platform's lookup. */
-    fun testTheProviderIsRegisteredForThePlatformToFind() {
-        val pluginXml = Files.readString(
-            Paths.get("src", "main", "resources", "META-INF", "plugin.xml"),
-        )
+    private fun registeredProvider() =
+        DocumentationTargetProvider.EP_NAME.extensionList.filterIsInstance<XMakeCatalogDocumentationTargetsProvider>().single()
 
-        assertTrue(
-            "the catalog documentation provider must stay on the platform extension point",
-            "<platform.backend.documentation.targetProvider " +
-                "implementation=\"io.xmake.lang.xmake.ide.documentation.XMakeCatalogDocumentationTargetsProvider\"/>"
-                in pluginXml,
-        )
-        assertTrue(
-            "the lookup documentation provider must stay on the platform extension point",
-            "<platform.backend.documentation.lookupElementTargetProvider " +
-                "implementation=\"io.xmake.lang.xmake.ide.documentation.XMakeLookupDocumentationTargetsProvider\"/>"
-                in pluginXml,
+    fun testTheProviderIsRegisteredForThePlatformToFind() {
+        assertNotNull(registeredProvider())
+        assertSize(
+            1,
+            LookupElementDocumentationTargetProvider.EP_NAME.extensionList.filterIsInstance<XMakeLookupDocumentationTargetsProvider>(),
         )
     }
 }

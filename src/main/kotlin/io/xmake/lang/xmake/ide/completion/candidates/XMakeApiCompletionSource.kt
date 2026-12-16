@@ -3,7 +3,7 @@ package io.xmake.lang.xmake.ide.completion.candidates
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
 import io.xmake.lang.xmake.analysis.arguments.XMakeDocsParameter
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.context.ScopeTable
 import io.xmake.lang.xmake.analysis.project.xmakeApi
 import io.xmake.lang.xmake.catalog.api.ApiModel
@@ -24,21 +24,17 @@ internal object XMakeApiCompletionSource {
         instanceType: String,
         context: ApiLookupView
     ): List<XMakeCompletionCandidate> {
-        if (instanceType.isBlank()) {
-            return emptyList()
+        if (instanceType.isBlank()) return emptyList()
+        val methods = project.xmakeApi.instanceApis(InstanceType(instanceType), context)
+        return methods.map { method ->
+            val entry = method.toApiCompletionEntry(
+                typeText = instanceType,
+                kind = ApiCompletionEntryKind.METHOD,
+                insertKind = ApiCompletionInsertKind.CALL_WITH_PARENTHESES,
+                project = project,
+            )
+            XMakeCompletionCandidate.Api(entry)
         }
-        val api = project.xmakeApi
-        return api.instanceApis(InstanceType(instanceType), context)
-            .map {
-                XMakeCompletionCandidate.Api(
-                    it.toApiCompletionEntry(
-                        typeText = instanceType,
-                        kind = ApiCompletionEntryKind.METHOD,
-                        insertKind = ApiCompletionInsertKind.CALL_WITH_PARENTHESES,
-                        project = project,
-                    )
-                )
-            }
     }
 
     fun topLevelCallableCompletions(
@@ -47,17 +43,8 @@ internal object XMakeApiCompletionSource {
         seenNames: MutableSet<String>
     ): List<XMakeCompletionCandidate> =
         project.xmakeApi.availableTopLevelCallables(apiContext)
-            .mapNotNull { apiModel ->
-                val entry = apiModel.toApiCompletionEntry()
-                if (!seenNames.add(entry.name)) {
-                    return@mapNotNull null
-                }
-                XMakeCompletionCandidate.Api(entry)
-            }
+            .newCallables(seenNames)
 
-    /** One key per API of the scope, `showmenu` for `set_showmenu`. Where `set_x` and `add_x`
-     *  both exist the key is offered once, for the API xmake tries first; a key another field
-     *  has already named is left out. */
     fun scopeTableKeyCompletions(
         table: ScopeTable,
         written: Set<String>,
@@ -66,15 +53,16 @@ internal object XMakeApiCompletionSource {
         val keyedApis = apis.filter {
             it.type is ApiType.DescriptionApi.ConfigurationItem && it.configurationDomainType == table.type
         }
-        val apiNames = apis.map { it.name }.toSet()
+        val apiNames = apis.mapTo(hashSetOf()) { it.name }
         val namedByWrittenKeys = written
             .mapNotNull { ScopeTableKeys.apiForTableKey(it, apiNames) }
             .toSet()
         return keyedApis
             .sortedBy { if (it.name.startsWith("set_")) 0 else 1 }
-            .filter { it.name !in namedByWrittenKeys }
             .map { it to ScopeTableKeys.tableKeyForApi(it.name) }
+            // Choose the API first so removing a written set_x cannot bring x back via add_x.
             .distinctBy { (_, key) -> key }
+            .filter { (api, _) -> api.name !in namedByWrittenKeys }
             .map { (api, key) ->
                 XMakeCompletionCandidate.TableKey(
                     key = key,
@@ -84,8 +72,6 @@ internal object XMakeApiCompletionSource {
             }
     }
 
-    /** The keys the table a call takes its options in accepts, `optional` for `optional = <boolean>`,
-     *  as xmake-docs lists them for the call; a key another field has already named is left out. */
     fun optionTableKeyCompletions(
         calleeName: String,
         written: Set<String>,
@@ -115,14 +101,14 @@ internal object XMakeApiCompletionSource {
         }
 
         return project.xmakeApi.inheritedCallableApis(sourceFile, inheritedPlace)
-            .map { it.toApiCompletionEntry() }
-            .mapNotNull { entry ->
-                if (!seenNames.add(entry.name)) {
-                    return@mapNotNull null
-                }
-                XMakeCompletionCandidate.Api(entry)
-            }
+            .newCallables(seenNames)
     }
+
+    private fun List<ApiModel>.newCallables(seenNames: MutableSet<String>): List<XMakeCompletionCandidate> =
+        mapNotNull { api ->
+            val entry = api.toApiCompletionEntry()
+            if (seenNames.add(entry.name)) XMakeCompletionCandidate.Api(entry) else null
+        }
 
     fun instanceCompletionView(context: ApiLookupView): ApiLookupView {
         if (context.isScript) {

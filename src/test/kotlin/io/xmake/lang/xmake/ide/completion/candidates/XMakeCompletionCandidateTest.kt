@@ -1,6 +1,6 @@
 package io.xmake.lang.xmake.ide.completion.candidates
 
-import io.xmake.lang.lua.analysis.VisibleDeclarationSemantics
+import io.xmake.lang.lua.editor.completion.LuaNameCompletion
 import io.xmake.lang.lua.psi.IdentifierDeclarationKind
 import io.xmake.lang.xmake.catalog.api.ApiAvailability
 import io.xmake.lang.xmake.catalog.api.ApiModel
@@ -24,7 +24,7 @@ class XMakeCompletionCandidateTest : TestCase() {
             typeText = "global",
             insertKind = ApiCompletionInsertKind.STRUCTURAL_ENTRY
         )
-        val declaration = VisibleDeclarationSemantics("local_name", IdentifierDeclarationKind.LOCAL_VARIABLE)
+        val declaration = LuaNameCompletion("local_name", IdentifierDeclarationKind.LOCAL_VARIABLE)
 
         assertEquals(entry, XMakeCompletionCandidate.Api(entry).entry)
         assertEquals("json", XMakeCompletionCandidate.Module("json", "core.base.json").name)

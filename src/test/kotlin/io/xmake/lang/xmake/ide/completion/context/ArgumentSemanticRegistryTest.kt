@@ -5,7 +5,7 @@ import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.arguments.ArgumentSemanticRegistry
 import io.xmake.lang.xmake.analysis.arguments.XMakeApiSignatures
 import io.xmake.lang.xmake.analysis.arguments.XMakeDocsSignatures
-import io.xmake.lang.xmake.analysis.description.project.XMakeDeclaredNames
+import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations
 import io.xmake.project.language.XMakeApiDumpExporter
 import io.xmake.project.language.XMakeApiValueCheck
 import io.xmake.project.language.XMakeCatalogDecodeResult
@@ -61,7 +61,7 @@ class ArgumentSemanticRegistryTest : XMakeTestCase() {
                 .map { (it as JsonPrimitive).content.substringAfterLast('.') }
         }
 
-        XMakeDeclaredNames.nameApis.forEach { name ->
+        XMakeDeclarations.referenceApis.forEach { name ->
             assertTrue("xmake does not export $name", name in exported)
         }
     }

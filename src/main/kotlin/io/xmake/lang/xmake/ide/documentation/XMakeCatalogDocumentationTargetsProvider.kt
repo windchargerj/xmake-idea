@@ -6,7 +6,7 @@ import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.arguments.XMakeDocsSignatures
-import io.xmake.lang.xmake.analysis.query.reference.IdentifierReferenceDeclarationResolution
+import io.xmake.lang.xmake.analysis.query.reference.ReferenceTarget
 import io.xmake.lang.xmake.analysis.query.reference.IdentifierReferenceQuery
 
 /** Quick-doc targets for catalog API calls: hover on `set_kind` shows the page
@@ -24,8 +24,8 @@ internal class XMakeCatalogDocumentationTargetsProvider : DocumentationTargetPro
         val identifier = leaf as? LuaIdentifier
             ?: PsiTreeUtil.getParentOfType(leaf, LuaIdentifier::class.java, false)
             ?: return emptyList()
-        val api = (IdentifierReferenceQuery.declarationResolution(identifier)
-            as? IdentifierReferenceDeclarationResolution.Api)?.api
+        val api = (IdentifierReferenceQuery.resolve(identifier)
+            as? ReferenceTarget.Api)?.api
             ?: return emptyList()
         return listOf(
             XMakeApiDocumentationTarget(api, XMakeDocsSignatures.installedXMakeVersion(file.project), file.project)

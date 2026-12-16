@@ -3,7 +3,7 @@ package io.xmake.lang.xmake.ide.completion.lookup
 import com.intellij.codeInsight.completion.util.ParenthesesInsertHandler
 import com.intellij.codeInsight.lookup.LookupElementBuilder
 import com.intellij.icons.AllIcons
-import io.xmake.lang.lua.analysis.VisibleDeclarationSemantics
+import io.xmake.lang.lua.editor.completion.LuaNameCompletion
 import io.xmake.lang.lua.psi.IdentifierDeclarationKind
 import io.xmake.lang.xmake.ide.completion.api.ApiCompletionEntry
 import io.xmake.lang.xmake.ide.completion.api.ApiCompletionEntryKind
@@ -88,7 +88,7 @@ internal object XMakeLookupElementFactory {
             .withTypeText("policy")
             .withInsertHandler(XMakeCompletionInsertHandlers.replacesStringContent(policyName))
 
-    private fun declarationCompletion(declaration: VisibleDeclarationSemantics): LookupElementBuilder =
+    private fun declarationCompletion(declaration: LuaNameCompletion): LookupElementBuilder =
         when (declaration.kind) {
             IdentifierDeclarationKind.FUNCTION ->
                 LookupElementBuilder.create(declaration.name)

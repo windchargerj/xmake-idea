@@ -1,6 +1,6 @@
 package io.xmake.lang.xmake.ide.completion.insert
 
-import com.intellij.psi.codeStyle.CodeStyleSettingsManager
+import com.intellij.application.options.CodeStyle
 import com.intellij.psi.codeStyle.CommonCodeStyleSettings
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.language.XMakeLanguage
@@ -450,13 +450,13 @@ class XMakeCompletionEditorInsertionTest : XMakeTestCase() {
         run: () -> Unit,
     ) {
         val indentOptions = requireNotNull(
-            CodeStyleSettingsManager.getSettings(project)
+            CodeStyle.getSettings(project)
                 .getCommonSettings(XMakeLanguage.INSTANCE).indentOptions
         )
         val useTab = indentOptions.USE_TAB_CHARACTER
         val tabSize = indentOptions.TAB_SIZE
-        change(indentOptions)
         try {
+            change(indentOptions)
             run()
         } finally {
             indentOptions.USE_TAB_CHARACTER = useTab

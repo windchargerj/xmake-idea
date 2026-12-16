@@ -1,7 +1,9 @@
 package io.xmake.lang.xmake.ide.completion.candidates
 
+import io.xmake.lang.xmake.analysis.lookup.projectScopeKinds
+
 import com.intellij.openapi.project.Project
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.project.xmakeApi
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 import io.xmake.lang.xmake.ide.completion.api.toApiCompletionEntry

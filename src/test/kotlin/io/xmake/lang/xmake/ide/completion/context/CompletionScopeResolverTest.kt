@@ -1,8 +1,8 @@
 package io.xmake.lang.xmake.ide.completion.context
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
-import io.xmake.lang.xmake.analysis.context.DomainRoot
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.ide.completion.CompletionLookupContextResolver

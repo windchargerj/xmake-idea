@@ -2,11 +2,10 @@ package io.xmake.lang.xmake.ide.completion.candidates
 
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
-import io.xmake.lang.xmake.analysis.context.PsiApiLookupContext
-import io.xmake.lang.xmake.analysis.project.XMakeProjectSemantics
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.analysis.project.xmakeApi
-import io.xmake.lang.xmake.ide.completion.api.ApiCompletionEntry
+import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.ide.completion.api.ApiCompletionInsertKind
 import io.xmake.lang.xmake.ide.completion.api.toApiCompletionEntry
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
@@ -14,41 +13,20 @@ import io.xmake.lang.xmake.language.XMakeFile
 
 internal object XMakeModuleCompletionSource {
 
-    private data class ImportPathState(
-        val parentPath: String,
-        val segmentPrefix: String
-    )
-
-    private data class ModuleCompletionData(
-        val functions: List<ApiCompletionEntry>,
-        val childModules: List<String>,
-        val isValidModule: Boolean
-    )
-
     fun importPathCompletions(
         project: Project,
         rawPrefix: String,
         position: PsiElement
     ): List<XMakeCompletionCandidate.ModulePath> {
-        val importPathState = parseImportPathState(rawPrefix)
-        val childModules = importChildModules(project, importPathState.parentPath, position)
-        if (childModules.isEmpty()) {
-            return emptyList()
-        }
-
-        return childModules
-            .filter { moduleName ->
-                importPathState.segmentPrefix.isBlank() ||
-                    moduleName.startsWith(importPathState.segmentPrefix, ignoreCase = true)
-            }
-            .map { moduleName ->
-                XMakeCompletionCandidate.ModulePath(moduleName)
-            }
+        val parent = rawPrefix.trim().substringBeforeLast('.', "")
+        val segment = importSegmentPrefix(rawPrefix)
+        return project.xmakeApi.importChildModules(parent, position)
+            .filter { segment.isBlank() || it.startsWith(segment, ignoreCase = true) }
+            .map(XMakeCompletionCandidate::ModulePath)
     }
 
-    /** The still-untyped last segment of a dotted import path (`core.ba` -> `ba`);
-     *  it is exactly the text the platform replaces when a segment is chosen. */
-    fun importSegmentPrefix(rawPrefix: String): String = parseImportPathState(rawPrefix).segmentPrefix
+    // Selecting a module replaces only the last segment of a dotted path.
+    fun importSegmentPrefix(rawPrefix: String): String = rawPrefix.trim().substringAfterLast('.')
 
     fun nestedModuleCompletions(
         project: Project,
@@ -59,41 +37,36 @@ internal object XMakeModuleCompletionSource {
     ): List<XMakeCompletionCandidate> {
         val modulePath = memberAccess.receiverPath
         val api = project.xmakeApi
-        var data = resolveModuleCompletionData(
-            project,
-            api,
-            file,
-            place,
-            memberAccess,
-            apiContext,
-        )
-        val canonicalModuleContext = when {
-            apiContext.isScript -> apiContext
-            else -> place
-                ?.let { PsiApiLookupContext.at(it) }
-                ?.takeIf { it.isScript }
+        val functions = if (memberAccess.allowImportedModuleApiFallback) {
+            api.visibleModuleFunctionsIncludingImportedModuleApi(modulePath, apiContext, file, place)
+        } else {
+            api.visibleModuleFunctions(modulePath, apiContext, file, place)
+        }
+        val members = functions.asMembers(project, modulePath)
+        val children = api.visibleChildModulesForReceiver(modulePath, apiContext, file, place)
+        val visible = api.isVisibleModulePath(modulePath, apiContext, file, place)
+        val script = if (apiContext.isScript) apiContext else place?.let(LookupContext::at)
+
+        // Even an empty visible module shadows an extension with the same path.
+        if (visible || members.isNotEmpty() || children.isNotEmpty()) {
+            return children.map { XMakeCompletionCandidate.Module(it, modulePath) } + members
         }
 
-        if (data.isEmpty() &&
-            canonicalModuleContext != null &&
-            api.isExtensionModulePath(modulePath)
-        ) {
-            // The receiver may already be a canonical extension-module path resolved from
-            // an alias such as import(...) or add_imports(). Reuse the current
-            // place context instead of forcing script domain from the UI layer.
-            data = resolveCanonicalExtensionModuleData(project, api, modulePath, canonicalModuleContext)
-        }
+        // An import alias may already have resolved to its canonical extension path.
+        if (script == null || !script.isScript || !api.isExtensionModulePath(modulePath)) return emptyList()
+        val indexed = api.indexedModuleFunctions(modulePath, script).asMembers(project, modulePath)
+        return api.extensionChildModules(modulePath).map { XMakeCompletionCandidate.Module(it, modulePath) } + indexed
+    }
 
-        if (!data.hasCandidates()) {
-            return emptyList()
-        }
-
-        return data.childModules.map { moduleName ->
-            XMakeCompletionCandidate.Module(moduleName, modulePath)
-        } + data.functions.map { entry ->
+    private fun List<ApiModel>.asMembers(project: Project, modulePath: String): List<XMakeCompletionCandidate.Api> =
+        map { function ->
+            val entry = function.toApiCompletionEntry(
+                typeText = modulePath,
+                insertKind = ApiCompletionInsertKind.CALL_WITH_PARENTHESES,
+                project = project,
+            )
             XMakeCompletionCandidate.Api(entry)
         }
-    }
 
     fun visibleBuiltinModulePathCompletions(
         project: Project,
@@ -102,12 +75,8 @@ internal object XMakeModuleCompletionSource {
     ): List<XMakeCompletionCandidate> =
         project.xmakeApi.visibleBuiltinModulePaths(apiContext)
             .sorted()
-            .mapNotNull { moduleName ->
-                if (!seenNames.add(moduleName)) {
-                    return@mapNotNull null
-                }
-                XMakeCompletionCandidate.Module(moduleName, "module")
-            }
+            .filter(seenNames::add)
+            .map { XMakeCompletionCandidate.Module(it, "module") }
 
     fun importedReceiverCompletions(
         project: Project,
@@ -118,84 +87,7 @@ internal object XMakeModuleCompletionSource {
         val sourceFile = file ?: (place?.containingFile as? XMakeFile) ?: return emptyList()
         return project.xmakeApi.importedReceiverNames(sourceFile, place)
             .sorted()
-            .mapNotNull { receiverName ->
-                if (!seenNames.add(receiverName)) {
-                    return@mapNotNull null
-                }
-                XMakeCompletionCandidate.Module(receiverName, "imported module")
-            }
+            .filter(seenNames::add)
+            .map { XMakeCompletionCandidate.Module(it, "imported module") }
     }
-
-    private fun parseImportPathState(rawPrefix: String): ImportPathState {
-        val prefix = rawPrefix.trim()
-        if (prefix.isBlank()) {
-            return ImportPathState("", "")
-        }
-
-        if (prefix.endsWith('.')) {
-            return ImportPathState(prefix.removeSuffix("."), "")
-        }
-
-        val lastDot = prefix.lastIndexOf('.')
-        if (lastDot < 0) {
-            return ImportPathState("", prefix)
-        }
-
-        return ImportPathState(
-            parentPath = prefix.substring(0, lastDot),
-            segmentPrefix = prefix.substring(lastDot + 1)
-        )
-    }
-
-    private fun importChildModules(project: Project, prefix: String, position: PsiElement?): List<String> =
-        project.xmakeApi.importChildModules(prefix, position)
-
-    private fun resolveModuleCompletionData(
-        project: Project,
-        api: XMakeProjectSemantics,
-        file: XMakeFile?,
-        place: PsiElement?,
-        memberAccess: CompletionContext.MemberAccess,
-        context: ApiLookupView,
-    ): ModuleCompletionData {
-        val modulePath = memberAccess.receiverPath
-        return ModuleCompletionData(
-            functions = (if (memberAccess.allowImportedModuleApiFallback) {
-                api.visibleModuleFunctionsIncludingImportedModuleApi(modulePath, context, file, place)
-            } else {
-                api.visibleModuleFunctions(modulePath, context, file, place)
-            }).map {
-                it.toApiCompletionEntry(
-                    typeText = modulePath,
-                    insertKind = ApiCompletionInsertKind.CALL_WITH_PARENTHESES,
-                    project = project,
-                )
-            },
-            childModules = api.visibleChildModulesForReceiver(modulePath, context, file, place),
-            isValidModule = api.isVisibleModulePath(modulePath, context, file, place)
-        )
-    }
-
-    private fun ModuleCompletionData.hasCandidates(): Boolean =
-        isValidModule || functions.isNotEmpty() || childModules.isNotEmpty()
-
-    private fun ModuleCompletionData.isEmpty(): Boolean = !hasCandidates()
-
-    private fun resolveCanonicalExtensionModuleData(
-        project: Project,
-        api: XMakeProjectSemantics,
-        modulePath: String,
-        context: ApiLookupView
-    ): ModuleCompletionData = ModuleCompletionData(
-        functions = api.indexedModuleFunctions(modulePath, context)
-            .map {
-                it.toApiCompletionEntry(
-                    typeText = modulePath,
-                    insertKind = ApiCompletionInsertKind.CALL_WITH_PARENTHESES,
-                    project = project,
-                )
-            },
-        childModules = api.extensionChildModules(modulePath),
-        isValidModule = true
-    )
 }

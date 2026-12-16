@@ -5,9 +5,8 @@ import com.intellij.platform.backend.documentation.DocumentationTarget
 import com.intellij.platform.backend.documentation.LookupElementDocumentationTargetProvider
 import com.intellij.psi.PsiFile
 import io.xmake.lang.xmake.analysis.arguments.XMakeDocsSignatures
-import io.xmake.lang.xmake.analysis.context.ApiContextualAvailability
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
-import io.xmake.lang.xmake.analysis.context.PsiDomainContextQuery
+import io.xmake.lang.xmake.analysis.lookup.ApiContextualAvailability
+import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.ide.completion.api.ApiCompletionEntry
 
 /** Quick-doc targets for the APIs offered in the completion lookup: selecting
@@ -16,9 +15,10 @@ internal class XMakeLookupDocumentationTargetsProvider : LookupElementDocumentat
 
     override fun documentationTarget(file: PsiFile, lookupElement: LookupElement, offset: Int): DocumentationTarget? {
         val entry = lookupElement.`object` as? ApiCompletionEntry ?: return null
-        val view = ApiLookupView.fromState(PsiDomainContextQuery.stateAt(file, offset.coerceIn(0, file.textLength)))
-        return entry.api
-            .takeIf { ApiContextualAvailability.isAvailable(it, view) }
-            ?.let { XMakeApiDocumentationTarget(it, XMakeDocsSignatures.installedXMakeVersion(file.project), file.project) }
+        val view = LookupContext.at(file, offset)
+        if (!ApiContextualAvailability.isAvailable(entry.api, view)) return null
+
+        val project = file.project
+        return XMakeApiDocumentationTarget(entry.api, XMakeDocsSignatures.installedXMakeVersion(project), project)
     }
 }

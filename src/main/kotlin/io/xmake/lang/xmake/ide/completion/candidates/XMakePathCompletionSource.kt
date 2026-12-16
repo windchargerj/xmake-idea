@@ -6,8 +6,8 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaFunctionCall
-import io.xmake.lang.xmake.analysis.context.PsiDomainContextQuery
-import io.xmake.lang.xmake.analysis.description.project.XMakeDeclaredNames
+import io.xmake.lang.xmake.analysis.context.domainState
+import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
 
@@ -50,7 +50,7 @@ internal object XMakePathCompletionSource {
         val macroEnd = if (typed.startsWith("\$(")) typed.indexOf(')') else -1
         if (macroEnd >= 0) {
             val base = when (typed.substring(2, macroEnd)) {
-                "projectdir" -> XMakeDeclaredNames.rootDirectory(place)
+                "projectdir" -> XMakeDeclarations.rootDirectory(place)
                 "scriptdir" -> scriptDirectory
                 else -> return null
             } ?: return null
@@ -64,7 +64,7 @@ internal object XMakePathCompletionSource {
 
     private fun isDescriptionCall(token: PsiElement): Boolean {
         val call = PsiTreeUtil.getParentOfType(token, LuaFunctionCall::class.java) ?: return false
-        val domain = PsiDomainContextQuery.stateAt(call).domain
+        val domain = call.domainState().domain
         return domain == DomainKind.DESCRIPTION || domain == DomainKind.CONFIGURATION
     }
 }

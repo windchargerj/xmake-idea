@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.ide.completion.lookup
 
 import com.intellij.codeInsight.lookup.LookupElementPresentation
-import io.xmake.lang.lua.analysis.VisibleDeclarationSemantics
+import io.xmake.lang.lua.editor.completion.LuaNameCompletion
 import io.xmake.lang.lua.psi.IdentifierDeclarationKind
 import io.xmake.lang.xmake.catalog.api.ApiAvailability
 import io.xmake.lang.xmake.catalog.api.ApiModel
@@ -51,7 +51,7 @@ class XMakeLookupElementFactoryTest : TestCase() {
         )
         assertPresentation(
             XMakeCompletionCandidate.VisibleDeclaration(
-                VisibleDeclarationSemantics("parameter", IdentifierDeclarationKind.PARAMETER)
+                LuaNameCompletion("parameter", IdentifierDeclarationKind.PARAMETER)
             ),
             lookup = "parameter",
             typeText = "parameter"

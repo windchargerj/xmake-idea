@@ -11,6 +11,9 @@ import io.xmake.lang.xmake.catalog.api.ApiModel
  *  once while the context is detected and carried to the completion. */
 data class EnumValues(val values: List<String>, val parameter: String?)
 
+/** The instance scope and action an argument belongs to, `target:set("kind", ...)`. */
+data class InstanceProperty(val scope: String, val action: String)
+
 /** What the caret is in when completion is asked: after a receiver's `.` or `:`, in one
  *  string argument of an API call, at a key of a table, at a bare identifier, or nowhere the
  *  IDE completes. */
@@ -41,9 +44,15 @@ sealed interface CompletionContext {
         /** Inside a string literal only a value makes sense; a bare argument is an expression position. */
         val inStringLiteral: Boolean,
         val scopeName: String? = null,
-        val instanceScope: String? = null,
-        val instanceAction: String? = null,
-    ) : CompletionContext
+        /** Present exactly when [semantic] is [ArgumentSemantic.INSTANCE_PROPERTIES]. */
+        val instanceProperty: InstanceProperty? = null,
+    ) : CompletionContext {
+        init {
+            require(semantic != ArgumentSemantic.INSTANCE_PROPERTIES || instanceProperty != null) {
+                "INSTANCE_PROPERTIES requires the instance property's scope and action"
+            }
+        }
+    }
 
     /** A key of a scope given as a table, `option("fast", {showmenu = true})`; [written] are
      *  the keys the other fields hold, [apis] the calls the scope's keys stand for, read
