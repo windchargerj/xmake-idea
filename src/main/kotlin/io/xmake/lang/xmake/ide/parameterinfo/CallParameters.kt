@@ -25,7 +25,10 @@ internal object CallParameters {
 
     fun resolve(argumentList: LuaArgs): CallSignature? {
         val call = argumentList.parent as? LuaFunctionCall ?: return null
+        // Recovery can attach an unfinished target:set(...) to the enclosing callback.
+        // Its own receiver still identifies the property independently of the call head.
         InstancePropertyCall.at(argumentList)?.let { return instanceParameters(it, argumentList) }
+        if (argumentList !== call.firstArgumentList) return null
 
         fun signature(api: ApiModel): CallSignature? =
             ApiSignatures.parameters(call.project, api)?.let { CallSignature(api.fullName, it) }

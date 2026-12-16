@@ -6,7 +6,6 @@ import com.intellij.codeInsight.hints.InlayParameterHintsProvider
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
-import io.xmake.lang.lua.psi.LuaArgs
 import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaFunctionCall
 
@@ -17,7 +16,7 @@ class XMakeParameterNameHintsProvider : InlayParameterHintsProvider {
 
     override fun getParameterHints(element: PsiElement, file: PsiFile): List<InlayInfo> {
         val call = element as? LuaFunctionCall ?: return emptyList()
-        val argumentList = PsiTreeUtil.findChildOfType(call, LuaArgs::class.java) ?: return emptyList()
+        val argumentList = call.firstArgumentList ?: return emptyList()
         val arguments = argumentList.arguments
         val signature = CallParameters.resolve(argumentList) ?: return emptyList()
         val parameters = signature.parameters.map { it.name }
@@ -29,7 +28,7 @@ class XMakeParameterNameHintsProvider : InlayParameterHintsProvider {
 
     override fun getHintInfo(element: PsiElement, file: PsiFile): HintInfo? {
         val call = element as? LuaFunctionCall ?: return null
-        val argumentList = PsiTreeUtil.findChildOfType(call, LuaArgs::class.java) ?: return null
+        val argumentList = call.firstArgumentList ?: return null
         val signature = CallParameters.resolve(argumentList) ?: return null
         if (signature.parameters.isEmpty()) return null
         return HintInfo.MethodInfo(signature.name, signature.parameters.map { it.name })

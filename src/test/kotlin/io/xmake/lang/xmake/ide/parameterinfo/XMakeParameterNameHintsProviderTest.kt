@@ -16,6 +16,20 @@ class XMakeParameterNameHintsProviderTest : XMakeTestCase() {
         )
     }
 
+    fun testTableArgumentHintBelongsToTheTableAndNotANestedCall() {
+        assertEquals(
+            mapOf("""{helper("inner")}""" to "kind"),
+            hintsOf("""set_kind{helper("inner")}"""),
+        )
+    }
+
+    fun testOnlyTheCallInTheIndexReceivesItsOwnHint() {
+        assertEquals(
+            mapOf("\"binary\"" to "kind"),
+            hintsOf("""handlers[set_kind("binary")]("outer")"""),
+        )
+    }
+
     fun testNamesEveryFixedParameter() {
         assertEquals(
             mapOf("\"build.warning\"" to "policy", "true" to "value"),

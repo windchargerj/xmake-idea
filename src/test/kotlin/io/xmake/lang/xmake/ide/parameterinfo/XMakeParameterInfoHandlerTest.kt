@@ -178,6 +178,31 @@ class XMakeParameterInfoHandlerTest : XMakeTestCase() {
         assertEquals(listOf("value..."), callAt("""target("demo") set_toolset("cc", kind_<caret>of("gcc")) target_end()""").items)
     }
 
+    fun testIndexCallDoesNotSupplyParametersToTheIndexedValue() {
+        val inner = callAt("""target("demo") handlers[set_kind(<caret>"binary")]("outer") target_end()""")
+        assertEquals(listOf("kind: string"), inner.items)
+        val outer = callAt("""target("demo") handlers[set_kind("binary")](<caret>"outer") target_end()""")
+        assertNull(outer.owner)
+    }
+
+    fun testPropertyHintEndsWhenTheCaretEntersTheNextInvocation() {
+        publishRuntimeApiTypes("target.set_kind" to "values")
+        val property = callAt(
+            """
+            target("demo")
+                on_load(function (target)
+                    target:set("kind", <caret>"static")("other")
+                end)
+            target_end()
+            """.trimIndent(),
+        )
+        assertEquals(listOf("name", "kind: string"), property.items)
+        myFixture.editor.caretModel.moveToOffset(myFixture.file.text.indexOf("\"other\""))
+        assertTrue(property.update().removed)
+        val create = RecordingContext(myFixture.editor, myFixture.file)
+        assertNull(handler.findElementForParameterInfo(create))
+    }
+
     fun testCaretOutsideTheArgumentListHasNoCallToUpdate() {
         configureXMakeLua("""target("demo") set_toolset("cc", "gcc")<caret> target_end()""")
 

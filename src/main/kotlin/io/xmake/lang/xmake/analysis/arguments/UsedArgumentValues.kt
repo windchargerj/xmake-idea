@@ -8,7 +8,6 @@ import com.intellij.psi.util.CachedValueProvider
 import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.psi.util.PsiTreeUtil
-import io.xmake.lang.lua.psi.LuaArgs
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
 import io.xmake.lang.xmake.analysis.calls.InstancePropertyCall
@@ -62,9 +61,9 @@ internal object UsedArgumentValues {
         }
 
         private fun collectFrom(call: LuaFunctionCall, takesTheRest: Boolean, values: MutableSet<String>) {
-            val args = PsiTreeUtil.findChildOfType(call, LuaArgs::class.java) ?: return
+            val args = call.firstArgumentList ?: return
             val instance = InstancePropertyCall.at(args)
-            val name = if (instance == null) call.calleeName else instance.propertyApiName(args)
+            val name = if (instance == null) args.calledFunction?.name else instance.propertyApiName(args)
             if (name != apiName || !matchesScope(call)) return
 
             // target:set("kind", value) and set_kind(value) share API ordinal zero.
