@@ -45,40 +45,43 @@ internal object XMakeUsedArgumentValues {
         private val valuesByArgumentKey = ConcurrentHashMap<ArgumentKey, List<String>>()
 
         fun valuesFor(place: PsiElement, apiName: String, scopeName: String?, ordinal: Int): List<String> =
-            valuesByArgumentKey.computeIfAbsent(ArgumentKey(apiName, scopeName, ordinal)) { collect(place, it) }
+            valuesByArgumentKey.computeIfAbsent(ArgumentKey(apiName, scopeName, ordinal)) { it.collect(place) }
+    }
 
-        private fun collect(place: PsiElement, key: ArgumentKey): List<String> {
-            val takesTheRest = XMakeApiSignatures.parameters(key.apiName, key.scopeName, null)
-                ?.let { XMakeApiSignatures.parameterAt(it, key.ordinal)?.takesTheRest } == true
-            val values = ArrayList<String>()
+    private data class ArgumentKey(val apiName: String, val scopeName: String?, val ordinal: Int) {
+        fun collect(place: PsiElement): List<String> {
+            val parameter = XMakeApiSignatures.documentedParameterAt(apiName, scopeName, ordinal)
+            val takesTheRest = parameter?.takesTheRest == true
+            val values = linkedSetOf<String>()
             XMakeDeclarations.visitDescriptionFiles(place) { _, file ->
                 for (call in PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java)) {
-                    if (!key.matchesScopeOf(call)) continue
-                    val args = PsiTreeUtil.findChildOfType(call, LuaArgs::class.java) ?: continue
-                    val instanceCall = InstancePropertyCall.at(args)
-                    val name = if (instanceCall != null) instanceCall.propertyApiName(args) else call.calleeName
-                    if (name != key.apiName) continue
-                    // In target:set("kind", value), the property name precedes the API arguments.
-                    val arguments = args.arguments.toList()
-                    val offset = if (instanceCall == null) 0 else 1
-                    val last = if (takesTheRest) arguments.lastIndex - offset else key.ordinal
-                    for (index in key.ordinal..last) {
-                        arguments.getOrNull(offset + index)
-                            ?.let(LuaStaticStringLiterals::exactUnescapedStaticContentText)
-                            ?.let(values::add)
-                    }
+                    collectFrom(call, takesTheRest, values)
                 }
                 false
             }
-            return values.distinct()
+            return values.toList()
         }
 
-        private data class ArgumentKey(val apiName: String, val scopeName: String?, val ordinal: Int) {
-            fun matchesScopeOf(call: LuaFunctionCall): Boolean {
-                val wanted = scopeName ?: return true
-                val actual = LookupContext.at(call).descriptionApiScopeKind?.toDescriptionKeywordOrNull()
-                return actual == null || actual == wanted
+        private fun collectFrom(call: LuaFunctionCall, takesTheRest: Boolean, values: MutableSet<String>) {
+            val args = PsiTreeUtil.findChildOfType(call, LuaArgs::class.java) ?: return
+            val instance = InstancePropertyCall.at(args)
+            val name = if (instance == null) call.calleeName else instance.propertyApiName(args)
+            if (name != apiName || !matchesScopeOf(call)) return
+
+            // target:set("kind", value) and set_kind(value) share API ordinal zero.
+            val arguments = args.arguments
+            val offset = if (instance == null) 0 else 1
+            val last = if (takesTheRest) arguments.lastIndex - offset else ordinal
+            for (index in ordinal..last) {
+                val argument = arguments.getOrNull(offset + index) ?: continue
+                LuaStaticStringLiterals.exactUnescapedStaticContentText(argument)?.let(values::add)
             }
+        }
+
+        private fun matchesScopeOf(call: LuaFunctionCall): Boolean {
+            val wanted = scopeName ?: return true
+            val actual = LookupContext.at(call).descriptionApiScopeKind?.toDescriptionKeywordOrNull()
+            return actual == null || actual == wanted
         }
     }
 }

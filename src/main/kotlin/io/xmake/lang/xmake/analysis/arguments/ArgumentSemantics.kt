@@ -91,27 +91,33 @@ enum class ArgumentSemantic {
  *  the table only where the table adds what xmake-docs leaves out. */
 object ArgumentSemanticRegistry {
 
-    /** Per-ordinal semantics of a property's API; a non-variadic tail is NONE,
-     *  a variadic tail repeats the last entry. */
-    private val propertySemantics: Map<String, List<ArgumentSemantic>> = mapOf(
+    /** A variadic property repeats its last meaning and documents all values under slot zero. */
+    private class PropertyRule(vararg val slots: ArgumentSemantic, val variadic: Boolean = false) {
+        fun semanticAt(ordinal: Int): ArgumentSemantic {
+            val index = if (variadic) ordinal.coerceAtMost(slots.lastIndex) else ordinal
+            return slots.getOrNull(index) ?: ArgumentSemantic.NONE
+        }
+    }
+
+    private val propertySemantics = mapOf(
         // xmake takes several warning levels (`modules/core/tools/cl.lua`, `nf_warnings`);
         // xmake-docs types the parameter `string`.
-        "warnings" to listOf(ArgumentSemantic.ENUM_VALUES),
-        "toolset" to listOf(ArgumentSemantic.NONE, ArgumentSemantic.TOOL_NAME),
+        "warnings" to PropertyRule(ArgumentSemantic.ENUM_VALUES, variadic = true),
+        "toolset" to PropertyRule(ArgumentSemantic.NONE, ArgumentSemantic.TOOL_NAME),
         // vocabularies xmake owns
-        "plat" to listOf(ArgumentSemantic.PLATFORM_NAME),
-        "arch" to listOf(ArgumentSemantic.ARCH_NAME),
-        "toolchains" to listOf(ArgumentSemantic.TOOLCHAIN_NAME),
-        "allowedplats" to listOf(ArgumentSemantic.PLATFORM_NAME),
-        "allowedarchs" to listOf(ArgumentSemantic.ARCH_NAME),
-        "allowedmodes" to listOf(ArgumentSemantic.MODE_NAME),
-        "defaultplat" to listOf(ArgumentSemantic.PLATFORM_NAME),
-        "defaultarchs" to listOf(ArgumentSemantic.ARCH_NAME),
-        "defaultmode" to listOf(ArgumentSemantic.MODE_NAME),
+        "plat" to PropertyRule(ArgumentSemantic.PLATFORM_NAME),
+        "arch" to PropertyRule(ArgumentSemantic.ARCH_NAME),
+        "toolchains" to PropertyRule(ArgumentSemantic.TOOLCHAIN_NAME, variadic = true),
+        "allowedplats" to PropertyRule(ArgumentSemantic.PLATFORM_NAME, variadic = true),
+        "allowedarchs" to PropertyRule(ArgumentSemantic.ARCH_NAME, variadic = true),
+        "allowedmodes" to PropertyRule(ArgumentSemantic.MODE_NAME, variadic = true),
+        "defaultplat" to PropertyRule(ArgumentSemantic.PLATFORM_NAME),
+        "defaultarchs" to PropertyRule(ArgumentSemantic.ARCH_NAME, variadic = true),
+        "defaultmode" to PropertyRule(ArgumentSemantic.MODE_NAME),
         // dotted module paths
-        "imports" to listOf(ArgumentSemantic.MODULE_PATH),
+        "imports" to PropertyRule(ArgumentSemantic.MODULE_PATH, variadic = true),
         // policy catalog (set_policy: name, value)
-        "policy" to listOf(ArgumentSemantic.POLICY_NAME, ArgumentSemantic.NONE),
+        "policy" to PropertyRule(ArgumentSemantic.POLICY_NAME, ArgumentSemantic.NONE),
     )
 
     /** Root (scope-less) APIs; the interpreter registers them outside every scope. */
@@ -126,30 +132,19 @@ object ArgumentSemanticRegistry {
 
     private val apiPrefixes = listOf("set_", "add_", "del_", "remove_", "on_", "before_", "after_")
 
-    /** The properties of the table xmake takes several values of. */
-    private val variadicProperties: Set<String> = setOf(
-        "warnings", "imports", "toolchains", "allowedplats", "allowedarchs", "allowedmodes", "defaultarchs",
-    )
-
     /** What the [ordinal]th argument of [calleeName] is inside the scope [scopeName] names:
      *  the arguments of `add_deps` name what that scope declares, the others are read from the
      *  tables. NONE where the slot rule says the API names no name there, such as the
      *  configuration table of `add_requireconfs`. */
     fun semanticsFor(calleeName: String, ordinal: Int, scopeName: String? = null): ArgumentSemantic {
         val entryKeyword = XMakeDeclaredNameArguments.entryKeywordOf(calleeName, scopeName)
-        val isNameSlot = XMakeDeclaredNameArguments.isTopLevelNameAt(calleeName, ordinal) ||
-            XMakeDeclaredNameArguments.isArrayNameAt(calleeName, ordinal)
-        if (entryKeyword != null && isNameSlot) {
-            return ArgumentSemantic.naming(entryKeyword) ?: ArgumentSemantic.NONE
+        if (entryKeyword != null) {
+            val isNameSlot = XMakeDeclaredNameArguments.isTopLevelNameAt(calleeName, ordinal) ||
+                XMakeDeclaredNameArguments.isArrayNameAt(calleeName, ordinal)
+            if (isNameSlot) return ArgumentSemantic.naming(entryKeyword) ?: ArgumentSemantic.NONE
         }
-        val semantics = semanticsOf(calleeName) ?: return ArgumentSemantic.NONE
-        if (semantics.isEmpty()) return ArgumentSemantic.NONE
-        val index = if (isVariadic(calleeName)) {
-            ordinal.coerceAtMost(semantics.size - 1)
-        } else {
-            ordinal
-        }
-        return semantics.getOrElse(index) { ArgumentSemantic.NONE }
+        val rule = propertyOf(calleeName)?.let(propertySemantics::get)
+        return rule?.semanticAt(ordinal) ?: rootSemantics[calleeName]?.getOrNull(ordinal) ?: ArgumentSemantic.NONE
     }
 
     /** The values xmake-docs lists for the argument at [ordinal] of [calleeName] in [scopeName]:
@@ -163,10 +158,11 @@ object ArgumentSemanticRegistry {
         ordinal: Int,
         installedVersion: String?,
     ): XMakeDocumentedValues? {
-        val apis = propertyOf(calleeName)?.let { property -> listOf(calleeName, "set_$property", "add_$property") }
-            ?: listOf(calleeName)
-        val index = if (isVariadic(calleeName)) 0 else ordinal
-        return apis.firstNotNullOfOrNull { api -> XMakeApiSignatures.documentedValues(api, scopeName, index, installedVersion) }
+        val property = propertyOf(calleeName)
+            ?: return XMakeApiSignatures.documentedValues(calleeName, scopeName, ordinal, installedVersion)
+        val index = if (propertySemantics[property]?.variadic == true) 0 else ordinal
+        val candidates = linkedSetOf(calleeName, "set_$property", "add_$property")
+        return XMakeApiSignatures.firstDocumentedValues(candidates, scopeName, index, installedVersion)
     }
 
     /** Every scope property the table describes (`arch`, `policy`, ...). */
@@ -178,10 +174,4 @@ object ArgumentSemanticRegistry {
     /** The scope property behind an API name (`set_kind` -> `kind`). */
     fun propertyOf(calleeName: String): String? =
         apiPrefixes.firstOrNull { calleeName.startsWith(it) }?.let { calleeName.removePrefix(it) }
-
-    private fun semanticsOf(calleeName: String): List<ArgumentSemantic>? =
-        propertyOf(calleeName)?.let(propertySemantics::get) ?: rootSemantics[calleeName]
-
-    private fun isVariadic(calleeName: String): Boolean =
-        propertyOf(calleeName) in variadicProperties
 }

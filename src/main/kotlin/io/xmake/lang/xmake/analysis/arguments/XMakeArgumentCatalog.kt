@@ -34,25 +34,21 @@ internal object XMakeArgumentCatalog {
          *  its own API checker first, then the runtimes declared by its toolchains. */
         fun runtimeValuesFor(scopeName: String?, property: String): List<String>? =
             checkedValues(scopeName, property)
-                ?.let { check -> (check.values + check.windowsClValues).map(XMakeApiName::value) }
                 ?: runtimes.takeIf { property == "runtimes" && it.isNotEmpty() }
 
-        /** The string values xmake's own checker accepts for [apiName], a scope property such
-         *  as `kind`; null when xmake ships no value-set checker for it. Inside [scopeName] its
-         *  checker decides; anywhere else, or where that scope has none, every scope's values
-         *  are offered. */
-        private fun checkedValues(scopeName: String?, apiName: String): XMakeApiValueCheckFact? {
-            val checks = valueChecks.filter { it.api == apiName }
+        /** A present checker owns the property even when its value list is empty. */
+        private fun checkedValues(scopeName: String?, property: String): List<String>? {
+            val checks = valueChecks.filter { it.api == property }
             if (checks.isEmpty()) return null
-            checks.singleOrNull()?.let { return it }
-            val scoped = scopeName?.let { scope -> checks.filter { it.scope == scope } }
-            val chosen = scoped?.takeIf { it.isNotEmpty() } ?: checks
-            return XMakeApiValueCheckFact(
-                scope = scopeName.orEmpty(),
-                api = apiName,
-                values = chosen.flatMap { it.values }.distinct().sortedBy(XMakeApiName::value),
-                windowsClValues = chosen.flatMap { it.windowsClValues }.distinct().sortedBy(XMakeApiName::value),
-            )
+            // Preserve the runtime's order for a single checker.
+            checks.singleOrNull()?.let { return (it.values + it.windowsClValues).map(XMakeApiName::value) }
+
+            // Prefer this scope. If it has no checker, offer the union across scopes.
+            val scoped = checks.filter { it.scope == scopeName }
+            val chosen = scoped.ifEmpty { checks }
+            val common = chosen.flatMap { it.values }.distinct().sortedBy(XMakeApiName::value)
+            val windowsCl = chosen.flatMap { it.windowsClValues }.distinct().sortedBy(XMakeApiName::value)
+            return (common + windowsCl).map(XMakeApiName::value)
         }
     }
 

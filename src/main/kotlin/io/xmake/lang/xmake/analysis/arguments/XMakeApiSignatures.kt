@@ -39,11 +39,8 @@ internal object XMakeApiSignatures {
      *  `target:fileconfig(sourcefile, opt)`, put together the way [parameters] does. The
      *  documentation names the call from xmake-docs whatever the switch says. */
     fun render(project: Project?, api: ApiModel): String? =
-        merge(
-            reflected = project?.let { XMakeArgumentCatalog.reflectedParameters(it, api.fullName) },
-            documented = XMakeDocsSignatures.forApi(api)?.let(::parametersOf),
-            typeShape = api.xmakeApiType?.takeIf(String::isNotEmpty)?.let(::parametersOfType),
-        )?.let { "${api.name}${labels(it)}" }
+        resolveParameters(project, api.fullName, api.xmakeApiType, XMakeDocsSignatures.forApi(api))
+            ?.let { "${api.name}${labels(it)}" }
 
     fun render(api: ApiModel): String? = render(null, api)
 
@@ -59,23 +56,28 @@ internal object XMakeApiSignatures {
     fun parameters(api: ApiModel): List<XMakeApiParameter>? = parameters(null, api)
 
     fun parameters(project: Project?, api: ApiModel): List<XMakeApiParameter>? =
-        parameters(project, api.fullName, api.xmakeApiType, XMakeDocsSignatures.forApi(api))
+        resolveParameters(project, api.fullName, api.xmakeApiType, enabledDocs { XMakeDocsSignatures.forApi(api) })
 
     /** The parameters of the API [name] stands for when called in [scope]. */
     fun parameters(name: String, scope: String?, xmakeApiType: String?): List<XMakeApiParameter>? =
         parameters(null, name, scope, xmakeApiType)
 
-    fun parameters(project: Project?, name: String, scope: String?, xmakeApiType: String?): List<XMakeApiParameter>? =
-        parameters(project, scope?.let { "$it:$name" }, xmakeApiType, XMakeDocsSignatures.forName(name, scope))
+    fun parameters(project: Project?, name: String, scope: String?, xmakeApiType: String?): List<XMakeApiParameter>? {
+        val documented = enabledDocs { XMakeDocsSignatures.forName(name, scope) }
+        return resolveParameters(project, scope?.let { "$it:$name" }, xmakeApiType, documented)
+    }
+
+    /** Project scans use only the documented call shape, without reflection or an inferred API type. */
+    internal fun documentedParameterAt(name: String, scope: String?, index: Int): XMakeApiParameter? =
+        parameters(name, scope, xmakeApiType = null)?.let { parameterAt(it, index) }
+
+    private inline fun enabledDocs(lookup: () -> XMakeDocsSignature?): XMakeDocsSignature? =
+        if (XMakeDocsSignatures.allowed(XMakeDocsSignatures.Fact.PARAMETER, null)) lookup() else null
 
     /** The receiver names xmake-docs states for the hook among [names], in order; null when
      *  the documented call shapes are switched off or none of them states receivers. */
-    fun callbackReceivers(names: List<String>): String? {
-        if (!XMakeDocsSignatures.allowed(XMakeDocsSignatures.Fact.PARAMETER, null)) return null
-        return names.firstNotNullOfOrNull { name ->
-            XMakeDocsSignatures.forName(name)?.params?.joinToString(", ")
-        }
-    }
+    fun callbackReceivers(names: List<String>): String? =
+        enabledDocs { names.firstNotNullOfOrNull { XMakeDocsSignatures.forName(it) } }?.params?.joinToString(", ")
 
     /** The parameter the argument at [index] is passed to: the one at its position, else the
      *  one the arguments before it kept filling; null when the API has no parameter there. */
@@ -83,38 +85,40 @@ internal object XMakeApiSignatures {
         parameters.getOrNull(index) ?: parameters.lastOrNull()?.takeIf { it.takesTheRest }
 
     /** Prefer scope-specific documentation, falling back to the first entry with values for this slot. */
-    fun documentedValues(name: String, scope: String?, index: Int, installedVersion: String?): XMakeDocumentedValues? {
+    fun documentedValues(name: String, scope: String?, index: Int, installedVersion: String?): XMakeDocumentedValues? =
+        firstDocumentedValues(listOf(name), scope, index, installedVersion)
+
+    /** Exhaust scoped and unscoped entries for each API before trying the next property alias. */
+    internal fun firstDocumentedValues(
+        names: Iterable<String>,
+        scope: String?,
+        index: Int,
+        installedVersion: String?,
+    ): XMakeDocumentedValues? {
         if (!XMakeDocsSignatures.allowed(XMakeDocsSignatures.Fact.VALUE, installedVersion)) return null
-        for (entry in XMakeDocsSignatures.entriesFor(name, scope)) {
-            val parameter = parameterAt(parametersOf(entry), index) ?: continue
-            val values = entry.enums[parameter.name].orEmpty()
-            if (values.isNotEmpty()) return XMakeDocumentedValues(parameter.name, values)
+        for (name in names) {
+            for (entry in XMakeDocsSignatures.entriesFor(name, scope)) {
+                val parameter = parameterAt(parametersOf(entry), index) ?: continue
+                val values = entry.enums[parameter.name].orEmpty()
+                if (values.isNotEmpty()) return XMakeDocumentedValues(parameter.name, values)
+            }
         }
         return null
     }
 
-    private fun parameters(
+    /** Reflection fixes arity and names, including a known zero-argument signature.
+     *  Docs supply types and a vararg name. The interpreter shape is the last resort. */
+    private fun resolveParameters(
         project: Project?,
         reflectionKey: String?,
         xmakeApiType: String?,
         documented: XMakeDocsSignature?,
-    ): List<XMakeApiParameter>? = merge(
-        reflected = project?.let { XMakeArgumentCatalog.reflectedParameters(it, reflectionKey) },
-        documented = documented
-            .takeIf { XMakeDocsSignatures.allowed(XMakeDocsSignatures.Fact.PARAMETER, null) }
-            ?.let(::parametersOf),
-        typeShape = xmakeApiType?.takeIf(String::isNotEmpty)?.let(::parametersOfType),
-    )
-
-    /** Reflection fixes the arity and parameter names. Docs supply types and a name for varargs. */
-    private fun merge(
-        reflected: XMakeArgumentCatalog.ReflectedParameters?,
-        documented: List<XMakeApiParameter>?,
-        typeShape: List<XMakeApiParameter>?,
-    ): List<XMakeApiParameter>? =
-        reflected?.let { toParameters(it, documented) }
-            ?: documented
-            ?: typeShape
+    ): List<XMakeApiParameter>? {
+        val reflected = project?.let { XMakeArgumentCatalog.reflectedParameters(it, reflectionKey) }
+        val parameters = documented?.let(::parametersOf)
+        if (reflected != null) return toParameters(reflected, parameters)
+        return parameters ?: xmakeApiType?.takeIf(String::isNotEmpty)?.let(::parametersOfType)
+    }
 
     private fun toParameters(
         reflected: XMakeArgumentCatalog.ReflectedParameters,
