@@ -84,6 +84,45 @@ class XMakeCompletionGlobalCandidateTest : XMakeTestCase() {
         }
     }
 
+    fun testLaterIncludePresentsItsFunctionOverAnEarlierAssignment() {
+        competingWrites(includeLast = true).completion {
+            item("helper").typeTextIs("global function")
+        }
+    }
+
+    fun testLaterIncludeInsertsTheFunctionCall() {
+        competingWrites(includeLast = true).completionInsertion(select = "helper") {
+            documentEndsWith("local result = helper()")
+        }
+    }
+
+    fun testLaterAssignmentPresentsAVariableOverAnIncludedFunction() {
+        competingWrites(includeLast = false).completion {
+            item("helper").typeTextIs("global")
+        }
+    }
+
+    fun testLaterAssignmentInsertsOnlyTheName() {
+        competingWrites(includeLast = false).completionInsertion(select = "helper") {
+            documentEndsWith("local result = helper")
+        }
+    }
+
+    private fun competingWrites(includeLast: Boolean) = code {
+        file("project/inc/xmake.lua", "function helper() end")
+        val include = """includes("inc")"""
+        val assignment = "helper = 42"
+        script(
+            "project/xmake.lua",
+            """
+            ${if (includeLast) assignment else include}
+            ${if (includeLast) include else assignment}
+            local help_text = ""
+            local result = hel<caret>
+            """,
+        )
+    }
+
     private fun helperCompletion(shadowed: Boolean, declaration: String = "function helper() end") = code {
         file("project/inc/xmake.lua", declaration)
         // A second prefix match keeps the lookup open for presentation checks.

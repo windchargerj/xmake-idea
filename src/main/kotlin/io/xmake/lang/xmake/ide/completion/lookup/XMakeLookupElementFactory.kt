@@ -4,7 +4,7 @@ import com.intellij.codeInsight.completion.util.ParenthesesInsertHandler
 import com.intellij.codeInsight.lookup.LookupElementBuilder
 import com.intellij.icons.AllIcons
 import io.xmake.lang.lua.editor.completion.LuaNameCompletion
-import io.xmake.lang.lua.psi.IdentifierDeclarationKind
+import io.xmake.lang.lua.editor.completion.LuaNameKind
 import io.xmake.lang.xmake.ide.completion.api.ApiCompletionEntry
 import io.xmake.lang.xmake.ide.completion.api.ApiCompletionEntryKind
 import io.xmake.lang.xmake.ide.completion.candidates.XMakeCompletionCandidate
@@ -90,21 +90,21 @@ internal object XMakeLookupElementFactory {
 
     private fun declarationCompletion(declaration: LuaNameCompletion): LookupElementBuilder =
         when (declaration.kind) {
-            IdentifierDeclarationKind.FUNCTION ->
+            LuaNameKind.LOCAL_FUNCTION, LuaNameKind.GLOBAL_FUNCTION ->
                 LookupElementBuilder.create(declaration.name)
                     .withIcon(AllIcons.Nodes.Function)
-                    .withTypeText(if (declaration.isEnvironmentBound) "global function" else "local function")
+                    .withTypeText(if (declaration.kind == LuaNameKind.GLOBAL_FUNCTION) "global function" else "local function")
                     .withInsertHandler(ParenthesesInsertHandler.getInstance(true))
 
-            IdentifierDeclarationKind.PARAMETER ->
+            LuaNameKind.PARAMETER ->
                 LookupElementBuilder.create(declaration.name)
                     .withIcon(AllIcons.Nodes.Parameter)
                     .withTypeText("parameter")
 
-            else ->
+            LuaNameKind.LOCAL_VARIABLE, LuaNameKind.GLOBAL_VARIABLE ->
                 LookupElementBuilder.create(declaration.name)
                     .withIcon(AllIcons.Nodes.Variable)
-                    .withTypeText(if (declaration.isEnvironmentBound) "global" else "local")
+                    .withTypeText(if (declaration.kind == LuaNameKind.GLOBAL_VARIABLE) "global" else "local")
         }
 
     private fun keywordCompletion(keyword: String): LookupElementBuilder =

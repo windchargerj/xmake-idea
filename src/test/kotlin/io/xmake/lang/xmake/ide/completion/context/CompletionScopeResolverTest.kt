@@ -17,8 +17,8 @@ class CompletionScopeResolverTest : XMakeTestCase() {
     fun testInfersDescriptionGlobalScope() {
         val view = lookupViewAtCaret("set_pr<caret>oject(\"demo\")")
 
-        assertEquals(DomainKind.DESCRIPTION, view.domain)
-        assertEquals(DomainRoot.Global, view.root)
+        assertEquals(DomainKind.DESCRIPTION, view.primary.domain)
+        assertEquals(DomainRoot.Global, view.primary.root)
     }
 
     fun testInfersNamedNamespaceRootScope() {
@@ -30,8 +30,8 @@ class CompletionScopeResolverTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertEquals(DomainKind.DESCRIPTION, view.domain)
-        val namespaceRoot = view.root as? DomainRoot.Namespace ?: error("Expected namespace root")
+        assertEquals(DomainKind.DESCRIPTION, view.primary.domain)
+        val namespaceRoot = view.primary.root as? DomainRoot.Namespace ?: error("Expected namespace root")
         assertEquals("demo", namespaceRoot.name)
         assertEquals(listOf("demo"), namespaceRoot.identityPath)
     }
@@ -46,8 +46,8 @@ class CompletionScopeResolverTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertEquals(DomainKind.DESCRIPTION, view.domain)
-        val namespaceRoot = view.root as? DomainRoot.Namespace ?: error("Expected namespace root")
+        assertEquals(DomainKind.DESCRIPTION, view.primary.domain)
+        val namespaceRoot = view.primary.root as? DomainRoot.Namespace ?: error("Expected namespace root")
         assertNull(namespaceRoot.name)
         assertTrue(namespaceRoot.identity.isNotBlank())
         assertEquals(listOf(namespaceRoot.identity), namespaceRoot.identityPath)
@@ -91,7 +91,7 @@ class CompletionScopeResolverTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertEquals(DomainKind.SCRIPT, view.domain)
+        assertEquals(DomainKind.SCRIPT, view.primary.domain)
     }
 
     fun testInfersScriptScopeForMemberReceiverCaret() {
@@ -105,14 +105,14 @@ class CompletionScopeResolverTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertEquals(DomainKind.SCRIPT, view.domain)
+        assertEquals(DomainKind.SCRIPT, view.primary.domain)
     }
 
     private fun assertConfigurationScope(expectedType: ConfigurationDomainType, code: String) {
         val view = lookupViewAtCaret(code)
 
-        assertEquals(DomainKind.CONFIGURATION, view.domain)
-        assertEquals(expectedType, view.configurationType)
+        assertEquals(DomainKind.CONFIGURATION, view.primary.domain)
+        assertEquals(expectedType, view.primary.configurationType)
     }
 
     private fun lookupViewAtCaret(code: String): ApiLookupView {

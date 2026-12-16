@@ -1,8 +1,8 @@
 package io.xmake.lang.xmake.ide.completion.member
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.resolution.MemberCallKind
 import io.xmake.lang.xmake.analysis.context.LookupContext
+import io.xmake.lang.xmake.analysis.resolution.MemberAccess
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
 import io.xmake.lang.xmake.language.XMakeFile
 
@@ -12,11 +12,11 @@ import io.xmake.lang.xmake.language.XMakeFile
 class CompletionReceiverPathTest : XMakeTestCase() {
 
     fun testSplitsABindingFromItsQualifiers() {
-        val corePath = CompletionReceiverResolver.receiverPathOf(candidate("core.base.json"))
+        val corePath = MemberAccessSyntax("core.base.json", MemberAccess.DOT)
         assertEquals("core", corePath.bindingName)
         assertEquals(listOf("base", "json"), corePath.qualifierSegments)
 
-        val importedPath = CompletionReceiverResolver.receiverPathOf(candidate("j.module"))
+        val importedPath = MemberAccessSyntax("j.module", MemberAccess.DOT)
         assertEquals("j", importedPath.bindingName)
         assertEquals(listOf("module"), importedPath.qualifierSegments)
     }
@@ -24,10 +24,9 @@ class CompletionReceiverPathTest : XMakeTestCase() {
     fun testABareBuiltinModuleCompletesItsOwnMembers() {
         val result = detectMemberContext("os.<caret>")
 
-        assertNotNull(result)
-        assertEquals("os", result?.receiverPath)
-        assertEquals(MemberCallKind.MODULE_MEMBER, result?.memberCallKind)
-        assertFalse(result?.allowImportedModuleApiFallback == true)
+        val module = assertInstanceOf(result, CompletionContext.MemberAccess.Module::class.java)
+        assertEquals("os", module.modulePath)
+        assertFalse(module.allowImportedModuleApiFallback)
     }
 
     /** `core.base` is not a directly visible bare module here. Returning no context is safer
@@ -41,16 +40,11 @@ class CompletionReceiverPathTest : XMakeTestCase() {
         assertNull(detectMemberContext("target:<caret>"))
     }
 
-    private fun candidate(receiverPath: String) = CompletionMemberAccessCandidate(
-        receiverPath = receiverPath,
-        memberAccess = io.xmake.lang.xmake.analysis.resolution.MemberAccess.DOT,
-    )
-
     private fun detectMemberContext(code: String): CompletionContext.MemberAccess? {
         configureXMakeLua(code)
         return CompletionMemberAccessAnalyzer.detectContext(
             position = elementAtCaret(),
-            editor = myFixture.editor,
+            typedAccess = MemberAccessSyntaxDetector.fromDocument(myFixture.editor),
             originalFile = myFixture.file as XMakeFile,
             apiContext = LookupContext.at(myFixture.file as XMakeFile, myFixture.caretOffset),
         )

@@ -1,10 +1,12 @@
 package io.xmake.lang.xmake.ide.completion.member
 
-import com.intellij.openapi.editor.Editor
 import com.intellij.psi.PsiElement
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.project.xmakeApi
 import io.xmake.lang.xmake.analysis.resolution.MemberAccess
+import io.xmake.lang.xmake.analysis.resolution.member.MemberCallClassifier
+import io.xmake.lang.xmake.analysis.resolution.member.MemberReceiver
+import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
 import io.xmake.lang.xmake.ide.completion.context.completionFileOf
 import io.xmake.lang.xmake.language.XMakeFile
@@ -13,26 +15,35 @@ internal object CompletionMemberAccessAnalyzer {
 
     fun detectContext(
         position: PsiElement,
-        editor: Editor? = null,
+        typedAccess: MemberAccessSyntax?,
         originalFile: XMakeFile? = null,
         apiContext: ApiLookupView
     ): CompletionContext.MemberAccess? {
-        val candidate = CompletionMemberAccessCandidateDetector.detect(position, editor) ?: return null
-        val resolution = CompletionReceiverResolver.resolve(candidate, position, originalFile, apiContext)
-        return when (resolution) {
-            is CompletionMemberAccessResolution.Matched -> resolution.result
-            CompletionMemberAccessResolution.Incompatible -> null
-            CompletionMemberAccessResolution.Unresolved -> {
-                // Only an unbound dotted access can name a module directly.
-                val path = candidate.receiverPath
-                if (candidate.memberAccess != MemberAccess.DOT || path.isEmpty()) return null
-                if (!isValidModule(path, position, originalFile, apiContext)) return null
-                CompletionMemberAccessResultFactory.moduleMemberAccessResult(path)
-            }
-        }
+        val syntax = typedAccess ?: MemberAccessSyntaxDetector.fromPsi(position) ?: return null
+        val type = CompletionReceiverResolver.inferReceiverType(syntax, position, originalFile, apiContext)
+        if (type != null) return membersOf(type, syntax)
+
+        // Only an unbound dotted receiver may fall back to a visible module by name.
+        if (syntax.separator != MemberAccess.DOT || syntax.receiverPath.isBlank()) return null
+        if (!isVisibleModule(syntax.receiverPath, position, originalFile, apiContext)) return null
+        return CompletionContext.MemberAccess.Module(syntax.receiverPath)
     }
 
-    fun isValidModule(
+    // A binding with an unknown type still shadows modules of the same name.
+    internal fun membersOf(
+        type: XMakeType,
+        syntax: MemberAccessSyntax,
+    ): CompletionContext.MemberAccess? =
+        when (val receiver = MemberCallClassifier.classifyReceiver(type, syntax.separator)) {
+            is MemberReceiver.Module -> CompletionContext.MemberAccess.Module(
+                modulePath = syntax.expandBinding(receiver.path.value),
+                allowImportedModuleApiFallback = type is XMakeType.Module && type.hasUnknownMembers,
+            )
+            is MemberReceiver.Instance -> CompletionContext.MemberAccess.Instance(receiver.type)
+            MemberReceiver.Incompatible, MemberReceiver.Unknown -> null
+        }
+
+    fun isVisibleModule(
         moduleName: String,
         position: PsiElement,
         originalFile: XMakeFile? = null,

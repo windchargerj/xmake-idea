@@ -4,8 +4,8 @@ import com.intellij.psi.PsiElement
 import io.xmake.lang.xmake.analysis.arguments.ArgumentSemantic
 import io.xmake.lang.xmake.analysis.arguments.XMakeDocsParameter
 import io.xmake.lang.xmake.analysis.context.ScopeTable
-import io.xmake.lang.xmake.analysis.resolution.MemberCallKind
 import io.xmake.lang.xmake.catalog.api.ApiModel
+import io.xmake.lang.xmake.script.instances.InstanceType
 
 /** The values an enumerated argument takes, and the parameter they are values of. Resolved
  *  once while the context is detected and carried to the completion. */
@@ -18,15 +18,15 @@ data class InstanceProperty(val scope: String, val action: String)
  *  string argument of an API call, at a key of a table, at a bare identifier, or nowhere the
  *  IDE completes. */
 sealed interface CompletionContext {
-    /**
-     * receiverPath is the typed receiver unless analysis has resolved it to an imported-module
-     * API path. allowImportedModuleApiFallback is only for that case.
-     */
-    data class MemberAccess(
-        val receiverPath: String,
-        val memberCallKind: MemberCallKind,
-        val allowImportedModuleApiFallback: Boolean = false
-    ) : CompletionContext
+    /** The resolved completion target. The typed receiver and prefix stay in the editor. */
+    sealed interface MemberAccess : CompletionContext {
+        data class Module(
+            val modulePath: String,
+            val allowImportedModuleApiFallback: Boolean = false,
+        ) : MemberAccess
+
+        data class Instance(val type: InstanceType) : MemberAccess
+    }
 
     /** Completion inside one string argument of an API call; the
      *  argument-position registry says what that argument is. Instance

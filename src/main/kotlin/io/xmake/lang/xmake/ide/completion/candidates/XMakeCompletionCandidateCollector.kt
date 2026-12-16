@@ -3,14 +3,12 @@ package io.xmake.lang.xmake.ide.completion.candidates
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
 import io.xmake.lang.lua.editor.completion.LuaCompletionCandidateSource
-import io.xmake.lang.lua.editor.completion.LuaNameCompletion
-import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.xmake.analysis.arguments.ArgumentSemantic
-import io.xmake.lang.xmake.analysis.description.project.DescriptionFiles
+import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
+import io.xmake.lang.xmake.analysis.symbol.visible.resolution.luaEnvironment
 import io.xmake.lang.xmake.language.XMakeFile
 
 internal object XMakeCompletionCandidateCollector {
@@ -29,16 +27,19 @@ internal object XMakeCompletionCandidateCollector {
         if (place != null) candidates.addVisibleDeclarations(file, place, apiContext, seenNames)
 
         candidates += XMakeModuleCompletionSource.visibleBuiltinModulePathCompletions(project, apiContext, seenNames)
-        if (apiContext.isScript) {
+        if (apiContext.hasScriptScope) {
             candidates += XMakeModuleCompletionSource.importedReceiverCompletions(project, file, place, seenNames)
         }
 
-        candidates += XMakeApiCompletionSource.topLevelCallableCompletions(project, apiContext, seenNames)
+        val scopeKinds = (file ?: place)?.let(::projectScopeKinds).orEmpty()
+        candidates += XMakeApiCompletionSource.topLevelCallableCompletions(project, apiContext, scopeKinds, seenNames)
 
         candidates += XMakeDomainStructuralCompletionSource.siblingStructuralEntryCompletions(
-            project, apiContext, structuralEntryPrefix, seenNames
+            project, apiContext, scopeKinds, structuralEntryPrefix, seenNames
         )
-        candidates += XMakeApiCompletionSource.inheritedCallableCompletions(project, file, place, seenNames)
+        if (apiContext.hasScriptScope) {
+            candidates += XMakeApiCompletionSource.inheritedCallableCompletions(project, file, place, seenNames)
+        }
         for (keyword in LuaCompletionCandidateSource.keywords()) {
             if (seenNames.add(keyword)) candidates += XMakeCompletionCandidate.Keyword(keyword)
         }
@@ -51,26 +52,9 @@ internal object XMakeCompletionCandidateCollector {
         apiContext: ApiLookupView,
         seenNames: MutableSet<String>,
     ) {
-        fun addDeclaration(declaration: LuaNameCompletion) {
-            if (seenNames.add(declaration.name)) add(XMakeCompletionCandidate.VisibleDeclaration(declaration))
+        for (binding in LuaCompletionCandidateSource.visibleNames(file, place, apiContext.luaEnvironment)) {
+            if (seenNames.add(binding.name)) add(XMakeCompletionCandidate.VisibleDeclaration(binding))
         }
-
-        val bindings = LuaCompletionCandidateSource.visibleNames(file, place, apiContext.includesEnvironmentBindings)
-        val globals = if (apiContext.isScript) emptyList() else DescriptionFiles.globalDeclarationsBefore(place)
-        if (globals.isNotEmpty()) {
-            // Only lexical bindings shadow includes. Keep both sources in their original completion order.
-            val lexicalNames = bindings.asSequence()
-                .filterNot { it.isEnvironmentBound }
-                .mapTo(hashSetOf()) { it.name }
-            for (identifier in globals) {
-                if (identifier !is LuaIdentifier) continue
-                val name = identifier.text
-                if (name in lexicalNames) continue
-                val kind = LuaIdentifierRoles.declarationKind(identifier)
-                addDeclaration(LuaNameCompletion(name, kind, isEnvironmentBound = true))
-            }
-        }
-        for (binding in bindings) addDeclaration(binding)
     }
 
     fun luaKeywordCompletions(): List<XMakeCompletionCandidate> =
@@ -101,8 +85,7 @@ internal object XMakeCompletionCandidateCollector {
 
     private fun namespacePathsWhereShortNamesResolve(apiContext: ApiLookupView): Set<List<String>> = buildSet {
         add(emptyList())
-        if (apiContext.callersUnknown) return@buildSet
-        for (scope in apiContext.scopes()) {
+        for (scope in apiContext.possibleScopes) {
             val namespace = scope.root as? DomainRoot.Namespace ?: continue
             add(namespace.identityPath)
         }

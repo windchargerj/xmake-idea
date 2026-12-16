@@ -3,7 +3,6 @@ package io.xmake.lang.xmake.ide.completion
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.test.dsl.completionParametersAt
 import io.xmake.lang.xmake.analysis.arguments.ArgumentSemantic
-import io.xmake.lang.xmake.analysis.resolution.MemberCallKind
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
 
 class CompletionContextDetectorTest : XMakeTestCase() {
@@ -143,10 +142,8 @@ class CompletionContextDetectorTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertInstanceOf(context, CompletionContext.MemberAccess::class.java)
-        val memberAccess = context as CompletionContext.MemberAccess
-        assertEquals("target", memberAccess.receiverPath)
-        assertEquals(MemberCallKind.INSTANCE_METHOD, memberAccess.memberCallKind)
+        val instance = assertInstanceOf(context, CompletionContext.MemberAccess.Instance::class.java)
+        assertEquals("target", instance.type.value)
     }
 
     fun testTheFieldOfATableArgumentIsNotAValueOfTheCallSArgument() {

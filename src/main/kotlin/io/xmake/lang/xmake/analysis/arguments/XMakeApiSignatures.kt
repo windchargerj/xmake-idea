@@ -60,16 +60,15 @@ internal object XMakeApiSignatures {
 
     /** The parameters of the API [name] stands for when called in [scope]. */
     fun parameters(name: String, scope: String?, xmakeApiType: String?): List<XMakeApiParameter>? =
-        parameters(null, name, scope, xmakeApiType)
+        documentedParameters(name, scope) ?: xmakeApiType?.takeIf(String::isNotEmpty)?.let(::parametersOfType)
 
-    fun parameters(project: Project?, name: String, scope: String?, xmakeApiType: String?): List<XMakeApiParameter>? {
-        val documented = enabledDocs { XMakeDocsSignatures.forName(name, scope) }
-        return resolveParameters(project, scope?.let { "$it:$name" }, xmakeApiType, documented)
-    }
+    /** An unconfirmed call name cannot supply a runtime reflection key. */
+    fun documentedParameters(name: String, scope: String?): List<XMakeApiParameter>? =
+        enabledDocs { XMakeDocsSignatures.forName(name, scope) }?.let(::parametersOf)
 
-    /** Project scans use only the documented call shape, without reflection or an inferred API type. */
+    /** Project scans use only the documented call shape. */
     internal fun documentedParameterAt(name: String, scope: String?, index: Int): XMakeApiParameter? =
-        parameters(name, scope, xmakeApiType = null)?.let { parameterAt(it, index) }
+        documentedParameters(name, scope)?.let { parameterAt(it, index) }
 
     private inline fun enabledDocs(lookup: () -> XMakeDocsSignature?): XMakeDocsSignature? =
         if (XMakeDocsSignatures.allowed(XMakeDocsSignatures.Fact.PARAMETER, null)) lookup() else null

@@ -1,7 +1,6 @@
 package io.xmake.lang.xmake.ide.completion.member
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.resolution.MemberCallKind
 import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
 
@@ -42,11 +41,7 @@ class CompletionMemberAccessAnalyzerTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertTrue(
-            result == null ||
-                    result.memberCallKind != MemberCallKind.MODULE_MEMBER ||
-                    result.receiverPath != "core.base.json"
-        )
+        assertFalse(result is CompletionContext.MemberAccess.Module && result.modulePath == "core.base.json")
     }
 
     fun testDetectsInstanceMethodContextFromVerifiedHookParameter() {
@@ -60,9 +55,8 @@ class CompletionMemberAccessAnalyzerTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertNotNull(result)
-        assertEquals("target", result?.receiverPath)
-        assertEquals(MemberCallKind.INSTANCE_METHOD, result?.memberCallKind)
+        val instance = assertInstanceOf(result, CompletionContext.MemberAccess.Instance::class.java)
+        assertEquals("target", instance.type.value)
     }
 
     fun testLocalAliasOfVerifiedHookParameterUsesInstanceMethodContext() {
@@ -77,9 +71,8 @@ class CompletionMemberAccessAnalyzerTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertNotNull(result)
-        assertEquals("target", result?.receiverPath)
-        assertEquals(MemberCallKind.INSTANCE_METHOD, result?.memberCallKind)
+        val instance = assertInstanceOf(result, CompletionContext.MemberAccess.Instance::class.java)
+        assertEquals("target", instance.type.value)
     }
 
     fun testDoesNotTreatBareXMakeNameAsResolvedInstanceMethodWithoutLuaBinding() {
@@ -99,7 +92,7 @@ class CompletionMemberAccessAnalyzerTest : XMakeTestCase() {
     private fun isValidModuleAtCaret(moduleName: String, code: String): Boolean {
         var result = false
         this.code { code }.editor {
-            result = CompletionMemberAccessAnalyzer.isValidModule(
+            result = CompletionMemberAccessAnalyzer.isVisibleModule(
                 moduleName,
                 position,
                 xmakeFile,
@@ -114,7 +107,7 @@ class CompletionMemberAccessAnalyzerTest : XMakeTestCase() {
         this.code { code }.editor {
             result = CompletionMemberAccessAnalyzer.detectContext(
                 position,
-                editor,
+                MemberAccessSyntaxDetector.fromDocument(editor),
                 xmakeFile,
                 LookupContext.at(xmakeFile, caretOffset)
             )

@@ -8,7 +8,6 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.xmake.analysis.context.domainState
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations
-import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
 
 internal object XMakePathCompletionSource {
@@ -64,7 +63,6 @@ internal object XMakePathCompletionSource {
 
     private fun isDescriptionCall(token: PsiElement): Boolean {
         val call = PsiTreeUtil.getParentOfType(token, LuaFunctionCall::class.java) ?: return false
-        val domain = call.domainState().domain
-        return domain == DomainKind.DESCRIPTION || domain == DomainKind.CONFIGURATION
+        return call.domainState().lookupView.forCompletion().includesEnvironmentBindings
     }
 }

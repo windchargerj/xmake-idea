@@ -4,31 +4,29 @@ import com.intellij.openapi.editor.Editor
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.lua.text.LuaMemberAccessTextRecovery
 import io.xmake.lang.xmake.language.XMakeFile
 
 /** Use the typed receiver for PSI lookup even when its alias expands to a longer module path. */
 internal object CompletionMemberAccessUnderCaret {
 
     fun lookupAnchor(
-        access: LuaMemberAccessTextRecovery.MemberAccess?,
+        access: MemberAccessSyntax?,
         place: PsiElement,
         file: XMakeFile?,
     ): PsiElement {
-        if (access != null && file != null) {
-            receiverAnchor(file, access.receiverEndOffset - 1)?.let { return it }
-            receiverAnchor(file, access.receiverStartOffset)?.let { return it }
+        val range = access?.receiverRange
+        if (range != null && file != null) {
+            receiverAnchor(file, range.endOffset - 1)?.let { return it }
+            receiverAnchor(file, range.startOffset)?.let { return it }
         }
         return PsiTreeUtil.getParentOfType(place, LuaIdentifier::class.java) ?: place
     }
 
     /** Match only the text after the separator, excluding the completion placeholder. */
-    fun memberPrefix(access: LuaMemberAccessTextRecovery.MemberAccess?, editor: Editor): String? {
-        if (access == null) {
-            return null
-        }
+    fun memberPrefix(access: MemberAccessSyntax?, editor: Editor): String {
+        val range = access?.receiverRange ?: return ""
         val document = editor.document
-        val prefixStart = (access.receiverEndOffset + 1).coerceAtMost(document.textLength)
+        val prefixStart = (range.endOffset + 1).coerceAtMost(document.textLength)
         val prefixEnd = editor.caretModel.offset.coerceAtLeast(prefixStart)
         return document.text.substring(prefixStart, prefixEnd).substringBefore("IntellijIdeaRulezzz")
     }

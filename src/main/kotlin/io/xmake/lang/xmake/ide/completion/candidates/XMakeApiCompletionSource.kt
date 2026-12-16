@@ -3,12 +3,13 @@ package io.xmake.lang.xmake.ide.completion.candidates
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
 import io.xmake.lang.xmake.analysis.arguments.XMakeDocsParameter
+import io.xmake.lang.xmake.analysis.description.ownership.isScopeVisible
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
 import io.xmake.lang.xmake.analysis.context.ScopeTable
 import io.xmake.lang.xmake.analysis.project.xmakeApi
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
-import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ScopeTableKeys
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
 import io.xmake.lang.xmake.ide.completion.api.ApiCompletionEntryKind
@@ -21,14 +22,13 @@ internal object XMakeApiCompletionSource {
 
     fun instanceMethodCompletions(
         project: Project,
-        instanceType: String,
+        instanceType: InstanceType,
         context: ApiLookupView
     ): List<XMakeCompletionCandidate> {
-        if (instanceType.isBlank()) return emptyList()
-        val methods = project.xmakeApi.instanceApis(InstanceType(instanceType), context)
+        val methods = project.xmakeApi.instanceApis(instanceType, context)
         return methods.map { method ->
             val entry = method.toApiCompletionEntry(
-                typeText = instanceType,
+                typeText = instanceType.value,
                 kind = ApiCompletionEntryKind.METHOD,
                 insertKind = ApiCompletionInsertKind.CALL_WITH_PARENTHESES,
                 project = project,
@@ -40,9 +40,11 @@ internal object XMakeApiCompletionSource {
     fun topLevelCallableCompletions(
         project: Project,
         apiContext: ApiLookupView,
+        scopeKinds: Collection<String>,
         seenNames: MutableSet<String>
     ): List<XMakeCompletionCandidate> =
         project.xmakeApi.availableTopLevelCallables(apiContext)
+            .filter { api -> api.isScopeVisible { scopeKinds } }
             .newCallables(seenNames)
 
     fun scopeTableKeyCompletions(
@@ -110,10 +112,6 @@ internal object XMakeApiCompletionSource {
             XMakeCompletionCandidate.Api(api.toApiCompletionEntry())
         }
 
-    fun instanceCompletionView(context: ApiLookupView): ApiLookupView {
-        if (context.isScript) {
-            return context
-        }
-        return context.withDomain(DomainKind.SCRIPT)
-    }
+    fun instanceCompletionView(context: ApiLookupView): ApiLookupView =
+        ApiLookupView.Direct(ExecutionScope.Script(context.primary.root))
 }

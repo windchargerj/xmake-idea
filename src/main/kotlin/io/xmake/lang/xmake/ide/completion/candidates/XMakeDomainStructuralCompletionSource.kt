@@ -11,13 +11,14 @@ internal object XMakeDomainStructuralCompletionSource {
     fun siblingStructuralEntryCompletions(
         project: Project,
         apiContext: ApiLookupView,
+        scopeKinds: Collection<String>,
         prefix: String,
         seenNames: MutableSet<String>,
     ): List<XMakeCompletionCandidate> {
-        if (!apiContext.isConfiguration || prefix.isBlank()) return emptyList()
+        if (!apiContext.anyScope { it.isConfiguration } || prefix.isBlank()) return emptyList()
 
         val api = project.xmakeApi
-        val names = DescriptionScopeCallClassifier.structuralEntryNames(api.projectScopeKinds)
+        val names = DescriptionScopeCallClassifier.structuralEntryNames(scopeKinds)
         // A matching prefix enables the whole group. The lookup filters individual entries.
         if (names.none { it.startsWith(prefix) }) return emptyList()
 

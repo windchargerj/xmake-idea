@@ -30,14 +30,14 @@ internal object XMakeModuleCompletionSource {
 
     fun nestedModuleCompletions(
         project: Project,
-        memberAccess: CompletionContext.MemberAccess,
+        module: CompletionContext.MemberAccess.Module,
         apiContext: ApiLookupView,
         file: XMakeFile?,
         place: PsiElement? = null,
     ): List<XMakeCompletionCandidate> {
-        val modulePath = memberAccess.receiverPath
+        val modulePath = module.modulePath
         val api = project.xmakeApi
-        val functions = if (memberAccess.allowImportedModuleApiFallback) {
+        val functions = if (module.allowImportedModuleApiFallback) {
             api.visibleModuleFunctionsIncludingImportedModuleApi(modulePath, apiContext, file, place)
         } else {
             api.visibleModuleFunctions(modulePath, apiContext, file, place)
@@ -52,8 +52,8 @@ internal object XMakeModuleCompletionSource {
         if (api.isVisibleModulePath(modulePath, apiContext, file, place)) return emptyList()
 
         // An import alias may already have resolved to its canonical extension path.
-        val script = if (apiContext.isScript) apiContext else place?.let(LookupContext::at)
-        if (script == null || !script.isScript || !api.isExtensionModulePath(modulePath)) return emptyList()
+        val script = if (apiContext.hasScriptScope) apiContext else place?.let(LookupContext::at)
+        if (script == null || !script.hasScriptScope || !api.isExtensionModulePath(modulePath)) return emptyList()
         val indexed = api.indexedModuleFunctions(modulePath, script).asMembers(project, modulePath)
         return api.extensionChildModules(modulePath).map { XMakeCompletionCandidate.Module(it, modulePath) } + indexed
     }

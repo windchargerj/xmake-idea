@@ -8,19 +8,19 @@ import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 import io.xmake.lang.xmake.analysis.arguments.ArgumentSemantic
 import io.xmake.lang.xmake.analysis.arguments.ArgumentSemanticRegistry
-import io.xmake.lang.xmake.analysis.arguments.XMakeApiCallResolution
+import io.xmake.lang.xmake.analysis.arguments.UnqualifiedCallCandidate
 import io.xmake.lang.xmake.analysis.arguments.XMakeApiParameter
 import io.xmake.lang.xmake.analysis.arguments.XMakeApiSignatures
 import io.xmake.lang.xmake.analysis.arguments.XMakeArgumentCatalog
 import io.xmake.lang.xmake.analysis.arguments.XMakeDocsSignatures
+import io.xmake.lang.xmake.analysis.arguments.instanceScopeName
+import io.xmake.lang.xmake.analysis.arguments.unqualifiedCallCandidate
 import io.xmake.lang.xmake.analysis.calls.InstancePropertyCall
 import io.xmake.lang.xmake.analysis.context.ScopeTable
 import io.xmake.lang.xmake.analysis.context.TableFields
 import io.xmake.lang.xmake.analysis.imports.syntax.PsiScriptImportCallParser
-import io.xmake.lang.xmake.analysis.inference.receiver.MemberReceiverTypeInference
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.project.xmakeApi
-import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.description.scope.ScopeTableKeys
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
 import io.xmake.lang.xmake.ide.completion.context.ArgumentPosition
@@ -43,7 +43,10 @@ object CompletionContextDetector {
         CallArguments(site, project).detect()?.let { return it }
 
         val member = CompletionMemberAccessAnalyzer.detectContext(
-            site.place, parameters.editor, site.originalFile, site.lookupView,
+            position = site.originalPositionOrCopy,
+            typedAccess = site.typedMemberAccess,
+            originalFile = site.originalXMakeFile,
+            apiContext = site.completionView,
         )
         if (member != null) return member
         if (CompletionSyntaxContext.hasMemberAccessSyntax(parameters)) return CompletionContext.Unknown
@@ -87,13 +90,12 @@ private class CallArguments(private val site: CompletionSite, private val projec
         }
         if (!eligible) return null
 
-        val apiCall = XMakeApiCallResolution.plainApiCall(call) ?: return null
-        return token.apiArgument(
-            calleeName,
-            position.ordinal,
-            apiCall.scopeName,
-            apiCall.api?.xmakeApiType,
-        )
+        val candidate = call.unqualifiedCallCandidate(unknownCallersFallback = site.completionView) ?: return null
+        val apiType = when (candidate) {
+            is UnqualifiedCallCandidate.ApiMatch -> candidate.api.xmakeApiType
+            is UnqualifiedCallCandidate.DocumentationFallback -> null
+        }
+        return token.apiArgument(candidate.name, position.ordinal, candidate.scopeName, apiType)
     }
 
     // target:set("kind", value) names the property first, then takes the arguments of set_kind(value).
@@ -103,7 +105,7 @@ private class CallArguments(private val site: CompletionSite, private val projec
         position: ArgumentPosition,
     ): CompletionContext.ArgumentValue? {
         val action = shape.action
-        val scopeName = instanceScopeOf(shape) ?: return null
+        val scopeName = shape.instanceScopeName(site.completionView) ?: return null
 
         if (position.ordinal == 0) {
             return CompletionContext.ArgumentValue(
@@ -122,14 +124,6 @@ private class CallArguments(private val site: CompletionSite, private val projec
         val apiType = surface?.scopeApiType(scopeName, apiName)
         return token.apiArgument(apiName, position.ordinal - 1, scopeName, apiType)
     }
-
-    private fun instanceScopeOf(shape: InstancePropertyCall): String? =
-        (MemberReceiverTypeInference.receiverType(
-            place = shape.receiver,
-            receiverName = shape.receiver.name,
-            beforeOffset = shape.receiver.textOffset,
-            context = site.lookupView,
-        ) as? XMakeType.Instance)?.instanceType?.value
 
     private fun ArgumentTokenAtCaret.apiArgument(
         apiName: String,
@@ -241,12 +235,13 @@ private class CallArguments(private val site: CompletionSite, private val projec
     private fun optionTableApi(argument: TableFields.Argument): Pair<String, String?>? {
         val instance = InstancePropertyCall.at(argument.args)
         if (instance == null) {
-            val call = XMakeApiCallResolution.plainApiCall(argument.call) ?: return null
-            return call.name to call.scopeName
+            val candidate = argument.call.unqualifiedCallCandidate(unknownCallersFallback = site.completionView)
+                ?: return null
+            return candidate.name to candidate.scopeName
         }
 
         val name = instance.propertyApiName(argument.args) ?: return null
-        val scope = instanceScopeOf(instance) ?: return null
+        val scope = instance.instanceScopeName(site.completionView) ?: return null
         val scopeApis = surface?.scopeApis
         if (scopeApis != null && "$scope.$name" !in scopeApis) return null
         return name to scope
