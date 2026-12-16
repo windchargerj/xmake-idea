@@ -2,10 +2,10 @@ package io.xmake.lang.xmake.analysis.resolution.identifier
 
 import com.intellij.psi.PsiElement
 import io.xmake.lang.xmake.analysis.catalog.ProjectApiSemantics
-import io.xmake.lang.xmake.analysis.context.ApiContextualAvailability
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.ApiContextualAvailability
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.imports.ImportLookup
-import io.xmake.lang.xmake.analysis.resolution.UnqualifiedApiSemantics
+import io.xmake.lang.xmake.analysis.lookup.UnqualifiedApiSemantics
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.language.XMakeFile
 

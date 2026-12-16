@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.analysis.project
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.project.language.XMakeApis
@@ -9,11 +9,16 @@ import io.xmake.project.language.XMakeApis
 class XMakeProjectSemanticsApiCatalogTest : XMakeTestCase() {
 
     fun testFacadeLookupRefreshesAfterApiReload() {
+        val api = project.xmakeApi
+        val root = ApiLookupView.DESCRIPTION_GLOBAL_ROOT
+        assertNotNull(api.findUnqualifiedApi("set_project", root))
+        assertNull(api.findUnqualifiedApi("fresh_global", root))
         publishXMakeApis(XMakeApis(
             descriptionBuiltinApis = listOf("fresh_global")
         ))
 
-        assertNotNull(project.xmakeApi.findUnqualifiedApi("fresh_global", ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
+        assertEquals("fresh_global", api.findUnqualifiedApi("fresh_global", root)?.fullName)
+        assertNull(api.findUnqualifiedApi("set_project", root))
     }
 
     fun testApiDeclarationModelsRefreshAfterApiReload() {
@@ -46,12 +51,6 @@ class XMakeProjectSemanticsApiCatalogTest : XMakeTestCase() {
         val actual = semantics.instanceTypes().map { it.value }.toSet()
 
         assertEquals(expected, actual)
-        expected.forEach { name ->
-            assertTrue(name in actual)
-        }
-        assertFalse("task" in actual)
-        assertFalse("component" in actual)
-        assertFalse("path" in actual)
     }
 
     private fun XMakeProjectSemantics.modelByFullName(fullName: String): ApiModel =

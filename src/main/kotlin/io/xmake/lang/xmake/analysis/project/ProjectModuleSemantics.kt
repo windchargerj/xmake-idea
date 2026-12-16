@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.analysis.project
 
 import com.intellij.psi.PsiElement
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.language.XMakeFile
 

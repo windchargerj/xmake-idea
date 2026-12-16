@@ -2,8 +2,8 @@ package io.xmake.lang.xmake.analysis.project
 
 import com.intellij.psi.PsiElement
 import com.intellij.util.concurrency.annotations.RequiresReadLock
-import io.xmake.lang.xmake.analysis.resolution.ApiResolutionResult
-import io.xmake.lang.xmake.analysis.resolution.ImportedMemberCall
+import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
+import io.xmake.lang.xmake.analysis.lookup.ImportedMemberCall
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.language.XMakeFile
@@ -29,7 +29,16 @@ internal interface ImportMemberSemantics {
 
     fun resolveImportedReceiverMember(member: ImportedMemberCall): ApiResolutionResult?
 
-    fun resolveReturnCaptureImportedMember(member: ImportedMemberCall, returnCaptureName: String): ApiResolutionResult?
+    fun resolveReturnCaptureImportedMember(member: ImportedMemberCall, returnCaptureDeclaration: PsiElement): ApiResolutionResult?
+
+    @RequiresReadLock
+    fun findReturnCaptureMemberDeclarationElement(
+        file: XMakeFile,
+        returnCaptureDeclaration: PsiElement,
+        receiverPath: String,
+        memberName: String,
+        place: PsiElement? = null
+    ): PsiElement?
 
     @RequiresReadLock
     fun findImportedReceiverMemberDeclarationElement(

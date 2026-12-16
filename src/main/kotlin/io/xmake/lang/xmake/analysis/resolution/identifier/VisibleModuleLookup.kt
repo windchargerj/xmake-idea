@@ -2,9 +2,9 @@ package io.xmake.lang.xmake.analysis.resolution.identifier
 
 import com.intellij.psi.PsiElement
 import io.xmake.lang.xmake.analysis.catalog.ProjectApiIndex
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.imports.ImportLookup
-import io.xmake.lang.xmake.analysis.imports.lookup.ResolvedImportModuleView
+import io.xmake.lang.xmake.analysis.imports.lookup.ModuleInScope
 import io.xmake.lang.xmake.analysis.imports.lookup.path.ImportPathLookup
 import io.xmake.lang.xmake.analysis.project.ProjectModuleSemantics
 import io.xmake.lang.xmake.catalog.api.ApiModel
@@ -26,8 +26,12 @@ internal class VisibleModuleLookup(
 
     private data class VisibleModuleResolution(
         val visiblePath: String,
-        val importedModule: ResolvedImportModuleView?
-    )
+        val importedModule: ModuleInScope?
+    ) {
+        // A path below an imported module still needs its own catalog lookup.
+        val exactImport: ModuleInScope?
+            get() = importedModule?.takeIf { it.modulePathText == visiblePath }
+    }
 
     override fun indexedModuleFunctions(modulePath: String, context: ApiLookupView): List<ApiModel> =
         lookup.moduleFunctions(modulePath, context)
@@ -67,15 +71,8 @@ internal class VisibleModuleLookup(
         resolution: VisibleModuleResolution,
         context: ApiLookupView
     ): List<ApiModel> {
-        resolution.importedModule?.let { importedModule ->
-            if (importedModule.identifier == resolution.visiblePath) {
-                if (!importedModule.isModuleLike) {
-                    return emptyList()
-                }
-                return importedModule.apis
-            }
-        }
-        return lookup.moduleFunctions(resolution.visiblePath, context)
+        val module = resolution.exactImport ?: return lookup.moduleFunctions(resolution.visiblePath, context)
+        return if (module.isModuleLike) module.apis else emptyList()
     }
 
     override fun visibleChildModulesForReceiver(
@@ -88,11 +85,7 @@ internal class VisibleModuleLookup(
             ?: return findImportedModuleData(modulePath, context, file, place)
                 ?.let { lookup.visibleChildModules(modulePath, context) }
                 .orEmpty()
-        resolution.importedModule?.let { importedModule ->
-            if (importedModule.identifier == resolution.visiblePath) {
-                return emptyList()
-            }
-        }
+        if (resolution.exactImport != null) return emptyList()
         return lookup.visibleChildModules(resolution.visiblePath, context)
     }
 
@@ -120,12 +113,11 @@ internal class VisibleModuleLookup(
     private fun isVisibleModule(
         resolution: VisibleModuleResolution,
         context: ApiLookupView
-    ): Boolean =
-        lookup.isBuiltinModulePath(resolution.visiblePath, context) ||
-                (context.isScript && lookup.isExtensionModulePath(resolution.visiblePath)) ||
-                (context.isScript &&
-                        resolution.importedModule?.identifier == resolution.visiblePath &&
-                        resolution.importedModule.isModuleLike)
+    ): Boolean {
+        if (lookup.isBuiltinModulePath(resolution.visiblePath, context)) return true
+        if (!context.isScript) return false
+        return lookup.isExtensionModulePath(resolution.visiblePath) || resolution.exactImport?.isModuleLike == true
+    }
 
     private fun resolveVisibleModule(
         modulePath: String,
@@ -156,7 +148,7 @@ internal class VisibleModuleLookup(
             return null
         }
 
-        val visiblePath = (listOf(importedModule.identifier) + pathSegments.drop(1)).joinToString(".")
+        val visiblePath = (listOf(importedModule.modulePathText) + pathSegments.drop(1)).joinToString(".")
         return VisibleModuleResolution(
             visiblePath = visiblePath,
             importedModule = importedModule
@@ -168,16 +160,16 @@ internal class VisibleModuleLookup(
         context: ApiLookupView,
         file: XMakeFile?,
         place: PsiElement?
-    ): ResolvedImportModuleView? {
+    ): ModuleInScope? {
         if (modulePath.isBlank() || !context.isScript || file == null) {
             return null
         }
         return imports.viewAt(file, place).importedModules
             .asReversed()
             .firstOrNull { importedModule ->
-                importedModule.identifier == modulePath &&
+                importedModule.modulePathText == modulePath &&
                         importedModule.isModuleLike &&
-                        (importedModule.receiverBindingNames.isNotEmpty() || importedModule.hasReturnCaptureBinding)
+                        (importedModule.namesInScope.isNotEmpty() || importedModule.hasReturnCapture)
             }
     }
 }

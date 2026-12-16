@@ -2,10 +2,10 @@ package io.xmake.lang.xmake.analysis.resolution.identifier
 
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.catalog.testProjectApiIndex
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
-import io.xmake.lang.xmake.analysis.imports.lookup.ResolvedImportModuleView
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.imports.lookup.ModuleInScope
 import io.xmake.lang.xmake.analysis.modules.PsiModuleExport
-import io.xmake.lang.xmake.analysis.resolution.ApiResolutionResult
+import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
 import io.xmake.lang.xmake.catalog.api.ApiAvailability
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
@@ -64,10 +64,10 @@ class ImportedModuleMemberLookupTest : XMakeTestCase() {
     }
 
     fun testCatalogFallbackUsesQualifiedVisibleModulePath() {
-        val module = ResolvedImportModuleView(
+        val module = ModuleInScope(
             modulePath = ModulePath("core.base.json"),
             apis = emptyList(),
-            receiverBindingNames = setOf("json"),
+            namesInScope = setOf("json"),
         )
 
         val result = lookup().resolve(
@@ -89,13 +89,13 @@ class ImportedModuleMemberLookupTest : XMakeTestCase() {
         apis: List<ApiModel> = emptyList(),
         declarations: List<PsiModuleExport> = emptyList(),
         kind: ImportedObjectKind = ImportedObjectKind.MODULE,
-    ): ResolvedImportModuleView =
-        ResolvedImportModuleView(
+    ): ModuleInScope =
+        ModuleInScope(
             modulePath = ModulePath("modules.hello"),
             apis = apis,
-            declarations = declarations,
+            memberDeclarations = declarations,
             kind = kind,
-            receiverBindingNames = setOf("hello"),
+            namesInScope = setOf("hello"),
         )
 
     private fun localApi(modulePath: String, name: String): ApiModel =

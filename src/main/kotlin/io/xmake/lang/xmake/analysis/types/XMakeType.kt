@@ -7,9 +7,7 @@ sealed interface XMakeType {
 
     data class Module(
         val path: ModulePath,
-        /** True when the members the IDE can list may be fewer than the module exposes, so that a
-         *  member it cannot resolve is not reported. A module bound by an `import` has such a list; a
-         *  builtin module reached by name has not, the catalog listing every public function of it. */
+        /** Imported modules may expose additional members, so unresolved members are not diagnostics. */
         val hasUnknownMembers: Boolean = false
     ) : XMakeType
 

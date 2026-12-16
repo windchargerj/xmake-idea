@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.analysis.inference.receiver
 
 import com.intellij.psi.PsiElement
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
 import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
 import io.xmake.lang.xmake.analysis.symbol.visible.resolution.VisibleSymbolResolver

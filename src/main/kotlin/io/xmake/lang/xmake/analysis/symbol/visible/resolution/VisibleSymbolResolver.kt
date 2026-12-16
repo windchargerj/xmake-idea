@@ -2,8 +2,8 @@ package io.xmake.lang.xmake.analysis.symbol.visible.resolution
 
 import com.intellij.psi.PsiElement
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
-import io.xmake.lang.xmake.analysis.context.PsiApiLookupContext
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
 import io.xmake.lang.xmake.analysis.symbol.visible.lua.LuaVisibleSymbolResolution
 import io.xmake.lang.xmake.analysis.symbol.visible.lua.LuaVisibleSymbolResolver
@@ -14,14 +14,14 @@ internal object VisibleSymbolResolver {
 
     fun resolve(
         element: LuaIdentifier,
-        context: ApiLookupView = PsiApiLookupContext.forIdentifier(element)
+        context: ApiLookupView = LookupContext.forIdentifier(element)
     ): VisibleSymbol? {
-        when (val luaSymbol = LuaVisibleSymbolResolver.resolve(element)) {
-            is LuaVisibleSymbolResolution.Resolved -> return luaSymbol.symbol
-            LuaVisibleSymbolResolution.Consumed -> return null
-            LuaVisibleSymbolResolution.NotApplicable -> Unit
+        val lua = LuaVisibleSymbolResolver.resolve(element, includeEnvironment = context.includesEnvironmentBindings)
+        return when (lua) {
+            is LuaVisibleSymbolResolution.Resolved -> lua.symbol
+            LuaVisibleSymbolResolution.Consumed -> null
+            LuaVisibleSymbolResolution.NotApplicable -> XMakeVisibleOverlaySymbolResolver.resolve(element, context)
         }
-        return XMakeVisibleOverlaySymbolResolver.resolve(element, context)
     }
 
     fun find(
@@ -30,7 +30,12 @@ internal object VisibleSymbolResolver {
         beforeOffset: Int = place.textOffset,
         context: ApiLookupView
     ): VisibleSymbol? {
-        LuaVisibleSymbolResolver.find(place, name, beforeOffset)?.let { return it }
+        LuaVisibleSymbolResolver.find(
+            place,
+            name,
+            beforeOffset,
+            includeEnvironment = context.includesEnvironmentBindings,
+        )?.let { return it }
         val file = place.containingFile as? XMakeFile
         val lookupPlace = file?.let { lookupPlace(it, place, beforeOffset) } ?: place
 

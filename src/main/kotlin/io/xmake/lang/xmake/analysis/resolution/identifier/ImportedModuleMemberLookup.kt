@@ -3,10 +3,10 @@ package io.xmake.lang.xmake.analysis.resolution.identifier
 import com.intellij.psi.PsiElement
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.xmake.lang.xmake.analysis.catalog.ProjectApiSemantics
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
-import io.xmake.lang.xmake.analysis.imports.lookup.ResolvedImportModuleView
-import io.xmake.lang.xmake.analysis.resolution.ApiResolutionResult
-import io.xmake.lang.xmake.analysis.resolution.QualifiedApiSelector
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.imports.lookup.ModuleInScope
+import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
+import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
 import io.xmake.lang.xmake.catalog.api.ApiAvailability
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
@@ -18,7 +18,7 @@ internal class ImportedModuleMemberLookup(
 
     @RequiresReadLock
     fun findDeclarationElement(
-        module: ResolvedImportModuleView,
+        module: ModuleInScope,
         receiverPath: String,
         memberName: String
     ): PsiElement? {
@@ -27,7 +27,7 @@ internal class ImportedModuleMemberLookup(
     }
 
     fun resolve(
-        module: ResolvedImportModuleView,
+        module: ModuleInScope,
         receiverPath: String,
         memberName: String,
         context: ApiLookupView
@@ -59,19 +59,19 @@ internal class ImportedModuleMemberLookup(
         )
 }
 
-private fun ResolvedImportModuleView.visibleModulePath(receiverPath: String): String? {
+private fun ModuleInScope.visibleModulePath(receiverPath: String): String? {
     if (!isModuleLike) {
         return null
     }
     val suffix = receiverPath.substringAfter('.', "")
     return if (suffix.isEmpty()) {
-        identifier
+        modulePathText
     } else {
-        "$identifier.$suffix"
+        "$modulePathText.$suffix"
     }
 }
 
-private fun ResolvedImportModuleView.localDeclaration(visibleModulePath: String, memberName: String) =
-    takeIf { it.identifier == visibleModulePath }
-        ?.declarations
+private fun ModuleInScope.localDeclaration(visibleModulePath: String, memberName: String) =
+    takeIf { it.modulePathText == visibleModulePath }
+        ?.memberDeclarations
         ?.firstOrNull { declaration -> declaration.name == memberName }

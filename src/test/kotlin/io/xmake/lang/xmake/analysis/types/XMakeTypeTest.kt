@@ -14,6 +14,7 @@ class XMakeTypeTest : TestCase() {
         assertEquals(first, second)
         assertEquals(first.hashCode(), second.hashCode())
         assertFalse(first == different)
+        assertFalse(first == XMakeType.Module(ModulePath("core.base.json"), hasUnknownMembers = false))
     }
 
     fun testInstanceEqualityUsesCanonicalInstanceType() {

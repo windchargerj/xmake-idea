@@ -1,10 +1,9 @@
 package io.xmake.lang.xmake.analysis.inference.receiver
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.context.PsiApiLookupContext
+import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.script.modules.ModulePath
-import org.junit.Assert.assertEquals
 
 /** The type a member call on a local receiver reads, inferred from the receiver's binding.
  *  This is the read path the inferred type of VisibleSymbol.Local exists for: a receiver of
@@ -23,7 +22,7 @@ class MemberReceiverTypeInferenceTest : XMakeTestCase() {
             """.trimIndent()
         }.editor {
             val receiver = identifiers("json").last()
-            val context = PsiApiLookupContext.forIdentifier(receiver)
+            val context = LookupContext.forIdentifier(receiver)
 
             assertEquals(
                 XMakeType.Module(ModulePath("core.base.json"), hasUnknownMembers = true),
@@ -44,7 +43,7 @@ class MemberReceiverTypeInferenceTest : XMakeTestCase() {
             """.trimIndent()
         }.editor {
             val receiver = identifiers("tagged").last()
-            val context = PsiApiLookupContext.forIdentifier(receiver)
+            val context = LookupContext.forIdentifier(receiver)
 
             assertEquals(
                 XMakeType.Unknown,

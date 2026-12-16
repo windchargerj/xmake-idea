@@ -1,7 +1,5 @@
 package io.xmake.lang.xmake.analysis.inference.hooks
 
-import com.intellij.psi.PsiElement
-import io.xmake.lang.xmake.analysis.context.PsiApiLookupContext
 import io.xmake.lang.xmake.analysis.project.XMakeProjectSemantics
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
@@ -12,12 +10,13 @@ import io.xmake.lang.xmake.script.instances.InstanceType
 
 internal object VerifiedHookReceiverTypeResolver {
 
+    /** The receiver type of [hookName] for a callback whose scope kind is [domainType]. Direct
+     *  hooks derive it from the call's context; scope-table hooks pass the entry's own type. */
     fun resolveReceiverType(
-        anchor: PsiElement,
+        domainType: ConfigurationDomainType,
         hookName: String,
         api: XMakeProjectSemantics
     ): String? {
-        val domainType = PsiApiLookupContext.at(anchor).descriptionScopeType ?: return null
         val receiverType = when (domainType) {
             ConfigurationDomainType.TARGET,
             ConfigurationDomainType.OPTION,
@@ -57,19 +56,11 @@ internal object VerifiedHookReceiverTypeResolver {
         api: XMakeProjectSemantics,
         domainType: ConfigurationDomainType
     ): Set<String> {
-        val verifiedNames = VERIFIED_PRIMARY_RECEIVER_HOOK_NAMES_BY_DOMAIN[domainType].orEmpty()
-        if (verifiedNames.isEmpty()) {
-            return emptySet()
-        }
-        return currentHookApiNames(api, domainType).intersect(verifiedNames)
+        val verified = VERIFIED_PRIMARY_RECEIVER_HOOK_NAMES_BY_DOMAIN[domainType] ?: return emptySet()
+        return currentHookApiItems(api, domainType)
+            .mapTo(linkedSetOf()) { it.name }
+            .intersect(verified)
     }
-
-    private fun currentHookApiNames(
-        api: XMakeProjectSemantics,
-        domainType: ConfigurationDomainType
-    ): Set<String> =
-        currentHookApiItems(api, domainType)
-            .mapTo(linkedSetOf()) { item -> item.name }
 
     private fun currentHookApiItems(
         api: XMakeProjectSemantics,
@@ -85,14 +76,8 @@ internal object VerifiedHookReceiverTypeResolver {
             .toCollection(linkedSetOf())
     }
 
-    // Current hook API names come from the loaded API declaration projection: only
-    // full names matching the current configuration keyword whose names are `on_*`,
-    // `before_*`, or `after_*` are treated as hook APIs. This proves only that the
-    // hook API name exists in the loaded Xmake API table.
-    //
-    // These sets express docs/source evidence that the first callback parameter is the
-    // receiver for the given configuration domain. They are not an API-surface list.
-    // `target.before_config` and `target.after_config` are intentionally absent.
+    // Catalog presence alone says nothing about the first parameter. Only hooks verified
+    // against Xmake's docs or source qualify, excluding target.before_config and target.after_config.
     private val VERIFIED_PRIMARY_RECEIVER_HOOK_NAMES_BY_DOMAIN = mapOf(
         ConfigurationDomainType.OPTION to setOf(
             "after_check",

@@ -1,10 +1,9 @@
 package io.xmake.lang.xmake.analysis.symbol.visible.resolution
 
-import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
-import io.xmake.lang.xmake.analysis.context.PsiApiLookupContext
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
 import io.xmake.lang.xmake.analysis.symbol.visible.xmake.XMakeVisibleOverlaySymbolResolver
 import io.xmake.lang.xmake.analysis.types.XMakeType
@@ -19,12 +18,12 @@ import io.xmake.lang.xmake.script.modules.ModulePath
 class VisibleSymbolResolverTest : XMakeTestCase() {
 
     fun testResolvesImportedModuleAsSyntheticVisibleSymbol() {
-        val identifier = configureAndFindNearestIdentifier(
+        val identifier = checkedIdentifierAtCaret(
             """
             target("demo")
                 on_load(function (target)
                     import("core.base.json")
-                    json<caret>.encode({})
+                    js<caret>on.encode({})
                 end)
             target_end()
             """.trimIndent(),
@@ -41,7 +40,7 @@ class VisibleSymbolResolverTest : XMakeTestCase() {
     }
 
     fun testExplicitDescriptionContextDoesNotResolveImportedModule() {
-        val identifier = configureAndFindNearestIdentifier(
+        val identifier = checkedIdentifierAtCaret(
             """
             target("demo")
                 on_load(function (target)
@@ -57,7 +56,7 @@ class VisibleSymbolResolverTest : XMakeTestCase() {
     }
 
     fun testFindUsesBeforeOffsetForSyntheticImports() {
-        val identifier = configureAndFindNearestIdentifier(
+        val identifier = checkedIdentifierAtCaret(
             """
             target("demo")
                 on_load(function (target)
@@ -81,7 +80,7 @@ class VisibleSymbolResolverTest : XMakeTestCase() {
     }
 
     fun testResolvesInheritedApiAsSyntheticVisibleSymbol() {
-        val identifier = configureAndFindNearestIdentifier(
+        val identifier = checkedIdentifierAtCaret(
             """
             target("demo")
                 on_load(function (target)
@@ -100,7 +99,7 @@ class VisibleSymbolResolverTest : XMakeTestCase() {
     }
 
     fun testInheritedApiHasSyntheticDeclarationWithoutPhysicalElement() {
-        val identifier = configureAndFindNearestIdentifier(
+        val identifier = checkedIdentifierAtCaret(
             """
             target("demo")
                 on_load(function (target)
@@ -119,7 +118,7 @@ class VisibleSymbolResolverTest : XMakeTestCase() {
     }
 
     fun testBuiltinModuleDoesNotCountAsSyntheticDeclaration() {
-        val identifier = configureAndFindNearestIdentifier(
+        val identifier = checkedIdentifierAtCaret(
             """
             local copy = pa<caret>th
             """.trimIndent(),
@@ -132,7 +131,7 @@ class VisibleSymbolResolverTest : XMakeTestCase() {
     }
 
     fun testHookParameterDoesNotLeakToFollowingTopLevelTargetCall() {
-        val identifier = configureAndFindNearestIdentifier(
+        val identifier = checkedIdentifierAtCaret(
             """
             target("one")
                 after_build(function (target)
@@ -145,14 +144,14 @@ class VisibleSymbolResolverTest : XMakeTestCase() {
             "target"
         )
 
-        val context = PsiApiLookupContext.forIdentifier(identifier)
+        val context = LookupContext.forIdentifier(identifier)
         val resolved = VisibleSymbolResolver.resolve(identifier, context) as? VisibleSymbol.BuiltinApi
         assertNotNull(resolved)
         assertEquals("target", resolved?.api?.name)
     }
 
     fun testUnresolvedGotoLabelDoesNotFallThroughToXmakeOverlay() {
-        val identifier = configureAndFindNearestIdentifier(
+        val identifier = checkedIdentifierAtCaret(
             """
             goto tar<caret>get
             """.trimIndent(),
@@ -163,7 +162,7 @@ class VisibleSymbolResolverTest : XMakeTestCase() {
     }
 
     fun testAddImportsDoesNotExposeSyntheticModuleInDescriptionDomain() {
-        val identifier = configureAndFindNearestIdentifier(
+        val identifier = checkedIdentifierAtCaret(
             """
             target("demo")
                 add_imports("core.base.json")
@@ -173,12 +172,12 @@ class VisibleSymbolResolverTest : XMakeTestCase() {
             "json"
         )
 
-        val context = PsiApiLookupContext.forIdentifier(identifier)
+        val context = LookupContext.forIdentifier(identifier)
         assertNull(VisibleSymbolResolver.resolve(identifier, context))
     }
 
     fun testResolvesBuiltinModuleAsVisibleSymbol() {
-        val identifier = configureAndFindNearestIdentifier(
+        val identifier = checkedIdentifierAtCaret(
             """
             local copy = pa<caret>th
             """.trimIndent(),
@@ -194,19 +193,9 @@ class VisibleSymbolResolverTest : XMakeTestCase() {
         assertEquals("path", resolved?.modulePath?.value)
     }
 
-    private fun configureAndFindNearestIdentifier(code: String, expectedName: String): LuaIdentifier {
-        configureXMakeLua(code)
-        val caretOffset = myFixture.caretOffset
-        return PsiTreeUtil.findChildrenOfType(myFixture.file, LuaIdentifier::class.java)
-            .asSequence()
-            .filter { it.text == expectedName }
-            .minByOrNull { identifier ->
-                when {
-                    caretOffset in identifier.textRange.startOffset..identifier.textRange.endOffset -> 0
-                    caretOffset < identifier.textRange.startOffset -> identifier.textRange.startOffset - caretOffset
-                    else -> caretOffset - identifier.textRange.endOffset
-                }
-            }
-            ?: error("No identifier named '$expectedName' near caret offset $caretOffset")
+    private fun checkedIdentifierAtCaret(code: String, expectedName: String): LuaIdentifier {
+        val identifier = identifierAtCaret(code)
+        assertEquals(expectedName, identifier.name)
+        return identifier
     }
 }

@@ -3,16 +3,19 @@ package io.xmake.lang.xmake.analysis.resolution.identifier
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.psi.PsiElement
 import com.intellij.util.concurrency.annotations.RequiresReadLock
+import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.lua.psi.shape.LuaAssignmentInitializerShapes
+import io.xmake.lang.lua.psi.shape.LuaDirectExpressionShapes
 import io.xmake.lang.xmake.analysis.catalog.ProjectApiSemantics
 import io.xmake.lang.xmake.analysis.imports.ImportLookup
-import io.xmake.lang.xmake.analysis.imports.lookup.ImportBindingDestination
-import io.xmake.lang.xmake.analysis.imports.lookup.ImportBindingDestinations
-import io.xmake.lang.xmake.analysis.imports.lookup.ResolvedImportModuleView
+import io.xmake.lang.xmake.analysis.imports.lookup.ImportBindingSite
+import io.xmake.lang.xmake.analysis.imports.lookup.ImportNameResolution
+import io.xmake.lang.xmake.analysis.imports.lookup.ModuleInScope
 import io.xmake.lang.xmake.analysis.location.toSemanticLocation
 import io.xmake.lang.xmake.analysis.project.ImportMemberSemantics
 import io.xmake.lang.xmake.analysis.project.ImportedModuleBindingFacts
-import io.xmake.lang.xmake.analysis.resolution.ApiResolutionResult
-import io.xmake.lang.xmake.analysis.resolution.ImportedMemberCall
+import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
+import io.xmake.lang.xmake.analysis.lookup.ImportedMemberCall
 import io.xmake.lang.xmake.analysis.types.toXMakeType
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.language.XMakeFile
@@ -47,7 +50,7 @@ internal class ImportMemberResolver(
     ): List<String> =
         imports.viewAt(file, place)
             .importedModules
-            .flatMap { it.receiverBindingNames }
+            .flatMap { it.namesInScope }
             .distinct()
 
     override fun inheritedCallableApis(
@@ -67,9 +70,9 @@ internal class ImportMemberResolver(
         ApplicationManager.getApplication().assertReadAccessAllowed()
         if (!isValidLookupContext(file, place)) return null
         val view = imports.viewAt(file, place)
-        val destinations = view.resolveReceiverBindingDestinations(receiverName)
+        val destinations = view.resolveReceiverName(receiverName)
         val primary = destinations?.primary ?: return null
-        val bindingLocation = view.getDeclarationElement(primary).toSemanticLocation()
+        val bindingLocation = view.importCallOf(primary).toSemanticLocation()
         return primary.toImportedModuleBindingFacts(bindingLocation)
     }
 
@@ -90,8 +93,8 @@ internal class ImportMemberResolver(
         ApplicationManager.getApplication().assertReadAccessAllowed()
         if (!isValidLookupContext(file, place)) return null
         val view = imports.viewAt(file, place)
-        val primary = view.resolveReceiverBindingDestinations(receiverName)?.primary ?: return null
-        return view.getDeclarationElement(primary)
+        val primary = view.resolveReceiverName(receiverName)?.primary ?: return null
+        return view.importCallOf(primary)
     }
 
     override fun resolveImportedReceiverMember(member: ImportedMemberCall): ApiResolutionResult? {
@@ -102,13 +105,34 @@ internal class ImportMemberResolver(
 
     override fun resolveReturnCaptureImportedMember(
         member: ImportedMemberCall,
-        returnCaptureName: String
+        returnCaptureDeclaration: PsiElement
     ): ApiResolutionResult? {
-        val module = imports.viewAt(member.file, member.place)
-            .resolveUnqualifiedBindingDestinations(returnCaptureName)
-            ?.returnCaptureModule()
-            ?: return null
+        val module = returnCaptureModule(member.file, member.place, returnCaptureDeclaration) ?: return null
         return memberLookup.resolve(module, member.receiverPath, member.memberName, member.context)
+    }
+
+    @RequiresReadLock
+    override fun findReturnCaptureMemberDeclarationElement(
+        file: XMakeFile,
+        returnCaptureDeclaration: PsiElement,
+        receiverPath: String,
+        memberName: String,
+        place: PsiElement?
+    ): PsiElement? {
+        if (!isValidLookupContext(file, place)) return null
+        val module = returnCaptureModule(file, place, returnCaptureDeclaration) ?: return null
+        return memberLookup.findDeclarationElement(module, receiverPath, memberName)
+    }
+
+    private fun returnCaptureModule(
+        file: XMakeFile,
+        place: PsiElement?,
+        returnCaptureDeclaration: PsiElement
+    ): ModuleInScope? {
+        val declaration = returnCaptureDeclaration as? LuaIdentifier ?: return null
+        val initializer = LuaAssignmentInitializerShapes.initializerExpression(declaration) ?: return null
+        val importCall = LuaDirectExpressionShapes.functionCall(initializer) ?: return null
+        return imports.viewAt(file, place).resolveReturnCaptureModule(importCall)
     }
 
     @RequiresReadLock
@@ -129,12 +153,12 @@ internal class ImportMemberResolver(
             (place == null || (place.project === file.project && place.isValid))
 }
 
-private fun ImportBindingDestinations.returnCaptureModule(): ResolvedImportModuleView? =
+private fun ImportNameResolution.returnCaptureModule(): ModuleInScope? =
     (sequenceOf(primary) + shadowed.asSequence() + conflicts.asSequence())
         .firstOrNull { destination -> destination.isReturnCapture }
         ?.module
 
-private fun ImportBindingDestination.toImportedModuleBindingFacts(
+private fun ImportBindingSite.toImportedModuleBindingFacts(
     bindingLocation: SemanticLocation?
 ): ImportedModuleBindingFacts =
     ImportedModuleBindingFacts(

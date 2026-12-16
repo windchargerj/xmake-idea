@@ -2,12 +2,14 @@ package io.xmake.lang.xmake.analysis.symbol.visible.xmake
 
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ReadAction
-import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.catalog.api.DomainKind
+import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
 import io.xmake.lang.xmake.language.XMakeFile
+import java.util.concurrent.TimeUnit
 
 class XMakeVisibleOverlaySymbolResolverTest : XMakeTestCase() {
 
@@ -41,6 +43,43 @@ class XMakeVisibleOverlaySymbolResolverTest : XMakeTestCase() {
         }
     }
 
+    fun testDescriptionGlobalIsVisibleFromDescriptionAndConfigurationOnly() {
+        myFixture.addFileToProject("inc/xmake.lua", "function helper() return 1 end")
+        val identifier = identifierAtCaret(
+            """
+            includes("inc")
+            hel<caret>per()
+            """.trimIndent(),
+        )
+        assertEquals("helper", identifier.name)
+
+        ReadAction.computeBlocking<Unit, RuntimeException> {
+            assertTrue(
+                XMakeVisibleOverlaySymbolResolver.resolve(identifier, ApiLookupView.DESCRIPTION_GLOBAL_ROOT)
+                    is VisibleSymbol.Local,
+            )
+            assertTrue(
+                XMakeVisibleOverlaySymbolResolver.resolve(
+                    identifier,
+                    ApiLookupView.configuration(ConfigurationDomainType.TARGET),
+                ) is VisibleSymbol.Local,
+            )
+            assertNull(XMakeVisibleOverlaySymbolResolver.resolve(identifier, ApiLookupView.SCRIPT_GLOBAL_ROOT))
+        }
+    }
+
+    fun testLookupViewKeepsDomainAndConfigurationBoundaries() {
+        val description = ApiLookupView.DESCRIPTION_GLOBAL_ROOT
+        val configuration = description.withDomain(
+            DomainKind.CONFIGURATION,
+            ConfigurationDomainType.TARGET,
+        )
+
+        assertTrue(configuration.isConfiguration)
+        assertEquals(ConfigurationDomainType.TARGET, configuration.configurationType)
+        assertNull(description.withDomain(DomainKind.CONFIGURATION).configurationType)
+        assertFalse(description.withDomain(DomainKind.SCRIPT).includesEnvironmentBindings)
+    }
     fun testSyntheticBindingQueryRequiresCallerReadAccess() {
         val identifier = importedModuleIdentifier()
 
@@ -52,28 +91,20 @@ class XMakeVisibleOverlaySymbolResolverTest : XMakeTestCase() {
                     lookupPlace = identifier,
                 )
             }.exceptionOrNull()
-        }.get()
+        }.get(30, TimeUnit.SECONDS)
 
         assertTrue("synthetic binding query must require caller read access", failure is AssertionError)
     }
 
-    private fun importedModuleIdentifier(): LuaIdentifier {
-        configureXMakeLua(
+    private fun importedModuleIdentifier(): LuaIdentifier =
+        identifierAtCaret(
             """
             target("demo")
                 on_load(function (target)
                     import("core.base.json")
-                    json<caret>.encode({})
+                    js<caret>on.encode({})
                 end)
             target_end()
             """.trimIndent()
         )
-        val caretOffset = myFixture.caretOffset
-        return PsiTreeUtil.findChildrenOfType(myFixture.file, LuaIdentifier::class.java)
-            .filter { identifier -> identifier.text == "json" }
-            .minByOrNull { identifier ->
-                kotlin.math.abs(identifier.textRange.startOffset - caretOffset)
-            }
-            ?: error("No json identifier near caret")
-    }
 }

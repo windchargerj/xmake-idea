@@ -5,7 +5,7 @@ import com.intellij.psi.PsiElement
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.description.project.DescriptionFiles
 import io.xmake.lang.xmake.analysis.project.XMakeProjectSemantics
 import io.xmake.lang.xmake.analysis.project.xmakeApi
@@ -21,19 +21,7 @@ internal object XMakeVisibleOverlaySymbolResolver {
         context: ApiLookupView
     ): VisibleSymbol? {
         if (LuaIdentifierRoles.isMemberName(element) || LuaIdentifierRoles.isTableKey(element)) return null
-        val api = element.project.xmakeApi
-        val file = element.containingFile as? XMakeFile
-        syntheticVisibleSymbol(api, file, element, element.name, context)?.let { return it }
-
-        descriptionGlobalDeclaration(element, context)?.let { return VisibleSymbol.Local(it, inferredType = null) }
-
-        return resolveBuiltinSymbol(
-            projectSemantics = api,
-            name = element.name,
-            context = context,
-            file = file,
-            place = element
-        )
+        return find(element.name, context, element)
     }
 
     fun find(
@@ -43,15 +31,9 @@ internal object XMakeVisibleOverlaySymbolResolver {
     ): VisibleSymbol? {
         val api = lookupPlace.project.xmakeApi
         val file = lookupPlace.containingFile as? XMakeFile
-        syntheticVisibleSymbol(api, file, lookupPlace, name, context)?.let { return it }
-
-        return resolveBuiltinSymbol(
-            projectSemantics = api,
-            name = name,
-            context = context,
-            file = file,
-            place = lookupPlace
-        )
+        return syntheticVisibleSymbol(api, file, lookupPlace, name, context)
+            ?: descriptionGlobalDeclaration(lookupPlace, name, context)?.let { VisibleSymbol.Local(it, inferredType = null) }
+            ?: resolveBuiltinSymbol(api, name, context, file, lookupPlace)
     }
 
     @RequiresReadLock
@@ -72,34 +54,38 @@ internal object XMakeVisibleOverlaySymbolResolver {
     fun hasSyntheticDeclaration(
         element: LuaIdentifier,
         context: ApiLookupView
-    ): Boolean =
-        !LuaIdentifierRoles.isMemberName(element) &&
-            !LuaIdentifierRoles.isTableKey(element) &&
-            syntheticVisibleSymbol(
+    ): Boolean {
+        if (LuaIdentifierRoles.isMemberName(element) || LuaIdentifierRoles.isTableKey(element)) {
+            return false
+        }
+        return syntheticVisibleSymbol(
             api = element.project.xmakeApi,
             file = element.containingFile as? XMakeFile,
             place = element,
             name = element.name,
             context = context
         ) != null
+    }
 
-    /** Whether a description file xmake loads before [element] gives [element]'s name a global.
-     *  Every description file shares one environment; a script has another one and sees none of
-     *  them (`core/base/interpreter.lua`, `setfenv(script, self._PUBLIC)`). */
+    // Description files share globals across loads. Scripts run in a separate environment.
     fun hasDescriptionGlobal(element: LuaIdentifier, context: ApiLookupView): Boolean {
         if (!context.isDescription && !context.isConfiguration) return false
-        return DescriptionFiles.loadedGlobalBefore(element, element.name) != null
+        return DescriptionFiles.globalSourceBefore(element, element.name) != null
     }
 
-    /** Where a global [element]'s name is given, in a file the IDE reads as xmake; null where
-     *  [hasDescriptionGlobal] is false, and for a file the IDE holds as no xmake file. */
-    fun descriptionGlobalDeclaration(element: LuaIdentifier, context: ApiLookupView): LuaIdentifier? {
+    fun descriptionGlobalDeclaration(element: LuaIdentifier, context: ApiLookupView): LuaIdentifier? =
+        descriptionGlobalDeclaration(element, element.name, context)
+
+    private fun descriptionGlobalDeclaration(
+        place: PsiElement,
+        name: String,
+        context: ApiLookupView,
+    ): LuaIdentifier? {
         if (!context.isDescription && !context.isConfiguration) return null
-        return DescriptionFiles.globalDeclarationBefore(element, element.name) as? LuaIdentifier
+        return DescriptionFiles.globalDeclarationBefore(place, name) as? LuaIdentifier
     }
 
-    /** What xmake binds [name] to without any written declaration: an import-created module
-     *  binding, or an inherited module API. Scripts only; description files see none of them. */
+    /** Imports and inherited APIs introduce script names without explicit Lua declarations. */
     private fun syntheticVisibleSymbol(
         api: XMakeProjectSemantics,
         file: XMakeFile?,
@@ -119,8 +105,7 @@ internal object XMakeVisibleOverlaySymbolResolver {
             )
         }
 
-        api.findInheritedApi(file, name, place)?.let { return VisibleSymbol.InheritedApi(name, it) }
-        return null
+        return api.findInheritedApi(file, name, place)?.let { VisibleSymbol.InheritedApi(name, it) }
     }
 
     private fun resolveBuiltinSymbol(

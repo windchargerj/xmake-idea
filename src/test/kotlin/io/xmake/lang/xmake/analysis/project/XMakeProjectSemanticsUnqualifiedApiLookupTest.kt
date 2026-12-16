@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.analysis.project
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.context.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 
 class XMakeProjectSemanticsUnqualifiedApiLookupTest : XMakeTestCase() {
 

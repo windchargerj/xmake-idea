@@ -5,7 +5,7 @@ import io.xmake.lang.xmake.analysis.catalog.ProjectApiSemantics
 import io.xmake.lang.xmake.analysis.project.ImportMemberSemantics
 import io.xmake.lang.xmake.analysis.project.ProjectModuleSemantics
 import io.xmake.lang.xmake.analysis.project.XMakeProjectSemantics
-import io.xmake.lang.xmake.analysis.resolution.UnqualifiedApiSemantics
+import io.xmake.lang.xmake.analysis.lookup.UnqualifiedApiSemantics
 
 /** The project service that composes the analysis of one project behind [XMakeProjectSemantics];
  *  the descriptor registers it for that contract. Each part answers its own questions. */

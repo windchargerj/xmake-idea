@@ -2,7 +2,7 @@ package io.xmake.lang.xmake.analysis.inference.identifier
 
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.test.dsl.IdeCodeBuilder
-import io.xmake.lang.xmake.analysis.context.PsiApiLookupContext
+import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
@@ -24,7 +24,7 @@ class IdentifierTypeInferenceTest : XMakeTestCase() {
                 end)
             """.trimIndent(),
         )
-        val context = PsiApiLookupContext.forIdentifier(identifier)
+        val context = LookupContext.forIdentifier(identifier)
 
         assertEquals(
             XMakeType.Instance(InstanceType("target")),
@@ -42,7 +42,7 @@ class IdentifierTypeInferenceTest : XMakeTestCase() {
                 end)
             """.trimIndent(),
         )
-        val context = PsiApiLookupContext.forIdentifier(identifier)
+        val context = LookupContext.forIdentifier(identifier)
 
         assertEquals(
             XMakeType.Instance(InstanceType("target")),
@@ -52,14 +52,14 @@ class IdentifierTypeInferenceTest : XMakeTestCase() {
 
     fun testInfersCompleteHookParameterAndAliasTypes() {
         listOf(
-            """
+            "target" to """
             target("demo")
                 on_load(function (ta<caret>rget)
                     target:name()
                 end)
             target_end()
             """,
-            """
+            "option" to """
             option("feature")
                 before_check(function (option)
                     local alias = option
@@ -67,11 +67,11 @@ class IdentifierTypeInferenceTest : XMakeTestCase() {
                 end)
             option_end()
             """,
-        ).forEach { code ->
+        ).forEach { (type, code) ->
             val identifier = identifierAtCaret(code.trimIndent())
-            val context = PsiApiLookupContext.forIdentifier(identifier)
+            val context = LookupContext.forIdentifier(identifier)
 
-            assertTrue(IdentifierTypeInference.inferType(identifier, context) is XMakeType.Instance)
+            assertEquals(XMakeType.Instance(InstanceType(type)), IdentifierTypeInference.inferType(identifier, context))
         }
     }
 
@@ -86,7 +86,7 @@ class IdentifierTypeInferenceTest : XMakeTestCase() {
             target_end()
             """.trimIndent(),
         )
-        val context = PsiApiLookupContext.forIdentifier(identifier)
+        val context = LookupContext.forIdentifier(identifier)
 
         assertEquals(
             XMakeType.Instance(InstanceType("target")),
@@ -105,7 +105,7 @@ class IdentifierTypeInferenceTest : XMakeTestCase() {
             target_end()
             """.trimIndent(),
         )
-        val context = PsiApiLookupContext.forIdentifier(identifier)
+        val context = LookupContext.forIdentifier(identifier)
 
         assertEquals(
             XMakeType.Module(ModulePath("path")),
@@ -194,7 +194,7 @@ class IdentifierTypeInferenceTest : XMakeTestCase() {
         }.isModule("core.base.json", hasUnknownMembers = true)
     }
 
-    fun testDoesNotInferDirectImportTypeForUnknownLocalModuleSurface() {
+    fun testDirectImportOfADynamicLocalModuleKeepsItsPathAndUnknownMembers() {
         myFixture.addFileToProject(
             "modules/dynamic.lua",
             """
@@ -558,7 +558,7 @@ class IdentifierTypeInferenceTest : XMakeTestCase() {
         val builder = IdeCodeBuilder()
         val declaration = identifierAtCaret(builder.code())
         return InferredTypeResult(
-            IdentifierTypeInference.inferType(declaration, PsiApiLookupContext.forIdentifier(declaration))
+            IdentifierTypeInference.inferType(declaration, LookupContext.forIdentifier(declaration))
         )
     }
 
