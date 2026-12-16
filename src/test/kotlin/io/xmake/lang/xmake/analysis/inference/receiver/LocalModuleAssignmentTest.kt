@@ -1,9 +1,8 @@
 package io.xmake.lang.xmake.analysis.inference.receiver
 
+import com.intellij.psi.PsiElement
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
-import io.xmake.lang.xmake.analysis.scopes.LookupContext
-import io.xmake.lang.xmake.analysis.types.XMakeType
+import io.xmake.lang.test.dsl.ConfiguredCodeView
 
 class LocalModuleAssignmentTest : XMakeTestCase() {
 
@@ -17,27 +16,46 @@ class LocalModuleAssignmentTest : XMakeTestCase() {
         """)
     }
 
-    private fun assertOrigin(root: String, body: String) {
-        scenario(body).reference {
-            val path = resolves().navigationElement.containingFile.virtualFile.path
-            assertTrue("Expected origin in $root, got $path", path.endsWith("/mods/$root/hello.lua"))
+    private fun ConfiguredCodeView.checkOrigin(target: PsiElement, root: String) {
+        val module = projectFile("mods/$root/hello.lua")
+        val declaration = target.navigationElement
+        assertEquals(module.virtualFile, declaration.containingFile.virtualFile)
+        // A plain-text module may expose a single leaf for the whole file.
+        val origin = requireNotNull(module.findElementAt(module.text.indexOf("origin()")))
+        assertEquals(origin.textOffset, declaration.textOffset)
+    }
+
+    private fun assertOrigins(vararg roots: String, body: String) {
+        scenario(body).editor {
+            val calls = identifiers("origin")
+            assertEquals(body, roots.size, calls.size)
+            for ((call, root) in calls.zip(roots.asList())) {
+                val target = requireNotNull(file.findReferenceAt(call.textOffset)?.resolve()) {
+                    "Unresolved origin at ${call.textOffset} in $body"
+                }
+                checkOrigin(target, root)
+            }
         }
     }
 
-    private fun assertUnknown(body: String) {
+    private fun assertNoOrigin(body: String) {
+        scenario(body).reference { resolvesNothing() }
+    }
+
+    // The call sees B. A conservative analysis may decline to navigate, but A is stale.
+    private fun assertOnlyBIfResolved(body: String) {
         scenario(body).editor {
-            val use = identifierAtCaret()
-            val context = LookupContext.forIdentifier(use)
-            assertNull(IdentifierTypeInference.inferType(use, context))
-            assertEquals(XMakeType.Unknown, MemberReceiverTypeInference.receiverType(use, use.name, context = context))
+            val call = identifiers("origin").single()
+            val reference = requireNotNull(file.findReferenceAt(call.textOffset))
+            reference.resolve()?.let { checkOrigin(it, "b") }
         }
     }
 
     fun testAssignmentChangesMemberNavigation() {
-        assertOrigin("b", """
+        assertOrigins("b", body = """
             local copy = ha
             copy = hb
-            copy.or<caret>igin()
+            copy.origin()
         """)
     }
 
@@ -65,55 +83,57 @@ class LocalModuleAssignmentTest : XMakeTestCase() {
     }
 
     fun testAReassignmentReadsTheOldValueBeforeWritingTheNewOne() {
-        assertOrigin("b", """
+        assertOrigins("b", body = """
             local copy = ha
             copy = hb
             copy = copy
-            copy.or<caret>igin()
+            copy.origin()
         """)
     }
 
     fun testTheRightHandSideOfASwapUsesBothPreviousValues() {
-        assertOrigin("a", """
+        assertOrigins("b", "a", body = """
             local left, right = ha, hb
             left, right = right, left
-            right.or<caret>igin()
+            left.origin()
+            right.origin()
         """)
     }
 
     fun testAFieldAssignmentDoesNotReplaceTheReceiverOrShiftOtherSlots() {
-        assertOrigin("b", """
+        assertOrigins("a", "b", body = """
             local box, copy = ha, ha
             box.copy, copy = nil, hb
-            copy.or<caret>igin()
+            box.origin()
+            copy.origin()
         """)
     }
 
     fun testAnInnerWriteToAShadowDoesNotChangeTheOuterValue() {
-        assertOrigin("a", """
+        assertOrigins("a", body = """
             local copy = ha
             do
                 local copy = copy
                 copy = hb
             end
-            copy.or<caret>igin()
+            copy.origin()
         """)
     }
 
     fun testAWriteInAnUnconditionalBlockSurvivesItsEnd() {
-        assertOrigin("b", """
+        assertOrigins("b", body = """
             local copy = ha
             do copy = hb end
             if false then copy = ha end
-            copy.or<caret>igin()
+            copy.origin()
         """)
     }
 
     fun testUnknownRightHandSideDropsTheOldValueAndStillShadowsTheImport() {
-        assertUnknown("""
+        assertNoOrigin("""
             local ha = hb
             ha = choose()
-            h<caret>a.origin()
+            ha.or<caret>igin()
         """)
     }
 
@@ -128,77 +148,97 @@ class LocalModuleAssignmentTest : XMakeTestCase() {
     }
 
     fun testConditionalWriteMayChangeTheValue() {
-        assertUnknown("""
+        assertNoOrigin("""
             local copy = ha
             if flag then copy = hb end
-            co<caret>py.origin()
+            copy.or<caret>igin()
         """)
     }
 
     fun testTheLoopMayHaveRunZeroTimes() {
-        assertUnknown("""
+        assertNoOrigin("""
             local copy = ha
-            while flag do copy = hb end
-            co<caret>py.origin()
+            while more() do copy = hb end
+            copy.or<caret>igin()
         """)
     }
 
     fun testAReadInsideTheWritingBranchSeesTheAssignment() {
-        assertOrigin("b", """
+        assertOrigins("b", body = """
             local copy = ha
             if flag then
                 copy = hb
-                copy.or<caret>igin()
+                copy.origin()
             end
         """)
     }
 
     fun testALaterDefiniteWriteSupersedesAnUncertainOne() {
-        assertOrigin("b", """
+        assertOrigins("b", body = """
             local copy = ha
             if flag then copy = nil end
             copy = hb
-            copy.or<caret>igin()
+            copy.origin()
         """)
     }
 
     fun testAWriteFromThePreviousIterationMayBeVisible() {
-        assertUnknown("""
+        assertNoOrigin("""
             local copy = ha
             while flag do
-                co<caret>py.origin()
+                copy.or<caret>igin()
                 copy = hb
             end
         """)
     }
 
     fun testAWriteInAnotherBranchMayReachTheNextIteration() {
-        assertUnknown("""
+        assertNoOrigin("""
             local copy = ha
-            while running do
-                if flag then copy = hb else co<caret>py.origin() end
+            while more() do
+                if choose_b() then copy = hb else copy.or<caret>igin() end
             end
         """)
     }
 
-    fun testACapturedLocalMayHaveChangedWhenTheFunctionRuns() {
-        assertUnknown("""
+    fun testClosureReadAfterAConditionalWriteHasNoUniqueOrigin() {
+        assertNoOrigin("""
             local copy = ha
             local function read()
-                co<caret>py.origin()
+                copy.or<caret>igin()
+            end
+            if flag then copy = hb end
+            read()
+        """)
+    }
+
+    fun testConditionalClosureWriteLeavesNoUniqueOrigin() {
+        assertNoOrigin("""
+            local copy = ha
+            local function replace() copy = hb end
+            if flag then replace() end
+            copy.or<caret>igin()
+        """)
+    }
+
+    fun testClosureReadDoesNotUseTheValueFromBeforeReassignment() {
+        assertOnlyBIfResolved("""
+            local copy = ha
+            local function read()
+                copy.origin()
             end
             copy = hb
             read()
         """)
     }
 
-    fun testACalledFunctionMayChangeACapturedLocal() {
-        assertUnknown("""
+    fun testClosureWriteInvalidatesThePreviousOrigin() {
+        assertOnlyBIfResolved("""
             local copy = ha
             local function replace() copy = hb end
             copy = ha
             replace()
-            co<caret>py.origin()
+            copy.origin()
         """)
     }
 }
