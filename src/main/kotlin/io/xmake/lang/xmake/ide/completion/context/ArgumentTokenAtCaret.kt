@@ -4,12 +4,10 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaArgs
-import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 import io.xmake.lang.lua.psi.LuaString
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
-import io.xmake.lang.xmake.analysis.scopes.TableFields
 
 /** The argument token the completion caret is in, with the text typed before
  *  the caret: the content of a string literal, the bare name standing for a
@@ -56,32 +54,13 @@ internal data class ArgumentTokenAtCaret(
     }
 }
 
-/** The argument list an argument token sits in, and the token's zero-based ordinal among that
- *  list's arguments.
- *  The argument list is the anchor: an argument the user has not closed yet can
- *  make the parser hang it on an enclosing call instead of on the one being typed.
- *  A table the call takes as an argument is no value of that argument once it has
- *  a `key = value` field: its slots are keys, and the key and the value of a field
- *  belong to the field. The body of a callback is code of its own, not the argument
- *  the callback is passed as. */
-internal data class ArgumentPosition(
-    val args: LuaArgs,
-    val ordinal: Int,
-)
-
-internal fun argumentPositionAt(token: PsiElement, offset: Int = token.textRange.endOffset): ArgumentPosition? {
-    val args = PsiTreeUtil.getParentOfType(token, LuaArgs::class.java, false) ?: return null
-    if (TableFields.around(token)?.keyedFields?.isNotEmpty() == true || TableFields.fieldAround(token) != null) {
-        return null
-    }
-    val body = PsiTreeUtil.getParentOfType(token, LuaFunctionBody::class.java, false)
-    if (body != null && PsiTreeUtil.isAncestor(args, body, false)) return null
-    val arguments = args.arguments
+/** A string in an array belongs to the argument containing the array. Behind a comma
+ *  or opening parenthesis the new slot follows all arguments ending before the caret. */
+internal fun LuaArgs.ordinalAt(token: PsiElement, offset: Int): Int {
+    val arguments = arguments
     val own = arguments.indexOfFirst { argument ->
         argument == token ||
             (PsiTreeUtil.isAncestor(argument, token, false) && (token is LuaString || argument.text == token.text))
     }
-    // Behind `(` or `,` the caret opens the slot after every argument that ends before it.
-    val ordinal = if (own >= 0) own else arguments.count { it.textRange.endOffset <= offset }
-    return ArgumentPosition(args = args, ordinal = ordinal)
+    return if (own >= 0) own else arguments.count { it.textRange.endOffset <= offset }
 }

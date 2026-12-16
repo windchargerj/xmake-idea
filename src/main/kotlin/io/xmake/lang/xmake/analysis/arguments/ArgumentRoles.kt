@@ -35,6 +35,8 @@ enum class ArgumentRole(val declarationKeyword: String? = null) {
     }
 }
 
+internal data class ArgumentExpectation(val role: ArgumentRole, val choices: EnumValues? = null)
+
 /** Both set_arch(value) and target:set("arch", value) use the rule for arch. */
 object ArgumentRoles {
     private class PropertyRule(vararg val roles: ArgumentRole, val variadic: Boolean = false) {
@@ -84,6 +86,34 @@ object ArgumentRoles {
         val rule = propertyOf(calleeName)?.let(propertyRules::get)
         if (rule != null) return rule.roleAt(ordinal)
         return rootRoles[calleeName]?.takeIf { ordinal == 0 } ?: ArgumentRole.NONE
+    }
+
+    /** Resolve one API argument after translating instance properties and scope-table keys. */
+    internal fun resolve(
+        name: String,
+        ordinal: Int,
+        scopeName: String?,
+        apiType: String?,
+        runtime: RuntimeArguments?,
+    ): ArgumentExpectation? {
+        val registered = roleAt(name, ordinal, scopeName)
+        when (registered) {
+            ArgumentRole.ENUM_VALUES -> Unit
+            ArgumentRole.NONE -> {
+                if (apiType == "paths") return ArgumentExpectation(ArgumentRole.FILE_PATH)
+                val keyword = ApiSignatures.documentedParameterAt(name, scopeName, ordinal)?.keywordRole
+                if (keyword != null) return ArgumentExpectation(keyword)
+            }
+            else -> return ArgumentExpectation(registered)
+        }
+
+        val property = propertyOf(name)
+        val checked = property?.let { runtime?.valuesFor(scopeName, it) }
+        val documented = ApiSignatures.propertyValues(name, scopeName, ordinal, runtime?.xmakeVersion)
+        val choices = if (checked != null) EnumValues(checked, documented?.parameter ?: property) else documented
+        // A registered enum owns its slot even if this installation supplies no choices.
+        if (choices == null && registered == ArgumentRole.NONE) return null
+        return ArgumentExpectation(ArgumentRole.ENUM_VALUES, choices)
     }
 
     // Variadic properties document all their values under the first parameter.

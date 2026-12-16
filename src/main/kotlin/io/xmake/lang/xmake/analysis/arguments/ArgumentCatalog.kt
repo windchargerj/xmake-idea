@@ -10,38 +10,6 @@ import io.xmake.lang.xmake.catalog.api.XMakeRuntimeParameterSignature
 import io.xmake.lang.xmake.catalog.api.XMakeValueEnumerations
 import io.xmake.lang.xmake.language.xmakeCatalogSource
 
-/** Runtime registrations and value checks used during one completion request. */
-internal class RuntimeArguments(catalog: XMakeApiCatalog) {
-    val scopeApis = catalog.descriptionScopeApis.mapTo(hashSetOf(), XMakeApiName::value)
-    val xmakeVersion = catalog.environment.xmakeVersion
-    private val apiTypes = catalog.runtimeApiRegistrations
-        .filter { it.apiType.isNotEmpty() }
-        .associate { it.name.value to it.apiType }
-    private val valueChecks = catalog.valueEnumerations.checks
-    private val runtimes = catalog.valueEnumerations.runtimes.map(XMakeApiName::value)
-
-    fun scopeApiType(scopeName: String, apiName: String): String? = apiTypes["$scopeName.$apiName"]
-
-    fun valuesFor(scopeName: String?, property: String): List<String>? =
-        checkedValues(scopeName, property)
-            ?: runtimes.takeIf { property == "runtimes" && it.isNotEmpty() }
-
-    /** A present checker owns the property even when its value list is empty. */
-    private fun checkedValues(scopeName: String?, property: String): List<String>? {
-        val checks = valueChecks.filter { it.api == property }
-        if (checks.isEmpty()) return null
-        // Preserve the runtime's order for a single checker.
-        checks.singleOrNull()?.let { return (it.values + it.windowsClValues).map(XMakeApiName::value) }
-
-        // Prefer this scope. If it has no checker, offer the union across scopes.
-        val scoped = checks.filter { it.scope == scopeName }
-        val chosen = scoped.ifEmpty { checks }
-        val common = chosen.flatMap { it.values }.distinct().sortedBy(XMakeApiName::value)
-        val windowsCl = chosen.flatMap { it.windowsClValues }.distinct().sortedBy(XMakeApiName::value)
-        return (common + windowsCl).map(XMakeApiName::value)
-    }
-}
-
 /** Names come from project declarations and the selected runtime. */
 internal object ArgumentCatalog {
     private fun catalog(project: Project): XMakeApiCatalog? =

@@ -8,9 +8,7 @@ import io.xmake.lang.xmake.analysis.scopes.ScopeTable
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.script.instances.InstanceType
 
-/** The values an enumerated argument takes, and the parameter they are values of. Resolved
- *  once while the context is detected and carried to the completion. */
-data class EnumValues(val values: List<String>, val parameter: String?)
+typealias EnumValues = io.xmake.lang.xmake.analysis.arguments.EnumValues
 
 /** The instance scope and action an argument belongs to, `target:set("kind", ...)`. */
 data class InstanceProperty(val scope: String, val action: String)

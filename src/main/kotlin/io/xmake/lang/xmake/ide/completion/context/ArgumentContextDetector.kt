@@ -1,18 +1,17 @@
 package io.xmake.lang.xmake.ide.completion.context
 
+import com.intellij.psi.util.PsiTreeUtil
+import io.xmake.lang.lua.psi.LuaArgs
 import io.xmake.lang.lua.psi.LuaExpression
-import io.xmake.lang.lua.psi.LuaFunctionCall
+import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 import io.xmake.lang.xmake.analysis.arguments.ApiParameter
-import io.xmake.lang.xmake.analysis.arguments.ApiSignatures
+import io.xmake.lang.xmake.analysis.arguments.ArgumentCall
 import io.xmake.lang.xmake.analysis.arguments.ArgumentCatalog
 import io.xmake.lang.xmake.analysis.arguments.ArgumentRole
 import io.xmake.lang.xmake.analysis.arguments.ArgumentRoles
-import io.xmake.lang.xmake.analysis.arguments.DocumentedSignatures
-import io.xmake.lang.xmake.analysis.arguments.UnqualifiedCall
-import io.xmake.lang.xmake.analysis.arguments.instanceScopeName
-import io.xmake.lang.xmake.analysis.arguments.lookupUnqualifiedCall
-import io.xmake.lang.xmake.analysis.calls.InstancePropertyCall
+import io.xmake.lang.xmake.analysis.arguments.firstInvocation
+import io.xmake.lang.xmake.analysis.arguments.resolveArgumentCallForCompletion
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.scopes.ScopeTable
 import io.xmake.lang.xmake.analysis.scopes.TableFields
@@ -23,202 +22,131 @@ import io.xmake.lang.xmake.ide.completion.site.CompletionSite
 
 /** Read the call and its replacement prefix from the original PSI, without the dummy identifier. */
 internal class ArgumentContextDetector(private val site: CompletionSite) {
-    private val project = site.project
-    private val file = site.originalFile
     private val offset = site.offset
-    private val leaf = LuaPsiVisibleLeaves.atOffset(file, offset)
-    private val argumentToken by lazy(LazyThreadSafetyMode.NONE) {
-        leaf?.let { ArgumentTokenAtCaret.resolve(file, offset, it) }
-    }
-    private val valuePosition by lazy(LazyThreadSafetyMode.NONE) {
-        argumentToken?.let { argumentPositionAt(it.node, offset) }
-    }
-
-    // A table with no keyed fields can offer both option keys and array values for the same call.
-    private val valueCall by lazy(LazyThreadSafetyMode.NONE) {
-        val call = valuePosition?.args?.parent as? LuaFunctionCall ?: return@lazy null
-        val requiresDirectCall = when (call.calleeName) {
-            "import", "inherit", "add_imports" -> true
-            else -> false
-        }
-        call.lookupUnqualifiedCall(forCompletion = true, requireDirectCall = requiresDirectCall)
-    }
-
-    private val runtime by lazy(LazyThreadSafetyMode.NONE) { ArgumentCatalog.runtimeArguments(project) }
+    private val runtime by lazy(LazyThreadSafetyMode.NONE) { ArgumentCatalog.runtimeArguments(site.project) }
 
     fun detect(): CompletionContext? {
-        if (leaf == null) return null
-        val scope = ScopeTable.forCompletion(leaf, offset)
-        if (scope != null) scopeTableContext(scope)?.let { return it }
+        val file = site.originalFile
+        val leaf = LuaPsiVisibleLeaves.atOffset(file, offset) ?: return null
+        val token = ArgumentTokenAtCaret.resolve(file, offset, leaf)
+        // A callback starts a new body. A call inside a field also owns its own arguments.
+        val args = PsiTreeUtil.getParentOfType(
+            token?.node ?: leaf, LuaArgs::class.java, false, LuaFunctionBody::class.java,
+        ) ?: return null
+        val fields = TableFields.around(leaf)
+        val table = fields?.callArgument()
+        if (fields != null && table != null && table.args === args) {
+            if (table.position == 1 && args.firstInvocation != null) {
+                val scope = ScopeTable.forCompletion(leaf, offset)
+                if (scope != null) return scopeTableContext(scope, token)
+            }
 
-        val fields = scope?.fields ?: TableFields.around(leaf)
-        if (fields != null) optionTableContext(fields)?.let { return it }
-        return argumentValue()
-    }
-
-    private fun argumentValue(): CompletionContext.ArgumentValue? {
-        val token = argumentToken ?: return null
-        val position = valuePosition ?: return null
-        InstancePropertyCall.at(position.args)?.let { shape ->
-            return instanceArgument(shape, token, position)
+            // A table without keyed fields can be an array of values or an options table.
+            val call = args.resolveArgumentCallForCompletion { site.completionView } ?: return null
+            val arrayValue = if (token != null && fields.keyedFields.isEmpty()) {
+                argumentValue(call, token, table.position)
+            } else null
+            if (arrayValue != null && token?.literal == true) return arrayValue
+            return optionTableContext(fields, call, token, arrayValue) ?: arrayValue
         }
 
-        val candidate = valueCall ?: return null
-        val apiType = when (candidate) {
-            is UnqualifiedCall.Resolved -> candidate.api.xmakeApiType
-            is UnqualifiedCall.DocumentationOnly -> null
-        }
-        return token.apiArgument(candidate.name, position.ordinal, candidate.scopeName, apiType)
+        if (token == null) return null
+        // A table nested inside a keyed field is not an array argument of the outer call.
+        val field = if (fields == null) null else TableFields.fieldAround(token.node)
+        if (field != null && PsiTreeUtil.isAncestor(args, field, false)) return null
+        val call = args.resolveArgumentCallForCompletion { site.completionView } ?: return null
+        return argumentValue(call, token, args.ordinalAt(token.node, offset))
     }
 
-    // target:set("kind", value) names the property first, then takes the arguments of set_kind(value).
-    private fun instanceArgument(
-        shape: InstancePropertyCall,
+    private fun argumentValue(
+        call: ArgumentCall,
         token: ArgumentTokenAtCaret,
-        position: ArgumentPosition,
-    ): CompletionContext.ArgumentValue? {
-        val action = shape.action
-        val scopeName = shape.instanceScopeName(site.completionView) ?: return null
-
-        if (position.ordinal == 0) {
-            return CompletionContext.ArgumentValue(
-                role = ArgumentRole.INSTANCE_PROPERTIES,
-                prefix = token.prefix,
-                calleeName = "$scopeName.$action",
-                ordinal = 0,
-                token = token.node,
-                inStringLiteral = token.literal,
-                scopeName = scopeName,
-                instanceProperty = InstanceProperty(scopeName, action),
-            )
+        ordinal: Int,
+    ): CompletionContext.ArgumentValue? = when (call) {
+        is ArgumentCall.Named -> token.apiArgument(call.name, ordinal, call.scopeName, call.api?.xmakeApiType)
+        is ArgumentCall.Property -> {
+            val scope = call.scopeName
+            if (ordinal == 0) {
+                CompletionContext.ArgumentValue(
+                    role = ArgumentRole.INSTANCE_PROPERTIES,
+                    prefix = token.prefix,
+                    calleeName = "$scope.${call.action}",
+                    ordinal = 0,
+                    token = token.node,
+                    inStringLiteral = token.literal,
+                    scopeName = scope,
+                    instanceProperty = InstanceProperty(scope, call.action),
+                )
+            } else {
+                call.name?.let { token.apiArgument(it, ordinal - 1, scope, runtime?.scopeApiType(scope, it)) }
+            }
         }
-
-        val apiName = shape.propertyApiName(position.args) ?: return null
-        val apiType = runtime?.scopeApiType(scopeName, apiName)
-        return token.apiArgument(apiName, position.ordinal - 1, scopeName, apiType)
     }
 
     private fun ArgumentTokenAtCaret.apiArgument(
-        apiName: String,
+        name: String,
         ordinal: Int,
-        scopeName: String?,
+        scope: String?,
         apiType: String?,
     ): CompletionContext.ArgumentValue? {
-        fun value(role: ArgumentRole, values: EnumValues? = null) = CompletionContext.ArgumentValue(
-            role = role,
-            enumValues = values,
+        val expected = ArgumentRoles.resolve(name, ordinal, scope, apiType, runtime) ?: return null
+        return CompletionContext.ArgumentValue(
+            role = expected.role,
+            enumValues = expected.choices,
             prefix = prefix,
-            calleeName = apiName,
+            calleeName = name,
             ordinal = ordinal,
             token = node,
             inStringLiteral = literal,
-            scopeName = scopeName,
+            scopeName = scope,
         )
-
-        when (val registered = ArgumentRoles.roleAt(apiName, ordinal, scopeName)) {
-            // A registered enum owns the slot even if its values are unavailable.
-            ArgumentRole.ENUM_VALUES -> return value(registered, enumValuesOf(apiName, ordinal, scopeName))
-            ArgumentRole.NONE -> Unit
-            else -> return value(registered)
-        }
-
-        if (apiType == "paths") return value(ArgumentRole.FILE_PATH)
-        val parameters = ApiSignatures.parameters(apiName, scopeName, apiType)
-        val parameter = parameters?.let { ApiSignatures.parameterAt(it, ordinal) }
-        parameter?.let(::roleForType)?.let { return value(it) }
-
-        val values = enumValuesOf(apiName, ordinal, scopeName) ?: return null
-        return value(ArgumentRole.ENUM_VALUES, values)
     }
 
-    private fun enumValuesOf(
-        apiName: String,
-        ordinal: Int,
-        scopeName: String?,
-    ): EnumValues? {
-        val property = ArgumentRoles.propertyOf(apiName)
-        val runtimeValues = property?.let { runtime?.valuesFor(scopeName, it) }
-        val documented = ApiSignatures.propertyValues(apiName, scopeName, ordinal, runtime?.xmakeVersion)
-        val values = runtimeValues ?: documented?.values ?: return null
-        return EnumValues(values, documented?.parameter ?: property)
-    }
-
-    private fun roleForType(parameter: ApiParameter): ArgumentRole? = when {
-        parameter.type == "boolean" -> ArgumentRole.BOOLEAN_VALUE
-        parameter.isCallback -> ArgumentRole.FUNCTION_VALUE
-        else -> null
-    }
-
-    private fun scopeTableContext(scopeTable: ScopeTable): CompletionContext? {
-        val fields = scopeTable.fields
-        val apis = project.xmakeAnalysis.catalog
-            .availableTopLevelCallables(ApiLookupView.configuration(scopeTable.scopeKind))
+    private fun scopeTableContext(table: ScopeTable, token: ArgumentTokenAtCaret?): CompletionContext? {
+        val fields = table.fields
+        val apis = site.project.xmakeAnalysis.catalog.availableTopLevelCallables(ApiLookupView.configuration(table.scopeKind))
         val field = when (val slot = fields.slotAt(offset)) {
-            is TableFields.Slot.Key ->
-                return CompletionContext.ScopeTableKey(scopeTable, fields.keysExcept(slot.typed), apis)
+            is TableFields.Slot.Key -> return CompletionContext.ScopeTableKey(table, fields.keysExcept(slot.typed), apis)
             is TableFields.Slot.Value -> slot.field
         }
 
-        val apiNames = apis.mapTo(hashSetOf()) { it.name }
-        val apiName = ScopeTableKeys.apiForTableKey(fields.keyOf(field).name, apiNames) ?: return null
-        val token = argumentToken ?: return null
-        val value = field.children.last { it is LuaExpression }
+        if (token == null) return null
+        val value = field.children.lastOrNull { it is LuaExpression } ?: return null
         if (value.text.trim() != token.node.text) return null
-        val scopeName = scopeTable.scopeKind.toDescriptionKeyword()
-        return token.apiArgument(apiName, 0, scopeName, runtime?.scopeApiType(scopeName, apiName))
+        val name = ScopeTableKeys.apiForTableKey(fields.keyOf(field).name, apis.mapTo(hashSetOf()) { it.name }) ?: return null
+        val scope = table.scopeKind.toDescriptionKeyword()
+        return token.apiArgument(name, 0, scope, runtime?.scopeApiType(scope, name))
     }
 
-    private fun optionTableContext(fields: TableFields): CompletionContext? {
-        val argument = fields.callArgument() ?: return null
-        val (calleeName, scopeName) = optionTableApi(argument) ?: return null
-        val options = DocumentedSignatures.optionsFor(calleeName, scopeName, runtime?.xmakeVersion)
+    private fun optionTableContext(
+        fields: TableFields,
+        call: ArgumentCall,
+        token: ArgumentTokenAtCaret?,
+        arrayValue: CompletionContext.ArgumentValue?,
+    ): CompletionContext? {
+        val name = call.name ?: return null
+        val scope = call.scopeName
+        val options = call.options(runtime)
         if (options.isEmpty()) return null
-        val token = argumentToken
         return when (val slot = fields.slotAt(offset)) {
             is TableFields.Slot.Key -> {
-                // Until a keyed field appears the table may be an array. Strings can only be values.
                 if (token?.literal == true) return null
-                CompletionContext.OptionTableKey(
-                    calleeName = calleeName,
-                    scopeName = scopeName,
-                    written = fields.keysExcept(slot.typed),
-                    options = options,
-                    arrayValue = argumentValue(),
-                )
+                CompletionContext.OptionTableKey(name, scope, fields.keysExcept(slot.typed), options, arrayValue)
             }
-
             is TableFields.Slot.Value -> {
                 val key = fields.keyOf(slot.field).name
                 val option = options.firstOrNull { it.name == key } ?: return null
-                val role = roleForType(ApiParameter(option.name, option.type)) ?: return null
+                val role = ApiParameter(option.name, option.type).keywordRole ?: return null
                 CompletionContext.ArgumentValue(
                     role = role,
                     prefix = token?.prefix.orEmpty(),
-                    calleeName = calleeName,
+                    calleeName = name,
                     ordinal = 0,
                     token = token?.node ?: slot.field,
                     inStringLiteral = token?.literal == true,
-                    scopeName = scopeName,
+                    scopeName = scope,
                 )
             }
         }
-    }
-
-    private fun optionTableApi(argument: TableFields.Argument): Pair<String, String?>? {
-        val instance = InstancePropertyCall.at(argument.args)
-        if (instance == null) {
-            val candidate = if (argument.args === valuePosition?.args) {
-                valueCall
-            } else {
-                argument.call.lookupUnqualifiedCall(forCompletion = true)
-            }
-            return candidate?.let { it.name to it.scopeName }
-        }
-
-        val name = instance.propertyApiName(argument.args) ?: return null
-        val scope = instance.instanceScopeName(site.completionView) ?: return null
-        val scopeApis = runtime?.scopeApis
-        if (scopeApis != null && "$scope.$name" !in scopeApis) return null
-        return name to scope
     }
 }

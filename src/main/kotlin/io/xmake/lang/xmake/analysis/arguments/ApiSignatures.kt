@@ -17,11 +17,19 @@ internal data class ApiParameter(val name: String, val type: String? = null, val
     val takesTheRest: Boolean
         get() = variadic || name.endsWith("...") || type.orEmpty().split('|').any { it.trim() == "array" }
 
+    val keywordRole: ArgumentRole?
+        get() = when {
+            type == "boolean" -> ArgumentRole.BOOLEAN_VALUE
+            isCallback -> ArgumentRole.FUNCTION_VALUE
+            else -> null
+        }
+
     val isCallback: Boolean
         get() = type.orEmpty().split('|').any { it.trim().startsWith("function") }
 }
 
-internal data class DocumentedValues(val parameter: String, val values: List<String>)
+/** Choices for a single parameter, from a runtime checker or a documented signature. */
+data class EnumValues(val values: List<String>, val parameter: String?)
 
 internal object ApiSignatures {
 
@@ -66,7 +74,7 @@ internal object ApiSignatures {
         scopeName: String?,
         ordinal: Int,
         installedVersion: String?,
-    ): DocumentedValues? {
+    ): EnumValues? {
         val property = ArgumentRoles.propertyOf(apiName)
             ?: return documentedValues(apiName, scopeName, ordinal, installedVersion)
         val names = linkedSetOf(apiName, "set_$property", "add_$property")
@@ -74,7 +82,7 @@ internal object ApiSignatures {
         return firstDocumentedValues(names, scopeName, index, installedVersion)
     }
 
-    fun documentedValues(name: String, scope: String?, index: Int, installedVersion: String?): DocumentedValues? =
+    fun documentedValues(name: String, scope: String?, index: Int, installedVersion: String?): EnumValues? =
         firstDocumentedValues(listOf(name), scope, index, installedVersion)
 
     private fun firstDocumentedValues(
@@ -82,13 +90,13 @@ internal object ApiSignatures {
         scope: String?,
         index: Int,
         installedVersion: String?,
-    ): DocumentedValues? {
+    ): EnumValues? {
         if (!DocumentedSignatures.allowed(DocumentedSignatures.Fact.VALUE, installedVersion)) return null
         for (name in names) {
             for (entry in DocumentedSignatures.entriesFor(name, scope)) {
                 val parameter = parameterAt(documentedParameters(entry), index) ?: continue
                 val values = entry.enums[parameter.name].orEmpty()
-                if (values.isNotEmpty()) return DocumentedValues(parameter.name, values)
+                if (values.isNotEmpty()) return EnumValues(values, parameter.name)
             }
         }
         return null
