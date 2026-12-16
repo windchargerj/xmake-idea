@@ -2,11 +2,13 @@ package io.xmake.lang.xmake.analysis.validation.identifier
 
 import com.intellij.psi.PsiElement
 import io.xmake.lang.lua.analysis.calls.isDirectGlobalCall
+import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.lua.psi.LuaString
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
 import io.xmake.lang.lua.psi.shape.directValue
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.scopes.model.DomainEvidenceSource
 import io.xmake.lang.xmake.analysis.scopes.model.DomainRoot
@@ -21,6 +23,12 @@ internal fun LuaStatement.blankConfigurationName(): PsiElement? {
     val name = LuaStaticStringLiterals.exactUnescapedStaticContentText(literal) ?: return null
     if (name.isNotBlank()) return null
 
+    return project.xmakeAnalysis.catalog.withSnapshot {
+        confirmedBlankEntry(call, argument, name)
+    }
+}
+
+private fun LuaStatement.confirmedBlankEntry(call: LuaFunctionCall, argument: PsiElement, name: String): PsiElement? {
     // The same site can be a configuration entry on one load and a Lua call on another.
     val regions = containingFile.scopeRegions()
     if (regions.entryInputs[this]?.evidence != DomainEvidenceSource.PARSED) return null
