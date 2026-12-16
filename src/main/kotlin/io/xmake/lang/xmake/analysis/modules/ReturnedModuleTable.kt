@@ -6,8 +6,8 @@ import com.intellij.psi.PsiErrorElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.analysis.LuaLiteralBranches.Verdict
-import io.xmake.lang.lua.analysis.calls.LuaFunctionDeclarationScan
-import io.xmake.lang.lua.analysis.calls.reachabilityAt
+import io.xmake.lang.lua.analysis.LuaWrites
+import io.xmake.lang.lua.analysis.writeEffectAt
 import io.xmake.lang.lua.psi.LuaArgs
 import io.xmake.lang.lua.psi.LuaExpression
 import io.xmake.lang.lua.psi.LuaExpressionList
@@ -29,17 +29,17 @@ import io.xmake.lang.lua.psi.shape.unparenthesized
 /** The core loader takes the first result of the chunk. A return inside a function belongs
  * to that function, while a conditional exit from the chunk makes its result uncertain. */
 internal object ReturnedModuleTable {
-    fun members(file: PsiFile, scan: LuaFunctionDeclarationScan): List<PsiModuleExport> {
+    fun members(file: PsiFile, fileWrites: LuaWrites): List<PsiModuleExport> {
         val exit = PsiTreeUtil.findChildrenOfType(file, LuaReturnStatement::class.java)
             .singleOrNull { it.outsideFunction() } ?: return emptyList()
         if (!exit.isAtChunkLevel() || PsiTreeUtil.findChildOfType(file, PsiErrorElement::class.java) != null) return emptyList()
         val result = exit.child<LuaExpressionList>()?.getExpressions()?.firstOrNull() ?: return emptyList()
 
         val tables = mutableMapOf<String, Table>()
-        for ((statement, writes) in scan.writes.groupBy { it.statement }) {
+        for ((statement, writes) in fileWrites.byStatement) {
             ProgressManager.checkCanceled()
             if (!statement.outsideFunction()) continue
-            val verdict = statement.reachabilityAt(exit.textOffset)
+            val verdict = statement.writeEffectAt(exit.textOffset)
             if (verdict == Verdict.NEVER) continue
 
             // Evaluate all values and member receivers before rebinding any name (M, N = N, M).
@@ -67,9 +67,7 @@ internal object ReturnedModuleTable {
     private fun PsiElement.outsideFunction() = PsiTreeUtil.getParentOfType(this, LuaFunctionBody::class.java) == null
 
     private fun LuaNameWrite.targetsBlockLocal(): Boolean {
-        if (declaresLocal) return true
-        val receiver = path.first()
-        val local = LuaLexicalNameResolver.findVisibleLexicalDeclaration(receiver, receiver.name) ?: return false
+        val local = rootBinding ?: return false
         return PsiTreeUtil.getParentOfType(local, LuaStatement::class.java)?.isAtChunkLevel() != true
     }
 

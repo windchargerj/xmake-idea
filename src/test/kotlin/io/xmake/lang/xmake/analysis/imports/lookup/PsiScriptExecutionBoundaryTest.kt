@@ -70,6 +70,36 @@ class PsiScriptExecutionBoundaryTest : XMakeTestCase() {
         assertEquals(listOf("initial", "possible"), reachableImports(file))
     }
 
+    fun testOnlyBindingsOutsideTheLoopCanKeepAFunctionFromAnEarlierIteration() {
+        val file = configureXMakeLua(
+            """
+            local outer = function() import("initial") end
+            while running do
+                local inner = function() import("fresh") end
+                outer()
+                inner()
+                outer = function() import("previous") end
+                inner = function() import("discarded") end
+            end
+            """.trimIndent()
+        )
+        assertEquals(listOf("initial", "fresh", "previous"), reachableImports(file))
+    }
+
+    fun testOnlyStaticDottedReceiversReachTheMatchingFunction() {
+        val file = configureXMakeLua(
+            """
+            function api.nested.load() import("direct") end
+            function api.load() import("unrelated") end
+            api -- receiver
+                .nested.load()
+            api[index].load()
+            api:load()
+            """.trimIndent()
+        )
+        assertEquals(listOf("direct"), reachableImports(file))
+    }
+
     fun testDottedCallUsesItsOwnReceiverAndFunctionSlot() {
         val file = configureXMakeLua(
             """

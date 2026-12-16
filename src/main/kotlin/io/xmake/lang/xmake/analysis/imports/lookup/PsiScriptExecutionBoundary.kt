@@ -4,13 +4,15 @@ import com.intellij.openapi.progress.ProgressManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.analysis.LuaLiteralBranches
-import io.xmake.lang.lua.analysis.calls.LuaFunctionDeclarationScanner
-import io.xmake.lang.lua.analysis.calls.reachabilityAt
+import io.xmake.lang.lua.analysis.LuaWrites
+import io.xmake.lang.lua.analysis.calls.LuaCallSyntax
+import io.xmake.lang.lua.analysis.calls.LuaCallSyntaxAnalyzer
+import io.xmake.lang.lua.analysis.calls.LuaReceiverPath
+import io.xmake.lang.lua.analysis.writeEffectAt
 import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaLexicalNameResolver
-import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.lua.psi.shape.directFunctionBody
 
@@ -23,7 +25,7 @@ internal object PsiScriptExecutionBoundary {
     }
 
     private class Reachability(private val root: PsiElement) {
-        private val writes = LuaFunctionDeclarationScanner.scan(root)?.writes.orEmpty()
+        private val writes = LuaWrites.inScope(root)
             .groupBy { it.path.joinToString(".") { name -> name.name } }
             .filterValues { candidates -> candidates.any { it.body != null } }
         private val bindings = mutableMapOf<LuaIdentifier, LuaIdentifier?>()
@@ -57,9 +59,8 @@ internal object PsiScriptExecutionBoundary {
         private data class PendingBody(val body: LuaFunctionBody, val executionOffset: Int)
 
         private fun ArrayDeque<PendingBody>.enqueueCallees(call: LuaFunctionCall, executionOffset: Int) {
-            val path = calledPath(call) ?: return
+            val (receiver, path) = calledPath(call) ?: return
             val candidates = writes[path] ?: return
-            val receiver = call.firstChild as? LuaIdentifier ?: return
             val binding = receiver.lexicalBinding()
             val caller = call.enclosingFunction()
             for (write in candidates.asReversed()) {
@@ -68,10 +69,9 @@ internal object PsiScriptExecutionBoundary {
                 if (scope != null && !PsiTreeUtil.isAncestor(scope, call, true)) continue
                 // The RHS sees the previous value. Captures see chunk writes up to the outer call.
                 val offset = if (scope == caller) call.textOffset else executionOffset
-                val verdict = write.statement.reachabilityAt(offset)
+                val verdict = write.statement.writeEffectAt(offset, binding)
                 if (verdict == LuaLiteralBranches.Verdict.NEVER) continue
-                val target = if (write.declaresLocal) write.bareName else write.path.first().lexicalBinding()
-                if (target != binding) continue
+                if (write.rootBinding != binding) continue
                 write.body?.let { addLast(PendingBody(it, executionOffset)) }
                 if (verdict == LuaLiteralBranches.Verdict.ALWAYS) break
             }
@@ -85,21 +85,17 @@ internal object PsiScriptExecutionBoundary {
         private fun PsiElement.enclosingFunction() = PsiTreeUtil.getParentOfType(this, LuaFunctionBody::class.java)
 
         // Only dotted paths can match declarations. A colon dispatches a method on its receiver.
-        private fun calledPath(call: LuaFunctionCall): String? {
+        private fun calledPath(call: LuaFunctionCall): LuaReceiverPath? {
             val last = call.calledFunction ?: return null
-            if (LuaPsiVisibleLeaves.previousWithin(last, call)?.text == ":") return null
-            val parts = ArrayDeque(listOf(last.name))
-            var identifier = last
-            while (true) {
-                val dot = LuaPsiVisibleLeaves.previousWithin(identifier, call)
-                    ?.takeIf { it.text == "." }
-                    ?: break
-                val previous = LuaPsiVisibleLeaves.previousWithin(dot, call) as? LuaIdentifier
-                    ?: return null
-                parts.addFirst(previous.name)
-                identifier = previous
+            return when (val syntax = LuaCallSyntaxAnalyzer.classify(last)) {
+                LuaCallSyntax.PlainCall -> LuaReceiverPath(last, last.name)
+                is LuaCallSyntax.MemberCall -> {
+                    if (syntax.separator != ".") return null
+                    val receiver = syntax.receiver ?: return null
+                    LuaReceiverPath(receiver.root, "${receiver.path}.${last.name}")
+                }
+                else -> null
             }
-            return parts.joinToString(".").takeIf { identifier == call.firstChild }
         }
     }
 

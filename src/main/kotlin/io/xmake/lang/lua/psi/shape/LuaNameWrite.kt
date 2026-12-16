@@ -13,6 +13,7 @@ import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaFunctionDefinition
 import io.xmake.lang.lua.psi.LuaFunctionName
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.lua.psi.LuaLexicalNameResolver
 import io.xmake.lang.lua.psi.LuaStatement
 import org.antlr.intellij.adaptor.lexer.RuleIElementType
 
@@ -34,6 +35,12 @@ internal class LuaNameWrite(
         }
 
     val isTopLevelScope: Boolean get() = statement.isAtChunkLevel()
+
+    /** The lexical binding of the first name in the path. Null denotes the environment. */
+    val rootBinding: LuaIdentifier? by lazy {
+        val root = path.first()
+        if (declaresLocal) root else LuaLexicalNameResolver.findVisibleLexicalDeclaration(root, root.name)
+    }
 }
 
 internal fun PsiElement.isAtChunkLevel(): Boolean = parent is LuaChunk || (parent is LuaBlock && parent.parent is LuaChunk)

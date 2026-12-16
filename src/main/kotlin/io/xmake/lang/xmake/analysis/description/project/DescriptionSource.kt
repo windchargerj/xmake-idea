@@ -1,18 +1,14 @@
 package io.xmake.lang.xmake.analysis.description.project
 
-import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.PsiManager
-import com.intellij.psi.util.PsiTreeUtil
-import io.xmake.lang.lua.analysis.LuaNameVisibility
+import io.xmake.lang.lua.analysis.LuaWrites
 import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.lua.psi.LuaStatement
-import io.xmake.lang.lua.psi.shape.definition
 import io.xmake.lang.xmake.language.XMakeFile
 import io.xmake.lang.xmake.language.XMakeFileType
 import io.xmake.shared.XMAKE_LUA_FILE_NAME
@@ -41,27 +37,14 @@ internal class DescriptionSource private constructor(val virtualFile: VirtualFil
 internal class DescriptionFunctions(psi: PsiFile) {
     class LocalWrite(val binding: LuaIdentifier, val write: LuaIdentifier)
 
-    private val bodies = mutableMapOf<LuaIdentifier, LuaFunctionBody>()
-    private val localWrites = mutableMapOf<LuaStatement, MutableList<LocalWrite>>()
+    private val writes = LuaWrites.forFile(psi)
 
-    init {
-        PsiTreeUtil.processElements(psi) { element ->
-            when (element) {
-                is LuaFunctionBody -> element.definition()?.bareName?.let { bodies[it] = element }
-                is LuaIdentifier -> if (LuaIdentifierRoles.isNameWrite(element)) indexLocalWrite(element)
-                is LuaStatement -> ProgressManager.checkCanceled()
-            }
-            true
+    operator fun get(write: LuaIdentifier): LuaFunctionBody? = writes[write]?.body
+
+    fun localWritesOf(statement: LuaStatement): List<LocalWrite> =
+        writes[statement].mapNotNull { write ->
+            val target = write.bareName ?: return@mapNotNull null
+            if (write.declaresLocal) return@mapNotNull null
+            write.rootBinding?.let { LocalWrite(it, target) }
         }
-    }
-
-    operator fun get(write: LuaIdentifier): LuaFunctionBody? = bodies[write]
-
-    fun localWritesOf(statement: LuaStatement): List<LocalWrite> = localWrites[statement].orEmpty()
-
-    private fun indexLocalWrite(write: LuaIdentifier) {
-        val binding = LuaNameVisibility.resolveBinding(write, environment = null) ?: return
-        val statement = PsiTreeUtil.getParentOfType(write, LuaStatement::class.java) ?: return
-        localWrites.getOrPut(statement) { mutableListOf() } += LocalWrite(binding, write)
-    }
 }
