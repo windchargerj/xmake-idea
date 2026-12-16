@@ -48,8 +48,8 @@ class LuaIdentifierRolesTest : XMakeTestCase() {
         assertTrue(LuaIdentifierRoles.isLocalVariable(y))
         assertFalse(LuaIdentifierRoles.isLocalVariable(const))
         assertFalse(LuaIdentifierRoles.isLocalVariable(close))
-        assertFalse(LuaIdentifierRoles.isDeclaration(const))
-        assertFalse(LuaIdentifierRoles.isDeclaration(close))
+        assertFalse(LuaIdentifierRoles.isBindingName(const))
+        assertFalse(LuaIdentifierRoles.isBindingName(close))
         assertFalse(LuaIdentifierRoles.isUnresolvedVariableCandidate(const))
         assertFalse(LuaIdentifierRoles.isUnresolvedVariableCandidate(close))
     }
@@ -93,8 +93,8 @@ class LuaIdentifierRolesTest : XMakeTestCase() {
             .toList()
         assertEquals(3, identifiers.size)
 
-        assertNull(io.xmake.lang.lua.analysis.LuaNameVisibilityResolver.resolveLocal(identifiers[1]))
-        assertNull(io.xmake.lang.lua.analysis.LuaNameVisibilityResolver.resolveLocal(identifiers[2]))
+        assertNull(io.xmake.lang.lua.analysis.LuaNameVisibility.resolveBinding(identifiers[1]))
+        assertNull(io.xmake.lang.lua.analysis.LuaNameVisibility.resolveBinding(identifiers[2]))
     }
 
     fun testTableKeyIsTheDirectFieldNameOnly() {
@@ -152,7 +152,7 @@ class LuaIdentifierRolesTest : XMakeTestCase() {
             local ali<caret>as = path
             """.trimIndent()
         )
-        assertTrue(LuaIdentifierRoles.isDeclaration(localVariable))
+        assertTrue(LuaIdentifierRoles.isBindingName(localVariable))
 
         val parameter = configureAndFindIdentifier(
             """
@@ -160,7 +160,7 @@ class LuaIdentifierRolesTest : XMakeTestCase() {
             end
             """.trimIndent()
         )
-        assertTrue(LuaIdentifierRoles.isDeclaration(parameter))
+        assertTrue(LuaIdentifierRoles.isBindingName(parameter))
 
         val functionName = configureAndFindIdentifier(
             """
@@ -168,7 +168,7 @@ class LuaIdentifierRolesTest : XMakeTestCase() {
             end
             """.trimIndent()
         )
-        assertTrue(LuaIdentifierRoles.isDeclaration(functionName))
+        assertTrue(LuaIdentifierRoles.isBindingName(functionName))
     }
 
     fun testRecognizesTableKeyWithoutTreatingValueAsKey() {

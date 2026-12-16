@@ -19,38 +19,19 @@ internal object LuaLabelValidation {
         }
 
     private fun validateGotoLabelReference(element: LuaIdentifier): IdentifierValidationIssue? {
-        val name = element.name
         val label = LuaLabelVisibility.resolveLabelReference(element)
-            ?: return IdentifierValidationIssue(
-                message = "Label '$name' is not visible in this block or function",
-                availableScopes = emptyList(),
-                severity = IdentifierValidationSeverity.ERROR,
-                errorElement = element
-            )
-
-        val blockedBy = findLocalScopeBarrier(element, label)
-        if (blockedBy != null) {
-            return IdentifierValidationIssue(
-                message = "goto '$name' jumps into the domain of local '${blockedBy.name}'",
-                availableScopes = emptyList(),
-                severity = IdentifierValidationSeverity.ERROR,
-                errorElement = element
-            )
-        }
-
-        return null
+            ?: return element.labelError("Label '${element.name}' is not visible in this block or function")
+        val barrier = findLocalScopeBarrier(element, label) ?: return null
+        return element.labelError("goto '${element.name}' jumps into the domain of local '${barrier.name}'")
     }
 
     private fun validateLabelDeclaration(element: LuaIdentifier): IdentifierValidationIssue? {
-        val name = element.name
         val conflict = findVisibleLabelConflict(element) ?: return null
-        return IdentifierValidationIssue(
-            message = "Label '$name' conflicts with visible label '${conflict.name}'",
-            availableScopes = emptyList(),
-            severity = IdentifierValidationSeverity.ERROR,
-            errorElement = element
-        )
+        return element.labelError("Label '${element.name}' conflicts with visible label '${conflict.name}'")
     }
+
+    private fun LuaIdentifier.labelError(message: String) =
+        IdentifierValidationIssue(message = message, availableScopes = emptyList(), errorElement = this)
 
     private fun findLocalScopeBarrier(
         gotoReference: LuaIdentifier,
@@ -64,14 +45,15 @@ internal object LuaLabelValidation {
             .asSequence()
             .filter { it !== gotoReference && it !== label }
             .filter {
-                val kind = LuaIdentifierRoles.declarationKind(it)
+                val kind = LuaIdentifierRoles.bindingKind(it)
                 kind == IdentifierDeclarationKind.LOCAL_VARIABLE || kind == IdentifierDeclarationKind.FUNCTION
             }
             .filter { declarationEnclosesLabel(it, labelAnchor) }
-            .filter { gotoAnchor.textRange.startOffset < declarationVisibilityStartOffset(it) }
-            .filter { labelAnchor.textRange.startOffset >= declarationVisibilityStartOffset(it) }
-            .sortedBy { it.textOffset }
-            .firstOrNull()
+            .filter { declaration ->
+                val start = declarationVisibilityStartOffset(declaration)
+                gotoAnchor.textRange.startOffset < start && start <= labelAnchor.textRange.startOffset
+            }
+            .minByOrNull { it.textOffset }
     }
 
     private fun declarationEnclosesLabel(declaration: LuaIdentifier, labelAnchor: PsiElement): Boolean {
@@ -93,26 +75,14 @@ internal object LuaLabelValidation {
     }
 
     private fun findVisibleLabelConflict(element: LuaIdentifier): LuaIdentifier? {
-        val name = element.name
-        var currentScope = true
-
-        for (scope in LuaLabelVisibility.labelScopeChain(element)) {
+        for ((depth, scope) in LuaLabelVisibility.labelScopeChain(element).withIndex()) {
             ProgressManager.checkCanceled()
-            val candidates = LuaLabelVisibility.labelsDeclaredInScope(scope, name)
-                .filter { it !== element }
-                .sortedBy { it.textOffset }
-
-            val conflict = if (currentScope) {
-                candidates.firstOrNull { it.textOffset < element.textOffset }
-            } else {
-                candidates.firstOrNull()
-            }
-            if (conflict != null) {
-                return conflict
-            }
-            currentScope = false
+            // In this block only the later duplicate reports a conflict. Outer labels are visible throughout.
+            val conflict = LuaLabelVisibility.labelsDeclaredInScope(scope, element.name)
+                .filter { it !== element && (depth > 0 || it.textOffset < element.textOffset) }
+                .minByOrNull { it.textOffset }
+            if (conflict != null) return conflict
         }
-
         return null
     }
 

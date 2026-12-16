@@ -6,39 +6,22 @@ import com.intellij.psi.ResolveState
 import com.intellij.psi.scope.PsiScopeProcessor
 import com.intellij.psi.util.PsiTreeUtil
 
-/**
- * Pure PSI lexical-name visibility for Lua declarations.
- *
- * This intentionally models only lexical declarations. Global assignment recovery
- * stays in higher-level analyzers so declarations packages can reuse this fact
- * model without depending on analysis.
- */
+/** Lexical bindings only. The analysis layer handles implicit global assignments. */
 object LuaLexicalNameResolver {
-    private data class LexicalScopeFrame(
-        val scope: PsiElement,
-        val lastParent: PsiElement?
-    )
-
     fun findVisibleLexicalDeclaration(
         place: PsiElement,
         name: String,
         beforeOffset: Int = place.textOffset
     ): LuaIdentifier? {
         var result: LuaIdentifier? = null
-        processVisibleLexicalDeclarations(
-            place = place,
-            processor = object : PsiScopeProcessor {
-                override fun execute(element: PsiElement, state: ResolveState): Boolean {
-                    val declaration = element as? LuaIdentifier ?: return true
-                    if (declaration.name != name) {
-                        return true
-                    }
-                    result = declaration
-                    return false
-                }
-            },
-            beforeOffset = beforeOffset
-        )
+        val match = object : PsiScopeProcessor {
+            override fun execute(element: PsiElement, state: ResolveState): Boolean {
+                if (element !is LuaIdentifier || element.name != name) return true
+                result = element
+                return false
+            }
+        }
+        processVisibleLexicalDeclarations(place, match, beforeOffset = beforeOffset)
         return result
     }
 
@@ -49,15 +32,13 @@ object LuaLexicalNameResolver {
         beforeOffset: Int = place.textOffset
     ): Boolean {
         val scopeState = LuaLexicalDeclarations.stateForResolvedDeclarations(state, beforeOffset)
-        for (scope in lexicalScopeChain(place)) {
+        for ((scope, lastParent) in lexicalScopeChain(place)) {
             ProgressManager.checkCanceled()
-            if (!scope.scope.processDeclarations(processor, scopeState, scope.lastParent, place)) {
-                return false
-            }
-            val functionBody = directFunctionBody(scope.scope)
-            if (functionBody != null && !functionBody.processDeclarations(processor, scopeState, scope.scope, place)) {
-                return false
-            }
+            if (!scope.processDeclarations(processor, scopeState, lastParent, place)) return false
+
+            // Block locals shadow the enclosing function's parameters.
+            val body = (scope as? LuaBlock)?.parent as? LuaFunctionBody ?: continue
+            if (!body.processDeclarations(processor, scopeState, scope, place)) return false
         }
         return true
     }
@@ -68,23 +49,36 @@ object LuaLexicalNameResolver {
         beforeOffset: Int = place.textOffset
     ): Boolean = findVisibleLexicalDeclaration(place, name, beforeOffset) != null
 
+    private data class LexicalScopeFrame(val scope: PsiElement, val lastParent: PsiElement?)
+
     private fun lexicalScopeChain(element: PsiElement): Sequence<LexicalScopeFrame> = sequence {
-        var currentPlace = element
-        var current: PsiElement? = nearestLexicalScope(currentPlace)
-        while (current != null) {
-            yield(LexicalScopeFrame(scope = current, lastParent = directChildAncestor(current, currentPlace)))
-            currentPlace = current
-            current = nearestLexicalScope(current.parent)
+        // The `until` condition sees the body's locals even though the PSI puts it outside the block.
+        repeatConditionBlock(element)?.let { yield(LexicalScopeFrame(it, lastParent = null)) }
+
+        var inner = element
+        var scope = nearestLexicalScope(inner)
+        while (scope != null) {
+            yield(LexicalScopeFrame(scope, directChildAncestor(scope, inner)))
+            inner = scope
+            scope = nearestLexicalScope(scope.parent)
         }
+    }
+
+    private fun repeatConditionBlock(element: PsiElement): LuaBlock? {
+        val statements = generateSequence(element) { it.parent }
+            .takeWhile { it !is LuaBlock && it !is LuaChunk }
+            .filterIsInstance<LuaStatement>()
+        for (statement in statements) {
+            if (LuaPsiVisibleLeaves.firstWithin(statement)?.text != "repeat") continue
+            val block = PsiTreeUtil.getChildOfType(statement, LuaBlock::class.java) ?: continue
+            if (element.textOffset >= block.textRange.endOffset) return block
+        }
+        return null
     }
 
     /** The nearest scope a name declared at [element] lives in, a block or the chunk. */
     internal fun nearestLexicalScope(element: PsiElement?): PsiElement? {
         return PsiTreeUtil.getParentOfType(element, LuaBlock::class.java, LuaChunk::class.java)
-    }
-
-    private fun directFunctionBody(scope: PsiElement): LuaFunctionBody? {
-        return (scope as? LuaBlock)?.parent as? LuaFunctionBody
     }
 
     private fun directChildAncestor(scope: PsiElement, element: PsiElement): PsiElement? {

@@ -1,9 +1,8 @@
-package io.xmake.lang.lua.analysis
+package io.xmake.lang.lua.psi
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.lua.psi.IdentifierDeclarationKind
 
-class IdentifierDeclarationQueryTest : XMakeTestCase() {
+class LuaDeclarationNameTest : XMakeTestCase() {
 
     fun testParameterMapsToDeclarationSemantics() {
         assertDeclarationSemantics(
@@ -60,9 +59,7 @@ class IdentifierDeclarationQueryTest : XMakeTestCase() {
     ) {
         val identifier = identifierAtCaret(code)
 
-        val semantics = IdentifierDeclarationQuery.semantics(identifier)
-
-        assertEquals(expectedKind, semantics.kind)
-        assertEquals(expectedKind != IdentifierDeclarationKind.UNKNOWN, semantics.isDeclarationOwner)
+        assertEquals(expectedKind, LuaIdentifierRoles.declarationKind(identifier))
+        assertEquals(expectedKind != IdentifierDeclarationKind.UNKNOWN, LuaIdentifierRoles.isDeclarationName(identifier))
     }
 }

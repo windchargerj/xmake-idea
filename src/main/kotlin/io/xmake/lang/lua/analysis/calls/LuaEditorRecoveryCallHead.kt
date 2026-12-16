@@ -9,7 +9,7 @@ import io.xmake.lang.lua.psi.LuaStatement
 internal val LuaIdentifier.isEditorRecoveryCallHead: Boolean
     get() {
         if (LuaIdentifierRoles.isFunctionCall(this) ||
-            LuaIdentifierRoles.isFunctionDefinition(this) ||
+            LuaIdentifierRoles.hasFunctionDefinitionParent(this) ||
             LuaIdentifierRoles.isFunctionDeclarationName(this) ||
             LuaIdentifierRoles.isAssignmentTarget(this) ||
             LuaIdentifierRoles.isLocalVariable(this) ||

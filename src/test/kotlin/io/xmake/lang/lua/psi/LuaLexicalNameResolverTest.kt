@@ -5,9 +5,29 @@ import com.intellij.psi.ResolveState
 import com.intellij.psi.scope.PsiScopeProcessor
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.lua.analysis.LuaNameVisibilityResolver
+import io.xmake.lang.lua.analysis.LuaNameVisibility
 
 class LuaLexicalNameResolverTest : XMakeTestCase() {
+
+    fun testRepeatLocalShadowsOuterNameOnlyThroughTheUntilCondition() {
+        code {
+            """
+            local ready = false
+            repeat
+                local ready = check(ready)
+            until ready
+            use(ready)
+            """
+        }.editor {
+            val names = identifiers("ready")
+            assertEquals(5, names.size)
+            val (outer, inner, initializer, condition, after) = names
+            assertSame(outer, LuaLexicalNameResolver.findVisibleLexicalDeclaration(initializer, "ready"))
+            assertSame(inner, LuaLexicalNameResolver.findVisibleLexicalDeclaration(condition, "ready"))
+            assertSame(outer, LuaLexicalNameResolver.findVisibleLexicalDeclaration(after, "ready"))
+            assertEquals(listOf(inner), LuaNameVisibility.visibleBindings(condition))
+        }
+    }
 
     fun testChunkProcessDeclarationsDoesNotRepublishTopLevelBlockAfterLastParent() {
         configureXMakeLua(
@@ -18,9 +38,7 @@ class LuaLexicalNameResolverTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val call = PsiTreeUtil.findChildrenOfType(myFixture.file, LuaFunctionCall::class.java)
-            .single { it.calledFunction?.text == "use" }
-        val place = requireNotNull(call.calledFunction)
+        val place = singleCallee("use")
         val chunk = PsiTreeUtil.findChildOfType(myFixture.file, LuaChunk::class.java)
             ?: error("Expected chunk")
         val lastParent = PsiTreeUtil.getParentOfType(place, LuaBlock::class.java)
@@ -40,9 +58,7 @@ class LuaLexicalNameResolverTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val call = PsiTreeUtil.findChildrenOfType(myFixture.file, LuaFunctionCall::class.java)
-            .single { it.calledFunction?.text == "use" }
-        val place = requireNotNull(call.calledFunction)
+        val place = singleCallee("use")
         val block = PsiTreeUtil.getParentOfType(place, LuaBlock::class.java)
             ?: error("Expected block")
         val lastParent = PsiTreeUtil.getParentOfType(place, LuaStatement::class.java)
@@ -80,12 +96,12 @@ class LuaLexicalNameResolverTest : XMakeTestCase() {
             )
         )
         val initializerVisibleNames =
-            LuaNameVisibilityResolver.visibleDeclarations(initializerCallee, initializerCallee.textOffset)
+            LuaNameVisibility.visibleBindings(initializerCallee, initializerCallee.textOffset)
                 .map { it.name }
         assertFalse(initializerVisibleNames.contains("import"))
         assertEquals(
             listOf("import"),
-            LuaNameVisibilityResolver.visibleDeclarations(laterCallee, laterCallee.textOffset)
+            LuaNameVisibility.visibleBindings(laterCallee, laterCallee.textOffset)
                 .map { it.name }
         )
     }
@@ -97,9 +113,7 @@ class LuaLexicalNameResolverTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val call = PsiTreeUtil.findChildrenOfType(myFixture.file, LuaFunctionCall::class.java)
-            .single { it.calledFunction?.text == "import" }
-        val place = requireNotNull(call.calledFunction)
+        val place = singleCallee("import")
         val chunk = PsiTreeUtil.findChildOfType(myFixture.file, LuaChunk::class.java)
             ?: error("Expected chunk")
         val lastParent = PsiTreeUtil.getParentOfType(place, LuaStatement::class.java)
@@ -121,7 +135,7 @@ class LuaLexicalNameResolverTest : XMakeTestCase() {
         val statement = PsiTreeUtil.getParentOfType(declaration, LuaStatement::class.java)
             ?: error("Expected local statement")
 
-        val visibleNames = LuaNameVisibilityResolver.visibleDeclarations(
+        val visibleNames = LuaNameVisibility.visibleBindings(
             place = declaration,
             beforeOffset = statement.textRange.endOffset
         ).map { it.name }
@@ -158,12 +172,12 @@ class LuaLexicalNameResolverTest : XMakeTestCase() {
         )
         assertFalse(
             "a query reading at the statement end is still reading the statement",
-            LuaNameVisibilityResolver.visibleDeclarations(initializerCallee, statement.textRange.endOffset)
+            LuaNameVisibility.visibleBindings(initializerCallee, statement.textRange.endOffset)
                 .any { it.name == "value" }
         )
         assertTrue(
             "past the statement the declaration is visible again",
-            LuaNameVisibilityResolver.visibleDeclarations(initializerCallee, statement.textRange.endOffset + 1)
+            LuaNameVisibility.visibleBindings(initializerCallee, statement.textRange.endOffset + 1)
                 .any { it.name == "value" }
         )
     }
@@ -181,39 +195,25 @@ class LuaLexicalNameResolverTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val call = PsiTreeUtil.findChildrenOfType(myFixture.file, LuaFunctionCall::class.java)
-            .single { it.calledFunction?.text == "use" }
-        val place = requireNotNull(call.calledFunction)
+        val place = singleCallee("use")
 
-        val processedNames = mutableListOf<String>()
+        val allNames = mutableListOf<String>()
         val completed = LuaLexicalNameResolver.processVisibleLexicalDeclarations(
             place = place,
-            processor = object : PsiScopeProcessor {
-                override fun execute(element: PsiElement, state: ResolveState): Boolean {
-                    processedNames += (element as LuaIdentifier).name
-                    return true
-                }
-            },
+            processor = collectNames(allNames),
             beforeOffset = place.textOffset
         )
-
         assertTrue(completed)
-        assertEquals(listOf("shadow", "inner", "shadow", "outer"), processedNames)
+        assertEquals(listOf("shadow", "inner", "shadow", "outer"), allNames)
 
-        val stoppedNames = mutableListOf<String>()
-        val stopped = LuaLexicalNameResolver.processVisibleLexicalDeclarations(
+        val firstTwo = mutableListOf<String>()
+        val completedAfterLimit = LuaLexicalNameResolver.processVisibleLexicalDeclarations(
             place = place,
-            processor = object : PsiScopeProcessor {
-                override fun execute(element: PsiElement, state: ResolveState): Boolean {
-                    stoppedNames += (element as LuaIdentifier).name
-                    return stoppedNames.size < 2
-                }
-            },
+            processor = collectNames(firstTwo, limit = 2),
             beforeOffset = place.textOffset
         )
-
-        assertFalse(stopped)
-        assertEquals(listOf("shadow", "inner"), stoppedNames)
+        assertFalse(completedAfterLimit)
+        assertEquals(listOf("shadow", "inner"), firstTwo)
     }
 
     fun testFunctionParametersArePublishedFromBodyScopes() {
@@ -226,27 +226,14 @@ class LuaLexicalNameResolverTest : XMakeTestCase() {
                 """.trimIndent()
             )
 
-            val call = PsiTreeUtil.findChildrenOfType(myFixture.file, LuaFunctionCall::class.java)
-                .single { it.calledFunction?.text == "use" }
-            val place = requireNotNull(call.calledFunction)
+            val place = singleCallee("use")
             val functionBody = PsiTreeUtil.getParentOfType(place, LuaFunctionBody::class.java)
                 ?: error("Expected function body")
 
-            val processedNames = mutableListOf<String>()
-            val completed = functionBody.processDeclarations(
-                object : PsiScopeProcessor {
-                    override fun execute(element: PsiElement, state: ResolveState): Boolean {
-                        processedNames += (element as LuaIdentifier).name
-                        return true
-                    }
-                },
-                ResolveState.initial(),
-                null,
-                place
-            )
-
+            val names = mutableListOf<String>()
+            val completed = functionBody.processDeclarations(collectNames(names), ResolveState.initial(), null, place)
             assertTrue(completed)
-            assertEquals(listOf("source", "target"), processedNames)
+            assertEquals(listOf("source", "target"), names)
         }
 
         run {
@@ -258,9 +245,7 @@ class LuaLexicalNameResolverTest : XMakeTestCase() {
                 """.trimIndent()
             )
 
-            val call = PsiTreeUtil.findChildrenOfType(myFixture.file, LuaFunctionCall::class.java)
-                .single { it.calledFunction?.text == "use" }
-            val place = requireNotNull(call.calledFunction)
+            val place = singleCallee("use")
             val functionBody = PsiTreeUtil.getParentOfType(place, LuaFunctionBody::class.java)
                 ?: error("Expected function body")
             val bodyBlock = PsiTreeUtil.getParentOfType(place, LuaBlock::class.java)
@@ -280,19 +265,12 @@ class LuaLexicalNameResolverTest : XMakeTestCase() {
                 """.trimIndent()
             )
 
-            val nestedCall = PsiTreeUtil.findChildrenOfType(myFixture.file, LuaFunctionCall::class.java)
-                .single { it.calledFunction?.text == "use" }
-            val nestedPlace = requireNotNull(nestedCall.calledFunction)
+            val nestedPlace = singleCallee("use")
 
             val nestedProcessedNames = mutableListOf<String>()
             val nestedCompleted = LuaLexicalNameResolver.processVisibleLexicalDeclarations(
                 place = nestedPlace,
-                processor = object : PsiScopeProcessor {
-                    override fun execute(element: PsiElement, state: ResolveState): Boolean {
-                        nestedProcessedNames += (element as LuaIdentifier).name
-                        return true
-                    }
-                },
+                processor = collectNames(nestedProcessedNames),
                 beforeOffset = nestedPlace.textOffset
             )
 
@@ -406,21 +384,10 @@ class LuaLexicalNameResolverTest : XMakeTestCase() {
 
             val loopBlock = PsiTreeUtil.getParentOfType(argument, LuaBlock::class.java)
                 ?: error("Expected loop body")
-            val processedNames = mutableListOf<String>()
-            val completed = loopBlock.processDeclarations(
-                object : PsiScopeProcessor {
-                    override fun execute(element: PsiElement, state: ResolveState): Boolean {
-                        processedNames += (element as LuaIdentifier).name
-                        return true
-                    }
-                },
-                ResolveState.initial(),
-                null,
-                argument
-            )
-
+            val names = mutableListOf<String>()
+            val completed = loopBlock.processDeclarations(collectNames(names), ResolveState.initial(), null, argument)
             assertTrue(completed)
-            assertEquals(listOf("name", "_"), processedNames)
+            assertEquals(listOf("name", "_"), names)
         }
 
         run {
@@ -452,9 +419,7 @@ class LuaLexicalNameResolverTest : XMakeTestCase() {
                 """.trimIndent()
             )
 
-            val call = PsiTreeUtil.findChildrenOfType(myFixture.file, LuaFunctionCall::class.java)
-                .single { it.calledFunction?.text == "use" }
-            val place = requireNotNull(call.calledFunction)
+            val place = singleCallee("use")
             val loopBlock = PsiTreeUtil.getParentOfType(place, LuaBlock::class.java)
                 ?: error("Expected loop body")
             val lastParent = PsiTreeUtil.getParentOfType(place, LuaStatement::class.java)
@@ -474,9 +439,7 @@ class LuaLexicalNameResolverTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val call = PsiTreeUtil.findChildrenOfType(myFixture.file, LuaFunctionCall::class.java)
-            .single { it.calledFunction?.text == "helper" }
-        val place = requireNotNull(call.calledFunction)
+        val place = singleCallee("helper")
         val declaration = LuaLexicalNameResolver.findVisibleLexicalDeclaration(
             place,
             "helper",
@@ -496,9 +459,7 @@ class LuaLexicalNameResolverTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val call = PsiTreeUtil.findChildrenOfType(myFixture.file, LuaFunctionCall::class.java)
-            .single { it.calledFunction?.text == "helper" }
-        val place = requireNotNull(call.calledFunction)
+        val place = singleCallee("helper")
         val declaration = LuaLexicalNameResolver.findVisibleLexicalDeclaration(
             place,
             "helper",
@@ -509,21 +470,24 @@ class LuaLexicalNameResolverTest : XMakeTestCase() {
         assertTrue(LuaIdentifierRoles.isBindableFunctionDeclarationName(declaration!!))
     }
 
-    private fun processNames(scope: PsiElement, lastParent: PsiElement?, place: PsiElement): List<String> {
-        val processedNames = mutableListOf<String>()
-        val completed = scope.processDeclarations(
-            object : PsiScopeProcessor {
-                override fun execute(element: PsiElement, state: ResolveState): Boolean {
-                    processedNames += (element as LuaIdentifier).name
-                    return true
-                }
-            },
-            ResolveState.initial(),
-            lastParent,
-            place
-        )
-
-        assertTrue(completed)
-        return processedNames
+    private fun singleCallee(name: String): LuaIdentifier {
+        val call = PsiTreeUtil.findChildrenOfType(myFixture.file, LuaFunctionCall::class.java)
+            .single { it.calledFunction?.text == name }
+        return requireNotNull(call.calledFunction)
     }
+
+    private fun processNames(scope: PsiElement, lastParent: PsiElement?, place: PsiElement): List<String> {
+        val names = mutableListOf<String>()
+        val completed = scope.processDeclarations(collectNames(names), ResolveState.initial(), lastParent, place)
+        assertTrue(completed)
+        return names
+    }
+
+    private fun collectNames(names: MutableList<String>, limit: Int? = null): PsiScopeProcessor =
+        object : PsiScopeProcessor {
+            override fun execute(element: PsiElement, state: ResolveState): Boolean {
+                names += (element as LuaIdentifier).name
+                return limit == null || names.size < limit
+            }
+        }
 }

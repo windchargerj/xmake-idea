@@ -2,16 +2,17 @@ package io.xmake.lang.xmake.analysis.calls
 
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.lua.analysis.calls.isDirectGlobalCall
 import io.xmake.lang.lua.psi.LuaFunctionCall
 
-class PsiPlainXMakeCallEligibilityTest : XMakeTestCase() {
+class XMakeGlobalCallNamesTest : XMakeTestCase() {
 
     fun testAcceptsExactCallerSuppliedImportAndAddImportsNames() {
         listOf("import", "inherit", "add_imports").forEach { name ->
             val call = callNamed("$name(\"core.base.json\")", name)
 
-            assertTrue(PsiPlainXMakeCallEligibility.isEligiblePlainXMakeCall(call, setOf(name)))
-            assertFalse(PsiPlainXMakeCallEligibility.isEligiblePlainXMakeCall(call, setOf("other")))
+            assertTrue(call.isDirectGlobalCall(setOf(name)))
+            assertFalse(call.isDirectGlobalCall(setOf("other")))
         }
     }
 
@@ -21,13 +22,13 @@ class PsiPlainXMakeCallEligibilityTest : XMakeTestCase() {
             "module:import(\"core.base.json\")",
         ).forEach { code ->
             val call = singleCall(code)
-            assertFalse(PsiPlainXMakeCallEligibility.isEligiblePlainXMakeCall(call, setOf("import")))
+            assertFalse(call.isDirectGlobalCall(setOf("import")))
         }
 
         val file = configureXMakeLua("import(\"core.base.json\")(true)")
         val outerCall = PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java)
             .maxBy { it.textLength }
-        assertFalse(PsiPlainXMakeCallEligibility.isEligiblePlainXMakeCall(outerCall, setOf("import")))
+        assertFalse(outerCall.isDirectGlobalCall(setOf("import")))
     }
 
     fun testRejectsVisibleLocalFunctionAndValueShadows() {
@@ -40,7 +41,7 @@ class PsiPlainXMakeCallEligibilityTest : XMakeTestCase() {
             "import",
         )
         assertFalse(
-            PsiPlainXMakeCallEligibility.isEligiblePlainXMakeCall(functionShadow, setOf("import")),
+            functionShadow.isDirectGlobalCall(setOf("import")),
         )
 
         val valueShadow = callNamed(
@@ -52,17 +53,14 @@ class PsiPlainXMakeCallEligibilityTest : XMakeTestCase() {
             "add_imports",
         )
         assertFalse(
-            PsiPlainXMakeCallEligibility.isEligiblePlainXMakeCall(valueShadow, setOf("add_imports")),
+            valueShadow.isDirectGlobalCall(setOf("add_imports")),
         )
     }
 
     fun testDoesNotBranchOnDescriptionOrScriptDomain() {
         val descriptionCall = callNamed("add_imports(\"core.base.json\")", "add_imports")
         assertTrue(
-            PsiPlainXMakeCallEligibility.isEligiblePlainXMakeCall(
-                descriptionCall,
-                setOf("add_imports"),
-            ),
+            descriptionCall.isDirectGlobalCall(setOf("add_imports")),
         )
 
         val scriptCall = callNamed(
@@ -75,7 +73,7 @@ class PsiPlainXMakeCallEligibilityTest : XMakeTestCase() {
             """.trimIndent(),
             "import",
         )
-        assertTrue(PsiPlainXMakeCallEligibility.isEligiblePlainXMakeCall(scriptCall, setOf("import")))
+        assertTrue(scriptCall.isDirectGlobalCall(setOf("import")))
     }
 
     private fun callNamed(code: String, name: String): LuaFunctionCall {

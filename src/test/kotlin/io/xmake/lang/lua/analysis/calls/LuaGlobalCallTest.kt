@@ -14,12 +14,12 @@ import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaLexicalNameResolver
 import java.util.concurrent.TimeUnit
 
-class LuaPlainCallObservationTest : XMakeTestCase() {
+class LuaGlobalCallTest : XMakeTestCase() {
 
     fun testObservesPlainUnshadowedCall() {
         assertEquals(
-            LuaPlainCallObservation.PlainUnshadowed("plain"),
-            LuaPlainCallObserver.observe(callNamed("plain(\"value\")", "plain")),
+            LuaGlobalCall.Direct("plain"),
+            classifyGlobalCall(callNamed("plain(\"value\")", "plain")),
         )
     }
 
@@ -30,20 +30,20 @@ class LuaPlainCallObservationTest : XMakeTestCase() {
         ).forEach { code ->
             assertEquals(
                 code,
-                LuaPlainCallObservation.ProvenNonPlainOrShadowed,
-                LuaPlainCallObserver.observe(singleCall(code)),
+                LuaGlobalCall.Excluded,
+                classifyGlobalCall(singleCall(code)),
             )
         }
 
         assertEquals(
-            LuaPlainCallObservation.Indeterminate,
-            LuaPlainCallObserver.observe(singleCall("(plain)(\"value\")")),
+            LuaGlobalCall.Unknown,
+            classifyGlobalCall(singleCall("(plain)(\"value\")")),
         )
 
         val chained = calls("plain(\"value\")(true)").maxBy { it.textLength }
         assertEquals(
-            LuaPlainCallObservation.ProvenNonPlainOrShadowed,
-            LuaPlainCallObserver.observe(chained),
+            LuaGlobalCall.Excluded,
+            classifyGlobalCall(chained),
         )
     }
 
@@ -64,8 +64,8 @@ class LuaPlainCallObservationTest : XMakeTestCase() {
             """.trimIndent(),
         ).forEach { code ->
             assertEquals(
-                LuaPlainCallObservation.ProvenNonPlainOrShadowed,
-                LuaPlainCallObserver.observe(callNamed(code, "plain")),
+                LuaGlobalCall.Excluded,
+                classifyGlobalCall(callNamed(code, "plain")),
             )
         }
     }
@@ -78,23 +78,36 @@ class LuaPlainCallObservationTest : XMakeTestCase() {
         ).forEach { code ->
             assertEquals(
                 code,
-                LuaPlainCallObservation.PlainUnshadowed("plain"),
-                LuaPlainCallObserver.observe(callNamed(code, "plain")),
+                LuaGlobalCall.Direct("plain"),
+                classifyGlobalCall(callNamed(code, "plain")),
             )
         }
+    }
+
+    fun testSplitArgumentRecoveryFromAnIncompleteMemberCallStaysPlain() {
+        val call = callNamed(
+            """
+            on_load(function (target)
+                target:na
+            end)
+            """.trimIndent(),
+            "on_load",
+        )
+
+        assertEquals(LuaGlobalCall.Direct("on_load"), classifyGlobalCall(call))
     }
 
     fun testCallChainBoundaryAndLexicalRecoveryStayIndeterminate() {
         val recoveredCallChain = "plain()."
         assertEquals(
             recoveredCallChain,
-            LuaPlainCallObservation.Indeterminate,
-            LuaPlainCallObserver.observe(singleCall(recoveredCallChain)),
+            LuaGlobalCall.Unknown,
+            classifyGlobalCall(singleCall(recoveredCallChain)),
         )
 
         assertEquals(
-            LuaPlainCallObservation.Indeterminate,
-            LuaPlainCallObserver.observe(
+            LuaGlobalCall.Unknown,
+            classifyGlobalCall(
                 callNamed(
                     """
                     local = value
@@ -126,7 +139,7 @@ class LuaPlainCallObservationTest : XMakeTestCase() {
                 beforeOffset = callee.textOffset,
             ),
         )
-        assertEquals(LuaPlainCallObservation.Indeterminate, LuaPlainCallObserver.observe(call))
+        assertEquals(LuaGlobalCall.Unknown, classifyGlobalCall(call))
     }
 
     fun testInvalidatedCallIsIndeterminate() {
@@ -134,7 +147,7 @@ class LuaPlainCallObservationTest : XMakeTestCase() {
         WriteCommandAction.runWriteCommandAction(project) { call.delete() }
 
         assertFalse(call.isValid)
-        assertEquals(LuaPlainCallObservation.Indeterminate, LuaPlainCallObserver.observe(call))
+        assertEquals(LuaGlobalCall.Unknown, classifyGlobalCall(call))
     }
 
     fun testACallWithoutArgumentsOfItsOwnIsIndeterminate() {
@@ -142,7 +155,7 @@ class LuaPlainCallObservationTest : XMakeTestCase() {
         val args = requireNotNull(PsiTreeUtil.getChildOfType(call, LuaArgs::class.java))
         WriteCommandAction.runWriteCommandAction(project) { args.delete() }
 
-        assertEquals(LuaPlainCallObservation.Indeterminate, LuaPlainCallObserver.observe(call))
+        assertEquals(LuaGlobalCall.Unknown, classifyGlobalCall(call))
     }
 
     /** `plain("value").x`: leaves of the call chain after the argument list leave no plain
@@ -150,7 +163,7 @@ class LuaPlainCallObservationTest : XMakeTestCase() {
     fun testALeafBetweenTheArgumentsAndTheCallEndStaysIndeterminate() {
         val call = singleCall("plain(\"value\").x")
 
-        assertEquals(LuaPlainCallObservation.Indeterminate, LuaPlainCallObserver.observe(call))
+        assertEquals(LuaGlobalCall.Unknown, classifyGlobalCall(call))
     }
 
     fun testACallWithoutACalleeIsIndeterminate() {
@@ -158,17 +171,13 @@ class LuaPlainCallObservationTest : XMakeTestCase() {
         val callee = requireNotNull(call.calledFunction)
         WriteCommandAction.runWriteCommandAction(project) { callee.delete() }
 
-        assertEquals(LuaPlainCallObservation.Indeterminate, LuaPlainCallObserver.observe(call))
+        assertEquals(LuaGlobalCall.Unknown, classifyGlobalCall(call))
     }
 
     fun testPredicateAcceptsAPlainCalleeAndRejectsAShadowedOne() {
         val plain = callNamed("plain(\"value\")", "plain")
-        assertTrue(
-            LuaPlainCallPredicate.isPlainUnshadowedNameCall(
-                plain,
-                requireNotNull(plain.calledFunction),
-            ),
-        )
+        requireNotNull(plain.calledFunction)
+        assertTrue(plain.isDirectGlobalCall())
 
         val shadowed = callNamed(
             """
@@ -177,18 +186,14 @@ class LuaPlainCallObservationTest : XMakeTestCase() {
             """.trimIndent(),
             "plain",
         )
-        assertFalse(
-            LuaPlainCallPredicate.isPlainUnshadowedNameCall(
-                shadowed,
-                requireNotNull(shadowed.calledFunction),
-            ),
-        )
+        requireNotNull(shadowed.calledFunction)
+        assertFalse(shadowed.isDirectGlobalCall())
     }
 
     fun testObserverRequiresReadAccess() {
         val call = callNamed("plain()", "plain")
         val failure = AppExecutorUtil.getAppExecutorService().submit<Any> {
-            runCatching { LuaPlainCallObserver.observe(call) }.exceptionOrNull() ?: "no failure"
+            runCatching { classifyGlobalCall(call) }.exceptionOrNull() ?: "no failure"
         }.get(30, TimeUnit.SECONDS)
 
         assertNotNull(failure)
@@ -203,7 +208,7 @@ class LuaPlainCallObservationTest : XMakeTestCase() {
             ProgressManager.getInstance().runProcess(
                 Computable {
                     indicator.cancel()
-                    LuaPlainCallObserver.observe(call)
+                    classifyGlobalCall(call)
                 },
                 indicator,
             )

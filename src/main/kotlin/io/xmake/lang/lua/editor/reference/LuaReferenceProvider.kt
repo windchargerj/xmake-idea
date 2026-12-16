@@ -24,8 +24,7 @@ internal abstract class LuaReferenceProvider protected constructor(
     }
 
     private fun isReferenceCandidate(element: LuaIdentifier): Boolean =
-        LuaIdentifierRoles.declarationKind(element) == null &&
-            !LuaIdentifierRoles.isFunctionDeclarationName(element) &&
+        !LuaIdentifierRoles.isDeclarationName(element) &&
             !LuaIdentifierRoles.isAssignmentTarget(element) &&
             !LuaIdentifierRoles.isLocalAttributeName(element) &&
             !LuaIdentifierRoles.isTableKey(element)

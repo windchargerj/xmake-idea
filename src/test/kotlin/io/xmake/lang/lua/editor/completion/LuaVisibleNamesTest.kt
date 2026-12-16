@@ -1,10 +1,9 @@
-package io.xmake.lang.lua.analysis
+package io.xmake.lang.lua.editor.completion
 
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.IdentifierDeclarationKind
-import kotlin.text.contains
 
-class VisibleDeclarationQueryTest : XMakeTestCase() {
+class LuaVisibleNamesTest : XMakeTestCase() {
 
     fun testVisibleLocalCompletionDeclarationsMapNamesAndKinds() {
         val identifier = identifierAtCaret(
@@ -21,7 +20,7 @@ class VisibleDeclarationQueryTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val declarations = VisibleDeclarationQuery.visibleDeclarations(identifier, identifier.textOffset)
+        val declarations = LuaCompletionCandidateSource.visibleNames(file = null, place = identifier)
             .associate { it.name to it.kind }
 
         assertEquals(
@@ -44,7 +43,7 @@ class VisibleDeclarationQueryTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val names = VisibleDeclarationQuery.visibleDeclarations(identifier, identifier.textOffset)
+        val names = LuaCompletionCandidateSource.visibleNames(file = null, place = identifier)
             .map { it.name }
 
         assertTrue(names.contains("valid"))

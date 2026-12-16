@@ -11,8 +11,7 @@ internal object LuaLexicalDeclarations {
     private val BeforeOffsetKey = Key.create<Int>("lua.lexical.beforeOffset")
     private val IncludeRecoveredDeclarationsKey = Key.create<Boolean>("lua.lexical.includeRecoveredDeclarations")
 
-    /** The state of the resolver's walk: the offset the query asks before, and the read on
-     *  recovered parameters, which a raw `processDeclarations` walk never publishes. */
+    // Only resolver queries opt into parameters recovered from incomplete function headers.
     fun stateForResolvedDeclarations(state: ResolveState, beforeOffset: Int): ResolveState =
         state
             .put(BeforeOffsetKey, beforeOffset)
@@ -27,13 +26,16 @@ internal object LuaLexicalDeclarations {
     ): Boolean {
         val beforeOffset = state.get(BeforeOffsetKey) ?: place.textOffset
         val ownInitializer = ownInitializerOf(place, beforeOffset)
-        for (declaration in declarationsInScope(scope, place, lastParent, beforeOffset, ownInitializer)) {
-            ProgressManager.checkCanceled()
-            if (!processor.execute(declaration, state)) {
-                return false
-            }
-        }
-        return true
+        val statements = directDeclarationStatements(scope, lastParent, place, beforeOffset)
+        val declarations = statements.asSequence()
+            .flatMap { PsiTreeUtil.findChildrenOfType(it, LuaIdentifier::class.java).asSequence() }
+            .plus(forHeaderDeclarations(scope))
+            .filter { it.textOffset < beforeOffset || it.isRecursiveFunctionNameAt(place) }
+            .filter { LuaIdentifierRoles.isBindingName(it) && LuaIdentifierRoles.declarationScope(it) == scope }
+            .filterNot { ownInitializer != null && ownInitializer.hides(it) }
+            .sortedByDescending { it.textOffset }
+
+        return processor.process(declarations, state)
     }
 
     fun processFunctionBodyDeclarations(
@@ -44,87 +46,73 @@ internal object LuaLexicalDeclarations {
         place: PsiElement
     ): Boolean {
         val beforeOffset = state.get(BeforeOffsetKey) ?: place.textOffset
-        val parameters = if (state.get(IncludeRecoveredDeclarationsKey) == true) {
-            recoveredParameterDeclarations(functionBody, lastParent, place, beforeOffset)
-        } else {
-            publishedParameterDeclarations(functionBody, lastParent, place, beforeOffset)
-        }
-        for (parameter in parameters) {
+        val parameters = visibleParameters(
+            functionBody,
+            lastParent,
+            place,
+            beforeOffset,
+            recover = state.get(IncludeRecoveredDeclarationsKey) == true
+        )
+        return processor.process(parameters.asSequence(), state)
+    }
+
+    private fun PsiScopeProcessor.process(declarations: Sequence<LuaIdentifier>, state: ResolveState): Boolean {
+        for (declaration in declarations) {
             ProgressManager.checkCanceled()
-            if (!processor.execute(parameter, state)) {
-                return false
-            }
+            if (!execute(declaration, state)) return false
         }
         return true
     }
 
-    /** The statement [place] sits in and the offset of its `=`, when the place lies in the
-     *  initializer of that statement past the `=`. The names the statement declares stay
-     *  hidden from it: a use inside the initializer reads the name's older binding. */
+    // In `local x = x`, the initializer still reads the previous binding of x.
+    private data class OwnInitializer(val statement: LuaStatement, val equalsOffset: Int) {
+        fun hides(declaration: LuaIdentifier): Boolean =
+            LuaIdentifierRoles.isLocalVariable(declaration) &&
+                PsiTreeUtil.getParentOfType(declaration, LuaStatement::class.java) == statement &&
+                declaration.textOffset < equalsOffset
+    }
+
     private fun ownInitializerOf(place: PsiElement, beforeOffset: Int): OwnInitializer? {
-        if (place !is LuaIdentifier &&
-            PsiTreeUtil.getParentOfType(place, LuaIdentifier::class.java, false) == null
-        ) {
-            return null
-        }
+        if (PsiTreeUtil.getParentOfType(place, LuaIdentifier::class.java, false) == null) return null
 
         val statement = PsiTreeUtil.getParentOfType(place, LuaStatement::class.java) ?: return null
-        val initializer = PsiTreeUtil.getParentOfType(place, LuaExpressionList::class.java, false)
-            ?: return null
-        if (PsiTreeUtil.getParentOfType(initializer, LuaStatement::class.java) != statement) {
-            return null
-        }
+        val initializer = PsiTreeUtil.getParentOfType(place, LuaExpressionList::class.java, false) ?: return null
+        if (PsiTreeUtil.getParentOfType(initializer, LuaStatement::class.java) != statement) return null
 
-        val eqLeaf = LuaPsiVisibleLeaves.findWithin(statement, "=") ?: return null
-        if (beforeOffset <= eqLeaf.textRange.startOffset || beforeOffset > statement.textRange.endOffset) {
-            return null
-        }
-        return OwnInitializer(statement, eqLeaf.textRange.startOffset)
-    }
-
-    private data class OwnInitializer(val statement: LuaStatement, val boundaryOffset: Int)
-
-    private fun declarationsInScope(
-        scope: PsiElement,
-        place: PsiElement,
-        lastParent: PsiElement?,
-        beforeOffset: Int,
-        ownInitializer: OwnInitializer?
-    ): List<LuaIdentifier> {
-        val boundaryOffset = declarationBoundaryOffset(lastParent, beforeOffset)
-        return directDeclarationStatements(scope, boundaryOffset, lastParent, place)
-            .asSequence()
-            .flatMap { PsiTreeUtil.findChildrenOfType(it, LuaIdentifier::class.java).asSequence() }
-            .plus(forHeaderDeclarations(scope))
-            .filter { it.textOffset < beforeOffset || it.isSameLocalFunctionDeclarationAsPlace(place) }
-            .filter { isScopeDeclaration(it, scope) }
-            .filterNot { ownInitializer != null && it.isShadowedByOwnInitializer(ownInitializer) }
-            .sortedByDescending { it.textOffset }
-            .toList()
-    }
-
-    private fun declarationBoundaryOffset(lastParent: PsiElement?, beforeOffset: Int): Int {
-        val lastParentRange = lastParent?.textRange ?: return beforeOffset
-        if (beforeOffset >= lastParentRange.endOffset) {
-            return beforeOffset
-        }
-        return lastParentRange.startOffset
+        val equalsOffset = LuaPsiVisibleLeaves.findWithin(statement, "=")?.textRange?.startOffset ?: return null
+        if (beforeOffset <= equalsOffset || beforeOffset > statement.textRange.endOffset) return null
+        return OwnInitializer(statement, equalsOffset)
     }
 
     private fun directDeclarationStatements(
         scope: PsiElement,
-        boundaryOffset: Int,
         lastParent: PsiElement?,
-        place: PsiElement
+        place: PsiElement,
+        beforeOffset: Int
     ): List<LuaStatement> {
+        val boundary = declarationBoundaryOffset(lastParent, beforeOffset)
         val statements = PsiTreeUtil.getChildrenOfTypeAsList(scope, LuaStatement::class.java)
-            .filter { it.textOffset < boundaryOffset }
-            .toMutableList()
-        val lastParentStatement = lastParent as? LuaStatement
-        if (lastParentStatement != null && lastParentStatement.isLocalFunctionStatementContaining(place)) {
-            statements += lastParentStatement
+            .filterTo(mutableListOf()) { it.textOffset < boundary }
+
+        // A local function is already in scope inside its own body.
+        if (lastParent is LuaStatement && lastParent.isLocalFunctionStatementContaining(place)) {
+            statements += lastParent
         }
         return statements
+    }
+
+    private fun LuaIdentifier.isRecursiveFunctionNameAt(place: PsiElement): Boolean {
+        if (!LuaIdentifierRoles.isBindableFunctionDeclarationName(this)) return false
+        val statement = PsiTreeUtil.getParentOfType(this, LuaStatement::class.java) ?: return false
+        return statement.isLocalFunctionStatementContaining(place)
+    }
+
+    private fun LuaStatement.isLocalFunctionStatementContaining(place: PsiElement): Boolean =
+        LuaIdentifierRoles.isLocalFunctionDeclaration(this) && PsiTreeUtil.isAncestor(this, place, false)
+
+    private fun declarationBoundaryOffset(lastParent: PsiElement?, beforeOffset: Int): Int {
+        val range = lastParent?.textRange ?: return beforeOffset
+        return if (beforeOffset < range.endOffset) range.startOffset else beforeOffset
     }
 
     private fun forHeaderDeclarations(scope: PsiElement): Sequence<LuaIdentifier> {
@@ -137,54 +125,27 @@ internal object LuaLexicalDeclarations {
             .filter { it.textOffset < scope.textRange.startOffset }
     }
 
-    /** The parameters a raw `processDeclarations` walk publishes: those of a complete
-     *  parameter list, never the ones recovery guesses. */
-    private fun publishedParameterDeclarations(
+    private fun visibleParameters(
         functionBody: LuaFunctionBody,
         lastParent: PsiElement?,
         place: PsiElement,
-        beforeOffset: Int
+        beforeOffset: Int,
+        recover: Boolean
     ): List<LuaIdentifier> {
-        val parameterList = PsiTreeUtil.findChildOfType(functionBody, LuaParameterList::class.java)
-            ?: return emptyList()
-        if (lastParent == parameterList || PsiTreeUtil.isAncestor(parameterList, place, false)) {
-            return emptyList()
-        }
-        val parameters = parametersFromList(parameterList, lastParent, beforeOffset)
-        return parameters.takeIf {
-            parameters.isNotEmpty() && isCompleteParameterList(functionBody, parameterList)
-        } ?: emptyList()
-    }
+        val boundary = minOf(beforeOffset, declarationBoundaryOffset(lastParent, beforeOffset))
+        val list = PsiTreeUtil.findChildOfType(functionBody, LuaParameterList::class.java)
+        if (list != null) {
+            if (lastParent == list || PsiTreeUtil.isAncestor(list, place, false)) return emptyList()
+            if (!recover && !isCompleteParameterList(functionBody, list)) return emptyList()
 
-    /** The parameters the resolver reads: a list still being written contributes what it
-     *  holds, and a header whose list never made it through recovery is rebuilt from text. */
-    private fun recoveredParameterDeclarations(
-        functionBody: LuaFunctionBody,
-        lastParent: PsiElement?,
-        place: PsiElement,
-        beforeOffset: Int
-    ): List<LuaIdentifier> {
-        val parameterList = PsiTreeUtil.findChildOfType(functionBody, LuaParameterList::class.java)
-            ?: return recoveredDetachedParameterDeclarations(functionBody, lastParent, place, beforeOffset)
-        if (lastParent == parameterList || PsiTreeUtil.isAncestor(parameterList, place, false)) {
-            return emptyList()
+            val parameters = PsiTreeUtil.findChildrenOfType(list, LuaIdentifier::class.java)
+                .filter { it.textOffset < boundary }
+                .sortedByDescending { it.textOffset }
+            if (parameters.isNotEmpty()) return parameters
         }
-        return parametersFromList(parameterList, lastParent, beforeOffset)
-            .ifEmpty { recoveredDetachedParameterDeclarations(functionBody, lastParent, place, beforeOffset) }
-    }
 
-    private fun parametersFromList(
-        parameterList: LuaParameterList,
-        lastParent: PsiElement?,
-        beforeOffset: Int
-    ): List<LuaIdentifier> {
-        val boundaryOffset = declarationBoundaryOffset(lastParent, beforeOffset)
-        return PsiTreeUtil.findChildrenOfType(parameterList, LuaIdentifier::class.java)
-            .asSequence()
-            .filter { it.textOffset < beforeOffset }
-            .filter { it.textOffset < boundaryOffset }
-            .sortedByDescending { it.textOffset }
-            .toList()
+        // Recovery can leave the parameter names outside the function body in the PSI tree.
+        return if (recover) detachedParameters(functionBody, place, boundary) else emptyList()
     }
 
     private fun isCompleteParameterList(functionBody: LuaFunctionBody, parameterList: LuaParameterList): Boolean {
@@ -192,15 +153,12 @@ internal object LuaLexicalDeclarations {
         return LuaPsiVisibleLeaves.nextWithin(lastParameterLeaf, functionBody)?.text == ")"
     }
 
-    private fun recoveredDetachedParameterDeclarations(
+    private fun detachedParameters(
         functionBody: LuaFunctionBody,
-        lastParent: PsiElement?,
         place: PsiElement,
-        beforeOffset: Int
+        boundary: Int
     ): List<LuaIdentifier> {
-        if (!PsiTreeUtil.isAncestor(functionBody, place, false)) {
-            return emptyList()
-        }
+        if (!PsiTreeUtil.isAncestor(functionBody, place, false)) return emptyList()
         val statement = PsiTreeUtil.getParentOfType(functionBody, LuaStatement::class.java) ?: return emptyList()
         val functionKeyword = LuaPsiVisibleLeaves.firstWithin(statement)
             ?.takeIf { it.text == "function" }
@@ -209,15 +167,10 @@ internal object LuaLexicalDeclarations {
             ?.takeIf { it.text == "(" }
             ?: return emptyList()
 
-        val boundaryOffset = declarationBoundaryOffset(lastParent, beforeOffset)
         return visibleLeavesAfter(openParen, statement)
             .takeWhile { it.text != ")" && it.textOffset < functionBody.textRange.startOffset }
-            .mapNotNull { leaf ->
-                (leaf as? LuaIdentifier)
-                    ?: PsiTreeUtil.getParentOfType(leaf, LuaIdentifier::class.java, false)
-            }
-            .filter { it.textOffset < beforeOffset }
-            .filter { it.textOffset < boundaryOffset }
+            .mapNotNull { PsiTreeUtil.getParentOfType(it, LuaIdentifier::class.java, false) }
+            .filter { it.textOffset < boundary }
             .distinct()
             .sortedByDescending { it.textOffset }
             .toList()
@@ -227,25 +180,4 @@ internal object LuaLexicalDeclarations {
         generateSequence(LuaPsiVisibleLeaves.nextWithin(start, scope)) { current ->
             LuaPsiVisibleLeaves.nextWithin(current, scope)
         }
-
-    private fun isScopeDeclaration(element: LuaIdentifier, scope: PsiElement): Boolean {
-        return LuaIdentifierRoles.isDeclaration(element) && LuaIdentifierRoles.declarationScope(element) == scope
-    }
-
-    private fun LuaIdentifier.isSameLocalFunctionDeclarationAsPlace(place: PsiElement): Boolean {
-        if (!LuaIdentifierRoles.isBindableFunctionDeclarationName(this)) {
-            return false
-        }
-        val statement = PsiTreeUtil.getParentOfType(this, LuaStatement::class.java) ?: return false
-        return statement.isLocalFunctionStatementContaining(place)
-    }
-
-    private fun LuaStatement.isLocalFunctionStatementContaining(place: PsiElement): Boolean =
-        LuaIdentifierRoles.isLocalFunctionDeclaration(this) &&
-            PsiTreeUtil.isAncestor(this, place, false)
-
-    private fun LuaIdentifier.isShadowedByOwnInitializer(ownInitializer: OwnInitializer): Boolean =
-        LuaIdentifierRoles.isLocalVariable(this) &&
-            PsiTreeUtil.getParentOfType(this, LuaStatement::class.java) == ownInitializer.statement &&
-            textOffset < ownInitializer.boundaryOffset
 }

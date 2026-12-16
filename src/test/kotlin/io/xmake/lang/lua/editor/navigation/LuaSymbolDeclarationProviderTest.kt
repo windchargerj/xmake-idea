@@ -9,6 +9,7 @@ import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.SmartPointerManager
+import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.util.concurrency.AppExecutorUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
@@ -181,8 +182,11 @@ class LuaSymbolDeclarationProviderTest : XMakeTestCase() {
         return declaration.symbol
     }
 
-    private fun <T> backgroundRead(action: () -> T): T =
-        AppExecutorUtil.getAppExecutorService().submit<T> {
+    private fun <T> backgroundRead(action: () -> T): T {
+        val future = AppExecutorUtil.getAppExecutorService().submit<T> {
             ReadAction.computeBlocking<T, RuntimeException>(action)
-        }.get(30, TimeUnit.SECONDS)
+        }
+        // A queued write can block the reader until the editor thread handles its events.
+        return PlatformTestUtil.waitForFuture(future, TimeUnit.SECONDS.toMillis(30))
+    }
 }
