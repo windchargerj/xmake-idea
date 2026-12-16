@@ -8,6 +8,7 @@ import io.xmake.lang.test.dsl.ImportLookupSubject
 import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
 import io.xmake.lang.xmake.analysis.project.XMakeProjectAnalysis
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.script.modules.ImportedObjectKind
 import io.xmake.project.language.XMakeInstallLayout
 import java.io.File
 
@@ -57,7 +58,7 @@ class ImportLookupCacheViewTest : XMakeTestCase() {
         }
     }
 
-    fun testInheritedCaptureCanUseAParentMemberWithoutRepeatingModuleSearch() {
+    fun testInheritedCaptureUsesAParentCallableWithoutRepeatingCatalogApiReads() {
         code {
             file("modules/tools.lua", luaModule("run"))
             targetHook(body = """local task = import("modules.tools.run", {inherit = true})""")
@@ -66,7 +67,8 @@ class ImportLookupCacheViewTest : XMakeTestCase() {
             imports().visibleName("task").isCaptureOnlyFrom("modules.tools.run")
                 .visibleName("_super").isNotVisible()
                 .inheritsExactly()
-            assertEquals("Repeated module API reads", modulesRead.distinct(), modulesRead)
+                .importedModule("modules.tools.run").hasKind(ImportedObjectKind.CALLABLE).hasNoReceiverNames()
+            assertEquals("Repeated catalog API reads", modulesRead.distinct(), modulesRead)
         }
     }
 

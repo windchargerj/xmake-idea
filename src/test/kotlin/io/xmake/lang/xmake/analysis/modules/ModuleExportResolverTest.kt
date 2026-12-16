@@ -146,7 +146,7 @@ class ModuleExportResolverTest : TestCase() {
         }
     }
 
-    fun testParentMemberLookupRespectsTheImportSearchOptions() {
+    fun testParentMemberLookupKeepsSearchOptionsAndAvoidsRepeatedFileReads() {
         val binding = ImportBinding(
             modulePath = ModulePath("core.base.json"),
             receiverName = "json_api",
@@ -156,18 +156,20 @@ class ModuleExportResolverTest : TestCase() {
         )
         val parentBinding = binding.copy(modulePath = ModulePath("core.base"))
         val parentFile = resolvedFile(ModuleFileKind.LUA_FILE, ModuleFileSource.LOCAL)
-        var fileSearches = 0
+        val searchedPaths = mutableSetOf<ModulePath>()
         var indexReads = 0
+        var parentReads = 0
         val resolver = ModuleExportResolver(
-            findModuleFile = {
-                fileSearches++
-                if (it == parentBinding) parentFile else null
+            findModuleFile = { candidate ->
+                assertTrue("Repeated file search for ${candidate.modulePath}", searchedPaths.add(candidate.modulePath))
+                if (candidate == parentBinding) parentFile else null
             },
             findIndexedExports = {
                 indexReads++
                 null
             },
             luaModules = { file, path ->
+                parentReads++
                 assertEquals(parentFile, file)
                 assertEquals("core.base", path)
                 exports(path, declarations = listOf(PsiModuleExport.detached("json")))
@@ -176,7 +178,10 @@ class ModuleExportResolverTest : TestCase() {
 
         val result = requireNotNull(resolver.resolve(binding))
 
-        assertTrue("Only the module and its parent need file searches", fileSearches <= 2)
+        assertTrue("Unexpected file searches: $searchedPaths", searchedPaths.all {
+            it == binding.modulePath || it == parentBinding.modulePath
+        })
+        assertEquals("Parent Lua export reads", 1, parentReads)
         assertTrue("Repeated index lookup", indexReads <= 1)
         assertEquals("core.base.json", result.modulePathText)
         assertEquals(ImportedObjectKind.CALLABLE, result.kind)
