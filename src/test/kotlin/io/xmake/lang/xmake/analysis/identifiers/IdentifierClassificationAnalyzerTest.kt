@@ -1,7 +1,6 @@
 package io.xmake.lang.xmake.analysis.identifiers
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.lua.analysis.calls.LuaCallSyntaxKind
 import io.xmake.lang.xmake.analysis.names.classification.CallSource
 import io.xmake.lang.xmake.analysis.names.classification.IdentifierKind
 import io.xmake.lang.xmake.analysis.names.classification.NameResolutionIssue
@@ -347,9 +346,7 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertNull(
-            CallClassifier.classifyDirect(identifier, LuaCallSyntaxKind.MemberCall),
-        )
+        assertNull(CallClassifier.classify(identifier))
     }
 
     fun testClassifiesTableFieldAccess() {

@@ -1,8 +1,8 @@
 package io.xmake.lang.xmake.analysis.resolution.identifier
 
-import io.xmake.lang.lua.analysis.calls.LuaCallChainDetector
+import io.xmake.lang.lua.analysis.calls.LuaCallSyntax
+import io.xmake.lang.lua.analysis.calls.LuaCallSyntaxAnalyzer
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
 import io.xmake.lang.xmake.analysis.lookup.ResolvedApi
 import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
@@ -18,14 +18,22 @@ internal class IdentifierResolution(
     private val modules = identifier.project.xmakeAnalysis.modules
 
     // One resolver serves one identifier within a read action, including navigation to its declaration.
-    val visibleSymbol by lazy(LazyThreadSafetyMode.NONE) { VisibleSymbolResolver.resolve(identifier, context) }
-    private val chain by lazy(LazyThreadSafetyMode.NONE) { LuaCallChainDetector.resolve(identifier) }
+    val callSyntax by lazy(LazyThreadSafetyMode.NONE) { LuaCallSyntaxAnalyzer.classify(identifier) }
+
+    val visibleSymbol by lazy(LazyThreadSafetyMode.NONE) {
+        when (callSyntax) {
+            is LuaCallSyntax.MemberCall, LuaCallSyntax.Qualifier -> null
+            else -> VisibleSymbolResolver.resolve(identifier, context)
+        }
+    }
+
     val memberCall by lazy(LazyThreadSafetyMode.NONE) {
-        chain?.let { QualifiedMemberCall.fromChain(identifier, it, context) }
+        val syntax = callSyntax as? LuaCallSyntax.MemberCall ?: return@lazy null
+        QualifiedMemberCall.fromPsi(identifier, syntax, context)
     }
 
     val isNestedCallQualifier: Boolean
-        get() = chain?.let { it.targetIdentifier !== identifier } == true
+        get() = callSyntax == LuaCallSyntax.ReceiverRoot || callSyntax == LuaCallSyntax.Qualifier
 
     fun resolve(): ResolvedApi? {
         memberCall?.let { return it.resolvedApi }
@@ -34,14 +42,13 @@ internal class IdentifierResolution(
     }
 
     fun isUnresolvedCall(): Boolean {
-        if (!LuaIdentifierRoles.isFunctionCall(identifier)) return false
         memberCall?.let { return it.isUnresolved() }
-        return visibleSymbol !is VisibleSymbol.LuaBinding && resolve() == null
+        return callSyntax == LuaCallSyntax.PlainCall && visibleSymbol !is VisibleSymbol.LuaBinding && resolve() == null
     }
 
     fun isUnresolvedNestedQualifier(): Boolean {
         // Only the root of a.b.c() is a variable reference.
-        if (chain?.identifiers?.first() !== identifier) return false
+        if (callSyntax != LuaCallSyntax.ReceiverRoot) return false
         if (hasVisibleLuaOrSyntheticDeclaration()) return false
         val file = identifier.containingFile as? XMakeFile ?: return false
         if (IdentifierTypeInference.inferType(identifier, context) != null) return false

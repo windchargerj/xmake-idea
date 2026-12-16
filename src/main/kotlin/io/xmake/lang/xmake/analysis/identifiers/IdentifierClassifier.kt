@@ -1,5 +1,6 @@
 package io.xmake.lang.xmake.analysis.identifiers
 
+import io.xmake.lang.lua.analysis.calls.LuaCallSyntax
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.xmake.analysis.description.ownership.DescriptionProjects
@@ -49,7 +50,7 @@ internal class IdentifierClassifier(private val element: LuaIdentifier) {
     }
 
     private fun isPlainApiCall(resolution: IdentifierResolution): Boolean {
-        if (!LuaIdentifierRoles.isFunctionCall(element) || LuaIdentifierRoles.isMemberName(element)) return false
+        if (resolution.callSyntax != LuaCallSyntax.PlainCall) return false
         // A restricted API may have no visible binding. A Lua or imported binding takes precedence.
         return when (resolution.visibleSymbol) {
             null, is VisibleSymbol.BuiltinApi -> true

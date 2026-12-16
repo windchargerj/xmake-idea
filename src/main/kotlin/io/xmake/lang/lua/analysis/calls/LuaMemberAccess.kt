@@ -1,14 +1,8 @@
 package io.xmake.lang.lua.analysis.calls
 
 import com.intellij.psi.util.PsiTreeUtil
-import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.text.LuaMemberAccessTextRecovery
-
-internal data class LuaMemberAccess(
-    val receiver: LuaIdentifier,
-    val separator: String
-)
 
 internal data class LuaIncompleteMemberAccess(
     val receiverPath: String,
@@ -20,16 +14,11 @@ internal data class LuaIncompleteMemberAccess(
 internal object LuaMemberAccessDetector {
     private val LINE_BREAKS = charArrayOf('\n', '\r')
 
-    fun findDirectMemberAccess(element: LuaIdentifier): LuaMemberAccess? {
-        val functionCall = element.parent as? LuaFunctionCall ?: return null
-        val receiver = PsiTreeUtil.getPrevSiblingOfType(element, LuaIdentifier::class.java) ?: return null
-        val separator = LuaCallChainDetector.directMemberSeparator(receiver, element, functionCall) ?: return null
-
-        return LuaMemberAccess(receiver, separator)
-    }
-
     fun findIncompleteMemberAccess(element: LuaIdentifier): LuaIncompleteMemberAccess? {
         val file = element.containingFile ?: return null
+        // Only a name immediately after a separator can pass the recovery check below.
+        val separator = file.viewProvider.contents.getOrNull(element.textOffset - 1)
+        if (separator != '.' && separator != ':') return null
         val fileText = file.text
         // Heuristic boundary: completion/typing PSI can be incomplete, so recover the receiver from text.
         val access = LuaMemberAccessTextRecovery.detectMemberAccess(

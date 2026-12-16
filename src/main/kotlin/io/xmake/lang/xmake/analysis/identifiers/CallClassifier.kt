@@ -1,8 +1,7 @@
 package io.xmake.lang.xmake.analysis.identifiers
 
 import com.intellij.util.concurrency.annotations.RequiresReadLock
-import io.xmake.lang.lua.analysis.calls.LuaCallSyntaxAnalyzer
-import io.xmake.lang.lua.analysis.calls.LuaCallSyntaxKind
+import io.xmake.lang.lua.analysis.calls.LuaCallSyntax
 import io.xmake.lang.lua.analysis.calls.LuaMemberAccessDetector
 import io.xmake.lang.lua.analysis.calls.isEditorRecoveryCallHead
 import io.xmake.lang.lua.psi.LuaIdentifier
@@ -30,27 +29,11 @@ internal object CallClassifier {
         element: LuaIdentifier,
         context: ApiLookupView = LookupContext.forIdentifier(element),
         resolver: IdentifierResolution = IdentifierResolution(element, context),
-    ): CallClassification? {
-        val callKind = LuaCallSyntaxAnalyzer.classify(element)
-        if (callKind != LuaCallSyntaxKind.None) {
-            classifyDirect(element, callKind, context, resolver)?.let { return it }
-        }
-
-        return classifyRecovered(element, context, resolver)
-    }
-
-    @RequiresReadLock
-    fun classifyDirect(
-        element: LuaIdentifier,
-        callKind: LuaCallSyntaxKind,
-        apiContext: ApiLookupView = LookupContext.forIdentifier(element),
-        resolver: IdentifierResolution = IdentifierResolution(element, apiContext),
-    ): CallClassification? {
-        // An unknown obj.set_kind() must never fall through to the global set_kind().
-        if (callKind == LuaCallSyntaxKind.MemberCall) {
-            return resolver.memberCall?.classification(CallSource.STABLE_PSI)
-        }
-        return classifyUnqualified(element, apiContext, resolver.visibleSymbol, CallSource.STABLE_PSI)
+    ): CallClassification? = when (resolver.callSyntax) {
+        LuaCallSyntax.PlainCall -> classifyUnqualified(element, context, resolver.visibleSymbol, CallSource.STABLE_PSI)
+        is LuaCallSyntax.MemberCall -> resolver.memberCall?.classification(CallSource.STABLE_PSI)
+        LuaCallSyntax.ReceiverRoot, LuaCallSyntax.Qualifier -> null
+        LuaCallSyntax.None -> classifyRecovered(element, context, resolver)
     }
 
     private fun QualifiedMemberCall.classification(source: CallSource): CallClassification? {
@@ -68,12 +51,11 @@ internal object CallClassifier {
         apiContext: ApiLookupView,
         resolver: IdentifierResolution,
     ): CallClassification? {
-        val isCallHead = element.isEditorRecoveryCallHead
         val access = LuaMemberAccessDetector.findIncompleteMemberAccess(element)
         if (access != null) {
             return QualifiedMemberCall.recovered(element, access, apiContext).classification(CallSource.EDITOR_RECOVERY)
         }
-        if (!isCallHead) return null
+        if (!element.isEditorRecoveryCallHead) return null
         return classifyUnqualified(element, apiContext, resolver.visibleSymbol, CallSource.EDITOR_RECOVERY)
     }
 
