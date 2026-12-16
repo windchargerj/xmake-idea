@@ -6,12 +6,14 @@ import io.xmake.lang.XMakeTestCase
 /** The node classes the parser builds for the constructs of the language. */
 class LuaPsiTreeTest : XMakeTestCase() {
 
-    fun testParserCreatesIdentifier() {
+    fun testIdentifierNamesTheCalledFunction() {
         val file = configureXMakeLua("target(\"app\")")
         val identifier = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java).single()
+        val call = PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java).single()
 
         assertEquals("target", identifier.text)
-        assertEquals("io.xmake.lang.lua.psi.LuaIdentifier", identifier.javaClass.name)
+        assertEquals("target", identifier.name)
+        assertSame(identifier, call.calledFunction)
     }
 
     fun testParserCreatesDefinitionNodes() {

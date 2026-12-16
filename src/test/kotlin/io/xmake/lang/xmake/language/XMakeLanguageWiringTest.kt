@@ -1,19 +1,22 @@
 package io.xmake.lang.xmake.language
 
+import com.intellij.lang.Language
+import com.intellij.lang.LanguageParserDefinitions
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.lua.psi.LuaFile
+import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.lua.psi.LuaStringLiteral
 
 class XMakeLanguageWiringTest : XMakeTestCase() {
 
-    fun testGenericAndConcreteWiringShareLanguageIdentity() {
-        val parserDefinition = XMakeParserDefinition()
-        val file = configureXMakeLua("local value = 1")
+    fun testRegisteredParserAndFileTypeShareTheXMakeLanguage() {
+        val file = myFixture.addFileToProject("xmake.lua", "local value = 1")
+        val parser = requireNotNull(LanguageParserDefinitions.INSTANCE.forLanguage(file.language))
 
-        assertSame(XMakeLanguage, XMakeLanguage.INSTANCE)
+        assertSame(XMakeLanguage, Language.findLanguageByID("xmake.lua"))
         assertSame(XMakeLanguage, XMakeFileType.language)
-        assertSame(XMakeLanguage, parserDefinition.fileNodeType.language)
-        assertTrue(LuaFile::class.java.isAssignableFrom(XMakeFile::class.java))
-        assertSame(XMakeFile::class.java, file.javaClass)
+        assertSame(XMakeLanguage, parser.fileNodeType.language)
+        assertSame(parser.fileNodeType, file.node.elementType)
+        assertTrue(file is XMakeFile)
         assertSame(XMakeLanguage, file.language)
         assertSame(XMakeFileType, file.fileType)
     }
@@ -40,13 +43,15 @@ class XMakeLanguageWiringTest : XMakeTestCase() {
             val file = myFixture.addFileToProject("$name/$name", "target(\"demo\")\ntarget_end()\n")
 
             assertEquals(name, XMakeFileType, file.fileType)
-            assertSame(name, XMakeFile::class.java, file.javaClass)
+            assertSame(name, XMakeLanguage, file.language)
+            assertTrue(name, file is XMakeFile)
         }
     }
 
-    fun testEpWrappersHavePublicNoArgConstructors() {
-        assertNotNull(XMakeASTFactory::class.java.getConstructor().newInstance())
-        assertNotNull(XMakeParserDefinition::class.java.getConstructor().newInstance())
-        assertSame(XMakeFileType, XMakeFileType.INSTANCE)
+    fun testRegisteredAstFactoryCreatesIdentifierAndStringLeaves() {
+        val file = configureXMakeLua("""target("app")""")
+
+        assertTrue(file.findElementAt(0) is LuaIdentifier)
+        assertTrue(file.findElementAt(file.text.indexOf("app")) is LuaStringLiteral)
     }
 }
