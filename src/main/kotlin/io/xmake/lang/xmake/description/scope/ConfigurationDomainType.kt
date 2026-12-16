@@ -20,7 +20,7 @@ sealed interface ConfigurationDomainType {
         }
     }
 
-    /** Execution regions use null when no single concrete scope kind can be selected. */
+    /** Catalog sentinel. Execution scopes retain the set of possible concrete kinds. */
     data object UNKNOWN : ConfigurationDomainType
 
     companion object {

@@ -115,7 +115,7 @@ internal class VisibleModuleLookup(
         context: ApiLookupView
     ): Boolean {
         if (lookup.isBuiltinModulePath(resolution.visiblePath, context)) return true
-        if (!context.isScript) return false
+        if (!context.hasScriptScope) return false
         return lookup.isExtensionModulePath(resolution.visiblePath) || resolution.exactImport?.isModuleLike == true
     }
 
@@ -136,7 +136,7 @@ internal class VisibleModuleLookup(
             )
         }
 
-        if (!context.isScript || file == null) {
+        if (!context.hasScriptScope || file == null) {
             return null
         }
 
@@ -161,7 +161,7 @@ internal class VisibleModuleLookup(
         file: XMakeFile?,
         place: PsiElement?
     ): ModuleInScope? {
-        if (modulePath.isBlank() || !context.isScript || file == null) {
+        if (modulePath.isBlank() || !context.hasScriptScope || file == null) {
             return null
         }
         return imports.viewAt(file, place).importedModules

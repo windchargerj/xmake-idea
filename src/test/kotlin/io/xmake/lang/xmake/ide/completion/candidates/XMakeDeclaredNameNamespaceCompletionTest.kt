@@ -2,7 +2,9 @@ package io.xmake.lang.xmake.ide.completion.candidates
 
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.arguments.ArgumentSemantic
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
+import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
 import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.language.XMakeFile
 
@@ -52,10 +54,7 @@ class XMakeDeclaredNameNamespaceCompletionTest : XMakeTestCase() {
         )
         val file = myFixture.file as XMakeFile
         val place = file.findElementAt(0)
-        val context = LookupContext.at(file, 0).copy(
-            root = DomainRoot.Unknown,
-            callersUnknown = true,
-        )
+        val context = ApiLookupView.UnknownCallers(ExecutionScope.Description(DomainRoot.Unknown))
         val values = XMakeCompletionCandidateCollector.visibleDeclaredNameValues(
             place = place,
             semantic = ArgumentSemantic.TARGET_NAME,

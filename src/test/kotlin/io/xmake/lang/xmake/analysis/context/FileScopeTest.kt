@@ -1,8 +1,10 @@
 package io.xmake.lang.xmake.analysis.context
 
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.DomainEvidenceSource
 import io.xmake.lang.xmake.analysis.lookup.DomainRegion
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
+import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
 
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
@@ -59,7 +61,7 @@ class FileScopeTest : TestCase() {
         assertEquals(DomainKind.DESCRIPTION, state.domain)
         assertEquals(DomainRoot.Unknown, state.root)
         assertEquals(DomainEvidenceSource.PARSED, state.evidenceSource)
-        assertEquals("src/xmake.lua:12:12", state.region?.id)
+        assertEquals("src/xmake.lua:12:12", state.region.id)
         assertEquals(12, state.location.offset)
         assertEquals(12, state.location.rangeStartOffset)
         assertEquals(12, state.location.rangeEndOffset)
@@ -104,9 +106,12 @@ class FileScopeTest : TestCase() {
         DomainRegion(
             id = id,
             location = SemanticLocation(fileIdentity, offset = start, rangeStartOffset = start, rangeEndOffset = end),
-            domain = domain,
-            configurationType = configurationType,
-            root = root,
+            lookupView = when (domain) {
+                DomainKind.DESCRIPTION -> ApiLookupView.Direct(ExecutionScope.Description(root))
+                DomainKind.CONFIGURATION -> ApiLookupView.configuration(requireNotNull(configurationType), root)
+                DomainKind.SCRIPT -> ApiLookupView.Direct(ExecutionScope.Script(root))
+                DomainKind.UNKNOWN -> ApiLookupView.Direct(ExecutionScope.Unknown)
+            },
             evidenceSource = DomainEvidenceSource.PARSED
         )
 

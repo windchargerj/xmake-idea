@@ -98,7 +98,7 @@ class PsiDomainContextProjectionTest : XMakeTestCase() {
 
         assertEquals(DomainKind.CONFIGURATION, state.domain)
         assertEquals(DomainEvidenceSource.RECOVERED, state.evidenceSource)
-        assertEquals(DomainEvidenceSource.RECOVERED, state.region?.evidenceSource)
+        assertEquals(DomainEvidenceSource.RECOVERED, state.region.evidenceSource)
     }
 
     fun testCaseVariantEntryOpensNoConfigurationRegion() {

@@ -3,7 +3,6 @@ package io.xmake.lang.xmake.analysis.description.hooks
 
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.xmake.analysis.context.domainState
-import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
 
@@ -24,17 +23,7 @@ internal object AddImportsScope {
         call: LuaFunctionCall,
         apiExists: (String) -> Boolean
     ): ConfigurationDomainType? {
-        val domainState = call.domainState()
-        val domainType = domainState.configurationType
-        if (domainType == null) {
-            if (domainState.domain != DomainKind.DESCRIPTION) {
-                return null
-            }
-            // The root has the kind `target` (`core/project/project.lua`, `project.interpreter`).
-            return ConfigurationDomainType.TARGET.takeIf {
-                apiExists("target.add_imports")
-            }
-        }
+        val domainType = call.domainState().lookupView.commonDescriptionApiScopeKind ?: return null
         if (domainType !in supportedDomains) {
             return null
         }

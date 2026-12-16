@@ -4,7 +4,7 @@ import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 import io.xmake.lang.xmake.catalog.api.ApiType
-import io.xmake.lang.xmake.catalog.api.DomainKind
+import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 
 class ProjectApiIndexDescriptionDomainTest : XMakeTestCase() {
@@ -85,10 +85,7 @@ class ProjectApiIndexDescriptionDomainTest : XMakeTestCase() {
 
         val globalNames = lookup.availableNames(ApiLookupView.DESCRIPTION_GLOBAL_ROOT)
         val namespaceNames = lookup.availableTopLevelCallables(
-            ApiLookupView(
-                domain = DomainKind.DESCRIPTION,
-                root = DomainRoot.Namespace(name = "demo")
-            )
+            ApiLookupView.Direct(ExecutionScope.Description(DomainRoot.Namespace(name = "demo")))
         ).map { it.name }.toSet()
         val packageNames = lookup.availableNames(ApiLookupView.configuration(ConfigurationDomainType.PACKAGE))
 

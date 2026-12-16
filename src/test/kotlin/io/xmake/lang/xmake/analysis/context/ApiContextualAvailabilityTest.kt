@@ -1,10 +1,11 @@
 package io.xmake.lang.xmake.analysis.context
 
 import io.xmake.lang.xmake.analysis.lookup.ApiContextualAvailability
+import io.xmake.lang.xmake.analysis.lookup.ApiContextualAvailability.Availability
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.CrossDomainVisibleInterfaces
 
-import io.xmake.lang.xmake.catalog.api.DomainKind
+import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
 import io.xmake.lang.xmake.catalog.buildProjectApiIndex
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.project.language.XMakeApis
@@ -17,7 +18,7 @@ class ApiContextualAvailabilityTest : TestCase() {
         val api = buildProjectApiIndex(
             XMakeApis(descriptionBuiltinApis = listOf("set_project"))
         ).findByName("set_project").first()
-        val context = ApiLookupView(DomainKind.UNKNOWN)
+        val context = ApiLookupView.Direct(ExecutionScope.Unknown)
 
         assertFalse(ApiContextualAvailability.isAvailable(api, context))
         assertEquals("unknown domain", ApiContextualAvailability.describeContext(context))
@@ -107,22 +108,8 @@ class ApiContextualAvailabilityTest : TestCase() {
         )
         val setKind = lookup.findByName("set_kind").first()
         val setShowmenu = lookup.findByName("set_showmenu").first()
-        val calledInTargetAndOption = ApiLookupView(
-            domain = DomainKind.CONFIGURATION,
-            configurationType = ConfigurationDomainType.TARGET,
-            callingScopes = listOf(
-                ApiLookupView.configuration(ConfigurationDomainType.TARGET),
-                ApiLookupView.configuration(ConfigurationDomainType.OPTION),
-            )
-        )
-        val calledInRuleAndToolchain = ApiLookupView(
-            domain = DomainKind.CONFIGURATION,
-            configurationType = ConfigurationDomainType.RULE,
-            callingScopes = listOf(
-                ApiLookupView.configuration(ConfigurationDomainType.RULE),
-                ApiLookupView.configuration(ConfigurationDomainType.TOOLCHAIN),
-            )
-        )
+        val calledInTargetAndOption = callers(ConfigurationDomainType.TARGET, ConfigurationDomainType.OPTION)
+        val calledInRuleAndToolchain = callers(ConfigurationDomainType.RULE, ConfigurationDomainType.TOOLCHAIN)
 
         assertTrue(ApiContextualAvailability.isAvailable(setKind, calledInTargetAndOption))
         assertTrue(ApiContextualAvailability.isAvailable(setShowmenu, calledInTargetAndOption))
@@ -137,14 +124,7 @@ class ApiContextualAvailabilityTest : TestCase() {
         val lookup = buildProjectApiIndex(
             XMakeApis(descriptionScopeApis = listOf("target.set_kind", "option.set_showmenu"))
         )
-        val calledInTargetAndOption = ApiLookupView(
-            domain = DomainKind.CONFIGURATION,
-            configurationType = ConfigurationDomainType.TARGET,
-            callingScopes = listOf(
-                ApiLookupView.configuration(ConfigurationDomainType.TARGET),
-                ApiLookupView.configuration(ConfigurationDomainType.OPTION),
-            )
-        )
+        val calledInTargetAndOption = callers(ConfigurationDomainType.TARGET, ConfigurationDomainType.OPTION)
 
         val calledInTargetOnly = ApiLookupView.configuration(ConfigurationDomainType.TARGET)
 
@@ -154,18 +134,60 @@ class ApiContextualAvailabilityTest : TestCase() {
         assertFalse(lookup.availableTopLevelCallables(calledInTargetOnly).any { it.name == "set_showmenu" })
     }
 
-    fun testFunctionWithUnknownCallersAcceptsEveryApi() {
-        val setProject = buildProjectApiIndex(
-            XMakeApis(descriptionBuiltinApis = listOf("set_project"))
-        ).findByName("set_project").first()
-        val insideFunctionOfUnknownCallers = ApiLookupView(
-            domain = DomainKind.CONFIGURATION,
-            configurationType = ConfigurationDomainType.TARGET,
-            callersUnknown = true
+    fun testUnknownCallersSuppressAvailabilityErrorsWithoutResolvingApis() {
+        val lookup = buildProjectApiIndex(
+            XMakeApis(
+                descriptionBuiltinApis = listOf("set_project"),
+                descriptionScopeApis = listOf("target.set_kind"),
+                scriptBuiltinApis = listOf("import"),
+            )
         )
-
-        assertTrue(ApiContextualAvailability.isAvailable(setProject, insideFunctionOfUnknownCallers))
+        val context = ApiLookupView.UnknownCallers(ExecutionScope.Configuration(setOf(ConfigurationDomainType.TARGET)))
+        for (name in listOf("set_project", "set_kind", "import")) {
+            val api = lookup.findByName(name).first()
+            assertFalse(ApiContextualAvailability.isAvailable(api, context))
+            assertEquals(Availability.UNKNOWN, ApiContextualAvailability.availabilityOf(api, context))
+        }
+        assertEquals("unknown callers", ApiContextualAvailability.describeContext(context))
+        assertTrue(lookup.availableTopLevelCallables(context.forCompletion()).any { it.name == "set_kind" })
+        assertFalse(lookup.availableTopLevelCallables(context.forCompletion()).any { it.name == "import" })
     }
+
+    fun testJoinedConfigurationRetainsUncertaintyOnlyForThePossibleKinds() {
+        val lookup = buildProjectApiIndex(
+            XMakeApis(descriptionScopeApis = listOf("target.set_kind", "option.set_showmenu", "package.set_urls"))
+        )
+        val kinds = setOf(ConfigurationDomainType.OPTION, ConfigurationDomainType.TARGET)
+        val context = ApiLookupView.Direct(ExecutionScope.Configuration(kinds))
+        val setKind = lookup.findByName("set_kind").first()
+        val setUrls = lookup.findByName("set_urls").first()
+
+        assertFalse(ApiContextualAvailability.isAvailable(setKind, context))
+        assertEquals(Availability.UNKNOWN, ApiContextualAvailability.availabilityOf(setKind, context))
+        assertEquals(Availability.UNAVAILABLE, ApiContextualAvailability.availabilityOf(setUrls, context))
+        assertEquals("configuration domain (option or target)", ApiContextualAvailability.describeContext(context))
+    }
+
+    fun testMixedCallersExposeBothModuleSetsRegardlessOfPrimary() {
+        val lookup = buildProjectApiIndex(
+            XMakeApis(
+                descriptionBuiltinModuleApis = listOf("os.getenv"),
+                scriptBuiltinModuleApis = listOf("io.read"),
+            )
+        )
+        val scopes = listOf(ExecutionScope.Description(), ExecutionScope.Script())
+        for (order in listOf(scopes, scopes.reversed())) {
+            val context = ApiLookupView.Callers(order)
+            assertTrue(context.hasScriptScope)
+            assertTrue(context.includesEnvironmentBindings)
+            assertFalse(context.allScopes { it.isScript })
+            assertNull(context.commonDescriptionApiScopeKind)
+            assertTrue(lookup.visibleBuiltinModulePaths(context).containsAll(listOf("os", "io")))
+        }
+    }
+
+    private fun callers(vararg kinds: ConfigurationDomainType) =
+        ApiLookupView.Callers(kinds.map { ExecutionScope.Configuration(setOf(it)) })
 
     private fun projectRegistrations(
         names: Iterable<String>,

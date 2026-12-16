@@ -80,8 +80,9 @@ internal object XMakeUsedArgumentValues {
 
         private fun matchesScopeOf(call: LuaFunctionCall): Boolean {
             val wanted = scopeName ?: return true
-            val actual = LookupContext.at(call).descriptionApiScopeKind?.toDescriptionKeywordOrNull()
-            return actual == null || actual == wanted
+            return LookupContext.at(call).anyScope { scope ->
+                scope.isScript || scope.descriptionApiScopeKind?.toDescriptionKeywordOrNull() == wanted
+            }
         }
     }
 }

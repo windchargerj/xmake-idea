@@ -2,7 +2,6 @@ package io.xmake.lang.xmake.analysis.resolution.member
 
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.classification.identifier.XMakeOverlayIdentifierClassification
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.context.domainState
 import io.xmake.lang.xmake.analysis.resolution.MemberCallKind
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
@@ -22,7 +21,7 @@ class XMakeMemberCallResolverTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         )
-        val context = ApiLookupView.fromState(identifier.domainState())
+        val context = identifier.domainState().lookupView
 
         val resolution = XMakeMemberCallResolver.resolveDirect(identifier, context)
 
@@ -43,7 +42,7 @@ class XMakeMemberCallResolverTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         )
-        val context = ApiLookupView.fromState(identifier.domainState())
+        val context = identifier.domainState().lookupView
 
         val resolution = XMakeMemberCallResolver.resolveDirect(identifier, context)
 

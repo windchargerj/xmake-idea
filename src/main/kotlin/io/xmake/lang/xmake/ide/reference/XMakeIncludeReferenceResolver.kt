@@ -13,7 +13,6 @@ import io.xmake.lang.xmake.analysis.context.domainState
 import io.xmake.lang.xmake.analysis.description.project.DESCRIPTION_INCLUDE_CALL_NAMES
 import io.xmake.lang.xmake.analysis.description.project.IncludeCallParser
 import io.xmake.lang.xmake.analysis.description.project.IncludePathResolver
-import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.language.source.FileIdentity
 
 internal object XMakeIncludeReferenceResolver {
@@ -79,10 +78,6 @@ internal object XMakeIncludeReferenceResolver {
         val call = PsiTreeUtil.getParentOfType(element, LuaFunctionCall::class.java, false)
             ?: return null
         if (call.calleeName !in DESCRIPTION_INCLUDE_CALL_NAMES) return null
-        val domain = call.domainState().domain
-        if (domain != DomainKind.DESCRIPTION && domain != DomainKind.CONFIGURATION) {
-            return null
-        }
-        return call
+        return call.takeIf { it.domainState().lookupView.allScopes { scope -> scope.isDescription || scope.isConfiguration } }
     }
 }

@@ -6,11 +6,10 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.lua.psi.LuaStatement
+import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.DomainRegion
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
-import io.xmake.lang.xmake.analysis.lookup.asLookupScope
-import io.xmake.lang.xmake.analysis.lookup.projectScopeKinds
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
@@ -19,16 +18,16 @@ import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 object LookupContext {
 
     internal fun at(element: PsiElement): ApiLookupView =
-        ApiLookupView.fromState(element.domainState())
+        element.domainState().lookupView
 
     internal fun at(file: PsiFile, offset: Int): ApiLookupView =
-        ApiLookupView.fromState(file.domainStateAt(offset))
+        file.domainStateAt(offset).lookupView
 
     /** In `target("core")`, resolve `target` in the parent even though its range includes the call. */
     internal fun forIdentifier(identifier: LuaIdentifier): ApiLookupView =
         identifier.withScopeSnapshot { file, snapshot ->
             val scopes = snapshot.fileScope
-            fun atPosition() = ApiLookupView.fromState(scopes.stateAt(identifier.textRange.startOffset))
+            fun atPosition() = scopes.stateAt(identifier.textRange.startOffset).lookupView
 
             if (!LuaIdentifierRoles.isFunctionCall(identifier)) return@withScopeSnapshot atPosition()
             val statement = PsiTreeUtil.getParentOfType(identifier, LuaStatement::class.java)
@@ -38,7 +37,7 @@ object LookupContext {
                 statementStart = statement.textRange.startOffset,
                 identifierOffset = identifier.textOffset,
                 regions = scopes.regions,
-                scopeKinds = projectScopeKinds(file.project),
+                scopeKinds = projectScopeKinds(file),
             ) ?: atPosition()
         }
 
@@ -69,6 +68,6 @@ object LookupContext {
         if (enclosing.none { it.openedHere() }) return null
 
         val parent = enclosing.firstOrNull { !it.openedHere() } ?: return ApiLookupView.DESCRIPTION_GLOBAL_ROOT
-        return parent.asLookupScope()
+        return parent.lookupView
     }
 }

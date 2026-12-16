@@ -2,6 +2,7 @@ package io.xmake.lang.xmake.analysis.context
 
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 import io.xmake.lang.xmake.analysis.lookup.DomainState
+import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
 
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
@@ -57,7 +58,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
         assertEquals(DomainKind.CONFIGURATION, state.domain)
         assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
         assertEquals(DomainRoot.Global, state.root)
-        assertEquals("a", DomainRegionCalls.declaredName(requireNotNull(DomainRegionCalls.opening(myFixture.file, requireNotNull(state.region)))))
+        assertEquals("a", DomainRegionCalls.declaredName(requireNotNull(DomainRegionCalls.opening(myFixture.file, state.region))))
         assertNoUnmatchedIssues()
     }
 
@@ -254,8 +255,8 @@ class XMakeScopeStateTest : XMakeTestCase() {
         val state = findIdentifier("set_kind").domainState()
         assertEquals(DomainKind.CONFIGURATION, state.domain)
         assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
-        assertEquals(0, state.region?.rangeStartOffset)
-        assertEquals(file.textLength, state.region?.rangeEndOffset)
+        assertEquals(0, state.region.rangeStartOffset)
+        assertEquals(file.textLength, state.region.rangeEndOffset)
         val issues = domainModelOf(file).issues
         assertTrue(issues.toString(), issues.isEmpty())
     }
@@ -503,6 +504,8 @@ class XMakeScopeStateTest : XMakeTestCase() {
             val merged = calls.last().domainState()
             assertEquals(DomainKind.CONFIGURATION, merged.domain)
             assertNull(merged.configurationType)
+            val configuration = merged.lookupView.primary as ExecutionScope.Configuration
+            assertEquals(setOf(target, option), configuration.possibleKinds)
             assertEquals(DomainKind.DESCRIPTION, findIdentifier("cleared").domainState().domain)
             assertNoUnmatchedIssues()
         }
@@ -553,7 +556,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
             assertEquals(name, ConfigurationDomainType.TARGET, state.configurationType)
         }
         val saved = findIdentifier("set_kind").domainState()
-        assertEquals(0, saved.region?.rangeStartOffset)
+        assertEquals(0, saved.region.rangeStartOffset)
         assertEquals(file.text.lastIndexOf("namespace_end"), model.issues.single().location?.rangeStartOffset)
     }
 

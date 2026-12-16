@@ -2,6 +2,7 @@ package io.xmake.lang.xmake.analysis.catalog
 
 import io.xmake.lang.xmake.analysis.lookup.ApiContextualAvailability
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
@@ -56,7 +57,7 @@ internal class ProjectApiModelIndex private constructor(private val models: List
             .mapTo(mutableSetOf(), ApiModel::name)
 
     fun availableTopLevelCallables(context: ApiLookupView): List<ApiModel> {
-        val candidates = context.scopes().flatMap(::topLevelCandidatesIn).distinct()
+        val candidates = context.possibleScopes.flatMap(::topLevelCandidatesIn).distinct()
         return candidates.filter { candidate ->
             ApiContextualAvailability.isAvailable(candidate, context) &&
                 // Existing calls to deprecated aliases still resolve, but completion omits them.
@@ -64,7 +65,7 @@ internal class ProjectApiModelIndex private constructor(private val models: List
         }
     }
 
-    private fun topLevelCandidatesIn(scope: ApiLookupView): List<ApiModel> =
+    private fun topLevelCandidatesIn(scope: ExecutionScope): List<ApiModel> =
         when (scope.domain) {
             DomainKind.DESCRIPTION, DomainKind.CONFIGURATION -> buildList {
                 addAll(entriesOfType(ApiType.DescriptionApi.GlobalInterface))
@@ -112,10 +113,11 @@ internal class ProjectApiModelIndex private constructor(private val models: List
 
     fun scriptBuiltinModulePaths(): Set<String> = scriptBuiltinModules
 
-    fun visibleBuiltinModulePaths(context: ApiLookupView): Set<String> = when (context.domain) {
-        DomainKind.SCRIPT -> scriptBuiltinModulePaths()
-        DomainKind.DESCRIPTION, DomainKind.CONFIGURATION -> descriptionBuiltinModulePaths()
-        DomainKind.UNKNOWN -> emptySet()
+    fun visibleBuiltinModulePaths(context: ApiLookupView): Set<String> = when {
+        context.hasScriptScope && context.includesEnvironmentBindings -> scriptBuiltinModules + descriptionBuiltinModules
+        context.hasScriptScope -> scriptBuiltinModules
+        context.includesEnvironmentBindings -> descriptionBuiltinModules
+        else -> emptySet()
     }
 
     fun isBuiltinModule(modulePath: String, context: ApiLookupView): Boolean =
@@ -130,7 +132,11 @@ internal class ProjectApiModelIndex private constructor(private val models: List
     }
 
     fun visibleChildModules(parentPath: String, context: ApiLookupView): List<String> {
-        val visibleModules = if (context.isScript) scriptModules else visibleBuiltinModulePaths(context)
+        val visibleModules = when {
+            context.hasScriptScope && context.includesEnvironmentBindings -> scriptModules + descriptionBuiltinModules
+            context.hasScriptScope -> scriptModules
+            else -> visibleBuiltinModulePaths(context)
+        }
         return ModulePathUtils.childModules(visibleModules, parentPath)
     }
 

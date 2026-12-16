@@ -1,12 +1,11 @@
 package io.xmake.lang.xmake.analysis.catalog
 
-import io.xmake.lang.xmake.analysis.lookup.projectScopeKinds
 
 import io.xmake.lang.xmake.analysis.lookup.ApiContextualAvailability
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
 import io.xmake.lang.xmake.catalog.api.ApiType
-import io.xmake.lang.xmake.catalog.api.DomainKind
+import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
 import io.xmake.lang.xmake.catalog.buildProjectApiIndex
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.script.modules.ModulePath
@@ -64,7 +63,7 @@ class ProjectApiModelIndexDescriptionDomainTest : TestCase() {
 
     fun testUnknownLookupViewHasNoAvailableCatalogSurface() {
         val lookup = buildProjectApiIndex(XMakeApis())
-        val context = ApiLookupView(DomainKind.UNKNOWN)
+        val context = ApiLookupView.Direct(ExecutionScope.Unknown)
 
         assertTrue(lookup.availableTopLevelCallables(context).isEmpty())
         assertTrue(lookup.visibleBuiltinModulePaths(context).isEmpty())

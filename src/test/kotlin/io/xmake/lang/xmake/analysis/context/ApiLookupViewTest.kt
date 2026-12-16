@@ -4,8 +4,10 @@ import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.DomainEvidenceSource
 import io.xmake.lang.xmake.analysis.lookup.DomainRegion
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
+import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
 
 import io.xmake.lang.xmake.catalog.api.DomainKind
+import io.xmake.lang.xmake.ide.completion.candidates.XMakeApiCompletionSource
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.language.source.FileIdentity
 import io.xmake.lang.xmake.language.source.SemanticLocation
@@ -13,18 +15,15 @@ import junit.framework.TestCase
 
 class ApiLookupViewTest : TestCase() {
 
-    fun testWithDomainPreservesRoot() {
-        val context = ApiLookupView.configuration(
-            ConfigurationDomainType.TARGET,
-            DomainRoot.Namespace(name = "demo")
-        )
+    fun testScriptCompletionPreservesRootWithoutInheritingOtherCallers() {
+        val root = DomainRoot.Namespace("demo")
+        val view = ApiLookupView.Callers(listOf(ExecutionScope.Script(root), ExecutionScope.Description()))
+        val script = XMakeApiCompletionSource.instanceCompletionView(view)
 
-        val scriptContext = context.withDomain(DomainKind.SCRIPT)
-
-        assertEquals(DomainKind.SCRIPT, scriptContext.domain)
-        assertEquals(context.root, scriptContext.root)
-        assertTrue(scriptContext.callingScopes.isEmpty())
-        assertEquals(listOf(scriptContext), scriptContext.scopes())
+        assertEquals(DomainKind.SCRIPT, script.primary.domain)
+        assertEquals(root, script.primary.root)
+        assertEquals(listOf(ExecutionScope.Script(root)), script.possibleScopes)
+        assertFalse(script.includesEnvironmentBindings)
     }
 
     fun testLookupContextForStructuralEntryUsesParentRegion() {
@@ -47,9 +46,9 @@ class ApiLookupViewTest : TestCase() {
             regions = regions,
         )
 
-        assertEquals(DomainKind.DESCRIPTION, view?.domain)
-        assertEquals(DomainRoot.Global, view?.root)
-        assertNull(view?.configurationType)
+        assertEquals(DomainKind.DESCRIPTION, view?.primary?.domain)
+        assertEquals(DomainRoot.Global, view?.primary?.root)
+        assertNull(view?.primary?.configurationType)
     }
 
     /** The file ends where its last region does, and an identifier at that offset is still
@@ -74,7 +73,7 @@ class ApiLookupViewTest : TestCase() {
             regions = regions,
         )
 
-        assertEquals(DomainKind.DESCRIPTION, view?.domain)
+        assertEquals(DomainKind.DESCRIPTION, view?.primary?.domain)
     }
 
     fun testLookupContextForNestedStructuralEntryUsesContainingConfigurationRegion() {
@@ -105,8 +104,8 @@ class ApiLookupViewTest : TestCase() {
             regions = regions,
         )
 
-        assertEquals(DomainKind.CONFIGURATION, view?.domain)
-        assertEquals(ConfigurationDomainType.TARGET, view?.configurationType)
+        assertEquals(DomainKind.CONFIGURATION, view?.primary?.domain)
+        assertEquals(ConfigurationDomainType.TARGET, view?.primary?.configurationType)
     }
 
     fun testLookupContextForNonStructuralEntryReturnsNull() {
@@ -133,9 +132,12 @@ class ApiLookupViewTest : TestCase() {
         DomainRegion(
             id = id,
             location = SemanticLocation(fileIdentity, offset = start, rangeStartOffset = start, rangeEndOffset = end),
-            domain = domain,
-            configurationType = configurationType,
-            root = root,
+            lookupView = when (domain) {
+                DomainKind.DESCRIPTION -> ApiLookupView.Direct(ExecutionScope.Description(root))
+                DomainKind.CONFIGURATION -> ApiLookupView.configuration(requireNotNull(configurationType), root)
+                DomainKind.SCRIPT -> ApiLookupView.Direct(ExecutionScope.Script(root))
+                DomainKind.UNKNOWN -> ApiLookupView.Direct(ExecutionScope.Unknown)
+            },
             evidenceSource = DomainEvidenceSource.PARSED
         )
 

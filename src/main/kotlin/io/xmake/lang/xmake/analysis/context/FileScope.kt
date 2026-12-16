@@ -1,9 +1,11 @@
 package io.xmake.lang.xmake.analysis.context
 
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.DomainEvidenceSource
 import io.xmake.lang.xmake.analysis.lookup.DomainRegion
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 import io.xmake.lang.xmake.analysis.lookup.DomainState
+import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeIssue
 import io.xmake.lang.xmake.language.source.FileIdentity
@@ -41,8 +43,7 @@ data class FileScope(
             ?: DomainRegion(
                 id = "${fileIdentity.value}:$offset:$offset",
                 location = null,
-                domain = DomainKind.DESCRIPTION,
-                root = DomainRoot.Unknown,
+                lookupView = ApiLookupView.Direct(ExecutionScope.Description(DomainRoot.Unknown)),
                 evidenceSource = DomainEvidenceSource.PARSED
             )
 

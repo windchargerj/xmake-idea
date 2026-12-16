@@ -243,7 +243,7 @@ class PsiDomainContextQueryTest : XMakeTestCase() {
         assertDomain(findFunctionCallIdentifier("set_project"), DomainKind.DESCRIPTION)
         val state = findFunctionCallIdentifier("set_kind").domainState()
         assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
-        assertEquals(file.text.indexOf("target(\"demo\")"), state.region?.rangeStartOffset)
+        assertEquals(file.text.indexOf("target(\"demo\")"), state.region.rangeStartOffset)
     }
 
     fun testEmptyTargetNameUsesRecoveryRegion() {

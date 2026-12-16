@@ -5,7 +5,7 @@ import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 
 import io.xmake.lang.xmake.catalog.api.ApiModel
-import io.xmake.lang.xmake.catalog.api.DomainKind
+import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
 import io.xmake.lang.xmake.catalog.buildProjectApiIndex
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.project.language.XMakeApis
@@ -182,7 +182,7 @@ class ApiAvailabilityAnswersTest : TestCase() {
     private fun named(fullName: String): ApiModel =
         requireNotNull(buildProjectApiIndex(XMakeApis()).findByFullName(fullName)) { fullName }
 
-    private fun namespaceRoot() = ApiLookupView(domain = DomainKind.DESCRIPTION, root = DomainRoot.Namespace(null))
+    private fun namespaceRoot() = ApiLookupView.Direct(ExecutionScope.Description(DomainRoot.Namespace(null)))
 
     private fun isAvailable(api: ApiModel, context: ApiLookupView) =
         ApiContextualAvailability.isAvailable(api, context)

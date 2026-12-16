@@ -7,7 +7,6 @@ import io.xmake.lang.xmake.analysis.imports.syntax.PsiAddImport
 import io.xmake.lang.xmake.analysis.imports.syntax.PsiImport
 import io.xmake.lang.xmake.analysis.imports.syntax.PsiModuleImport
 import io.xmake.lang.xmake.analysis.lookup.DomainRegion
-import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.language.XMakeFile
 
 internal object ImportDeclarationReachability {
@@ -33,7 +32,7 @@ internal object ImportDeclarationReachability {
         if (call.textRange.endOffset > lookupOffset) return false
 
         val state = call.domainState()
-        return state.domain == DomainKind.SCRIPT && state.region?.contains(place.textOffset) == true
+        return state.lookupView.hasScriptScope && state.region.contains(place.textOffset)
     }
 
     // add_imports configures a scope and can follow the hook. At the root it applies to targets.
@@ -42,7 +41,7 @@ internal object ImportDeclarationReachability {
         if (targetDomainType != place.enclosingConfigurationRegion()?.configurationType) return false
 
         val state = call.domainState()
-        return state.root == place.domainState().root && state.region?.contains(place.textOffset) == true
+        return state.root == place.domainState().root && state.region.contains(place.textOffset)
     }
 
     private fun DomainRegion.contains(offset: Int): Boolean {

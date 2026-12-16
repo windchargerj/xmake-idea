@@ -15,10 +15,11 @@ import io.xmake.lang.lua.psi.shape.LuaCallArgumentKind
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
 import io.xmake.lang.xmake.analysis.location.semanticFileIdentity
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.DomainEvidenceSource
 import io.xmake.lang.xmake.analysis.lookup.DomainRegion
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
-import io.xmake.lang.xmake.catalog.api.DomainKind
+import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
@@ -70,8 +71,7 @@ internal object XMakePsiDomainInterpreter {
         private fun globalRegion() = DomainRegion(
             id = stableRegionId(fileIdentity, 0, file.textLength, "PARSED", "description", "global"),
             location = fileIdentity.toSemanticLocation(0, file.textLength),
-            domain = DomainKind.DESCRIPTION,
-            root = DomainRoot.Global,
+            lookupView = ApiLookupView.DESCRIPTION_GLOBAL_ROOT,
             evidenceSource = DomainEvidenceSource.PARSED
         )
 
@@ -248,8 +248,7 @@ internal object XMakePsiDomainInterpreter {
                     fileIdentity, range.startOffset, range.endOffset, "PARSED", "script", namespaceRoot.stableIdPart()
                 ),
                 location = fileIdentity.toSemanticLocation(range.startOffset, range.endOffset),
-                domain = DomainKind.SCRIPT,
-                root = namespaceRoot,
+                lookupView = ApiLookupView.Direct(ExecutionScope.Script(namespaceRoot)),
                 evidenceSource = DomainEvidenceSource.PARSED
             )
             walkChildren(block, WalkMode.SCRIPT)
@@ -346,8 +345,7 @@ internal object XMakePsiDomainInterpreter {
                     ?: DomainRegion(
                         id = stableRegionId(fileIdentity, "branch", start, endOffset, namespaceRoot.stableIdPart()),
                         location = fileIdentity.toSemanticLocation(start, endOffset),
-                        domain = DomainKind.DESCRIPTION,
-                        root = namespaceRoot,
+                        lookupView = ApiLookupView.Direct(ExecutionScope.Description(namespaceRoot)),
                         evidenceSource = DomainEvidenceSource.PARSED
                     )
             }
@@ -370,9 +368,7 @@ internal object XMakePsiDomainInterpreter {
                     "configuration:${kindNames.joinToString("|")}", namespaceRoot.stableIdPart()
                 ),
                 location = fileIdentity.toSemanticLocation(start, end),
-                domain = DomainKind.CONFIGURATION,
-                configurationType = possibleKinds.singleOrNull(),
-                root = namespaceRoot,
+                lookupView = ApiLookupView.Direct(ExecutionScope.Configuration(possibleKinds, namespaceRoot)),
                 evidenceSource = source
             )
         }
@@ -388,8 +384,7 @@ internal object XMakePsiDomainInterpreter {
             return DomainRegion(
                 id = stableRegionId(fileIdentity, "namespace", startOffset, end, "PARSED", "description", namespace.stableIdPart()),
                 location = fileIdentity.toSemanticLocation(startOffset, end),
-                domain = DomainKind.DESCRIPTION,
-                root = namespace,
+                lookupView = ApiLookupView.Direct(ExecutionScope.Description(namespace)),
                 evidenceSource = DomainEvidenceSource.PARSED
             )
         }

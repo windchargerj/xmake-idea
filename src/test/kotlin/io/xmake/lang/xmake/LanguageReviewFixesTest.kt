@@ -20,6 +20,7 @@ import io.xmake.lang.xmake.analysis.context.XMakeCallbackRoles
 import io.xmake.lang.xmake.analysis.description.project.DescriptionFiles
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations
 import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.DomainEvidenceSource
 import io.xmake.lang.xmake.analysis.query.IdentifierSemanticQuery
 import io.xmake.lang.xmake.analysis.query.reference.ReferenceTarget
@@ -53,12 +54,12 @@ class LanguageReviewFixesTest : XMakeTestCase() {
 
         val regions = file.xmakeScopes().regions
         assertTrue(regions.isNotEmpty())
-        val functionScopes = regions.filter { it.callingScopes.isNotEmpty() }
+        val functionScopes = regions.filter { it.lookupView is ApiLookupView.Callers }
         assertTrue("Expected a local function with calling scopes", functionScopes.isNotEmpty())
         assertTrue(
             "Mutual local functions must settle on both scopes",
             functionScopes.any { region ->
-                region.callingScopes.map { it.domain }.toSet() == setOf(DomainKind.CONFIGURATION, DomainKind.SCRIPT)
+                region.lookupView.possibleScopes.map { it.domain }.toSet() == setOf(DomainKind.CONFIGURATION, DomainKind.SCRIPT)
             }
         )
     }
@@ -76,7 +77,7 @@ class LanguageReviewFixesTest : XMakeTestCase() {
             val file = configureXMakeLua(sharedFunction + "\n" + order.joinToString("\n"))
             val addDeps = file.identifiersNamed("add_deps").first()
             val context = LookupContext.forIdentifier(addDeps)
-            return context.scopes().map { it.domain to it.configurationType?.toDescriptionKeywordOrNull() }
+            return context.possibleScopes.map { it.domain to it.configurationType?.toDescriptionKeywordOrNull() }
         }
 
         val targetFirst = scopeOf(listOf(target, option))
