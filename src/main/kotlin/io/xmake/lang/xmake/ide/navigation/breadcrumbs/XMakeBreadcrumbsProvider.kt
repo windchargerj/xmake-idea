@@ -68,7 +68,7 @@ class XMakeBreadcrumbsProvider : BreadcrumbsProvider {
         // A recovered region can guide parent lookup, but an uncertain call gets no crumb.
         val name = (classifyGlobalCall(call) as? LuaGlobalCall.Direct)?.name ?: return null
         val kind = when (val structural = call.scopeCallByName(name)) {
-            is DescriptionScopeCall.ConfigurationEntry -> structural.type.toDescriptionKeyword()
+            is DescriptionScopeCall.ConfigurationEntry -> structural.scopeKind.toDescriptionKeyword()
             DescriptionScopeCall.NamespaceEntry -> DescriptionScopeCallClassifier.NAMESPACE_ENTRY_NAME
             else -> null
         }

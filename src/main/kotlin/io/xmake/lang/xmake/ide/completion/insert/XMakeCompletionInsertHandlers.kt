@@ -15,7 +15,7 @@ import io.xmake.lang.xmake.analysis.arguments.XMakeApiSignatures
 import io.xmake.lang.xmake.analysis.context.domainStateAt
 import io.xmake.lang.xmake.analysis.lookup.namespaceDepth
 import io.xmake.lang.xmake.catalog.api.DomainKind
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 import io.xmake.lang.xmake.description.scope.toDescriptionEndKeywordOrNull
@@ -102,7 +102,7 @@ object XMakeCompletionInsertHandlers {
         val depth = namespaceDepth(state.root)
         val indent = indentString(file, depth)
         val bodyIndent = indentString(file, depth + 1)
-        val currentEnd = state.configurationType?.toDescriptionEndKeywordOrNull()
+        val currentEnd = state.configurationScopeKind?.toDescriptionEndKeywordOrNull()
         val closing = if (DescriptionScopeCallClassifier.classify(keyword) is DescriptionScopeCall.NamespaceEntry) {
             DescriptionScopeCallClassifier.NAMESPACE_END_NAME
         } else {
@@ -134,8 +134,8 @@ object XMakeCompletionInsertHandlers {
     private fun InsertionContext.insertCallback(keyword: String) {
         if (completionChar == '(') setAddCompletionChar(false)
         val lineStart = lineStart()
-        val scope = file.domainStateAt(lineStart).configurationType
-        val receiver = receiverParameters(keyword, scope)
+        val scopeKind = file.domainStateAt(lineStart).configurationScopeKind
+        val receiver = receiverParameters(keyword, scopeKind)
         val header = "$keyword(function ($receiver)"
         if (hasOnlyIndentBefore(lineStart)) {
             val indent = document.charsSequence.subSequence(lineStart, startOffset).toString()
@@ -146,18 +146,18 @@ object XMakeCompletionInsertHandlers {
         }
     }
 
-    private fun receiverParameters(keyword: String, scope: ConfigurationDomainType?): String {
+    private fun receiverParameters(keyword: String, scopeKind: ConfigurationScopeKind?): String {
         val signatures = buildList {
-            scope?.toDescriptionKeywordOrNull()?.let { add("$it.$keyword") }
+            scopeKind?.toDescriptionKeywordOrNull()?.let { add("$it.$keyword") }
             // Rule hooks share target signatures unless they provide their own.
-            if (scope == ConfigurationDomainType.RULE) add("target.$keyword")
+            if (scopeKind == ConfigurationScopeKind.RULE) add("target.$keyword")
             add(keyword)
         }
         XMakeApiSignatures.callbackReceivers(signatures)?.let { return it }
-        return when (scope) {
-            ConfigurationDomainType.TARGET, ConfigurationDomainType.RULE -> "target"
-            ConfigurationDomainType.OPTION -> "option"
-            ConfigurationDomainType.PACKAGE -> "package"
+        return when (scopeKind) {
+            ConfigurationScopeKind.TARGET, ConfigurationScopeKind.RULE -> "target"
+            ConfigurationScopeKind.OPTION -> "option"
+            ConfigurationScopeKind.PACKAGE -> "package"
             else -> ""
         }
     }

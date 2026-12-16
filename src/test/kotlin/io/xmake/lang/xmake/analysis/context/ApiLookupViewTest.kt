@@ -5,15 +5,32 @@ import io.xmake.lang.xmake.analysis.lookup.DomainEvidenceSource
 import io.xmake.lang.xmake.analysis.lookup.DomainRegion
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
-
 import io.xmake.lang.xmake.catalog.api.DomainKind
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.ide.completion.candidates.XMakeApiCompletionSource
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.language.source.FileIdentity
 import io.xmake.lang.xmake.language.source.SemanticLocation
 import junit.framework.TestCase
 
 class ApiLookupViewTest : TestCase() {
+
+    fun testTargetAndOptionShareTheConfigurationDomainButHaveDistinctScopeKinds() {
+        val target = ApiLookupView.configuration(scopeKind = ConfigurationScopeKind.TARGET).primary
+        val option = ApiLookupView.configuration(scopeKind = ConfigurationScopeKind.OPTION).primary
+
+        assertEquals(DomainKind.CONFIGURATION, target.domain)
+        assertEquals(DomainKind.CONFIGURATION, option.domain)
+        assertEquals(ConfigurationScopeKind.TARGET, target.configurationScopeKind)
+        assertEquals(ConfigurationScopeKind.OPTION, option.configurationScopeKind)
+    }
+
+    fun testDescriptionRootUsesTargetApisWithoutEnteringAConfigurationScope() {
+        val root = ApiLookupView.DESCRIPTION_GLOBAL_ROOT
+
+        assertEquals(DomainKind.DESCRIPTION, root.primary.domain)
+        assertNull(root.primary.configurationScopeKind)
+        assertEquals(ConfigurationScopeKind.TARGET, root.commonDescriptionApiScopeKind)
+    }
 
     fun testScriptCompletionPreservesRootWithoutInheritingOtherCallers() {
         val root = DomainRoot.Namespace("demo")
@@ -35,7 +52,7 @@ class ApiLookupViewTest : TestCase() {
                 end = 50,
                 domain = DomainKind.CONFIGURATION,
                 root = DomainRoot.Global,
-                configurationType = ConfigurationDomainType.TARGET
+                configurationScopeKind = ConfigurationScopeKind.TARGET
             )
         )
 
@@ -48,7 +65,7 @@ class ApiLookupViewTest : TestCase() {
 
         assertEquals(DomainKind.DESCRIPTION, view?.primary?.domain)
         assertEquals(DomainRoot.Global, view?.primary?.root)
-        assertNull(view?.primary?.configurationType)
+        assertNull(view?.primary?.configurationScopeKind)
     }
 
     /** The file ends where its last region does, and an identifier at that offset is still
@@ -62,7 +79,7 @@ class ApiLookupViewTest : TestCase() {
                 end = 100,
                 domain = DomainKind.CONFIGURATION,
                 root = DomainRoot.Global,
-                configurationType = ConfigurationDomainType.TARGET
+                configurationScopeKind = ConfigurationScopeKind.TARGET
             )
         )
 
@@ -85,7 +102,7 @@ class ApiLookupViewTest : TestCase() {
                 end = 80,
                 domain = DomainKind.CONFIGURATION,
                 root = DomainRoot.Global,
-                configurationType = ConfigurationDomainType.TARGET
+                configurationScopeKind = ConfigurationScopeKind.TARGET
             ),
             region(
                 id = "option",
@@ -93,7 +110,7 @@ class ApiLookupViewTest : TestCase() {
                 end = 40,
                 domain = DomainKind.CONFIGURATION,
                 root = DomainRoot.Global,
-                configurationType = ConfigurationDomainType.OPTION
+                configurationScopeKind = ConfigurationScopeKind.OPTION
             )
         )
 
@@ -105,7 +122,7 @@ class ApiLookupViewTest : TestCase() {
         )
 
         assertEquals(DomainKind.CONFIGURATION, view?.primary?.domain)
-        assertEquals(ConfigurationDomainType.TARGET, view?.primary?.configurationType)
+        assertEquals(ConfigurationScopeKind.TARGET, view?.primary?.configurationScopeKind)
     }
 
     fun testLookupContextForNonStructuralEntryReturnsNull() {
@@ -127,14 +144,14 @@ class ApiLookupViewTest : TestCase() {
         end: Int,
         domain: DomainKind,
         root: DomainRoot,
-        configurationType: ConfigurationDomainType? = null
+        configurationScopeKind: ConfigurationScopeKind? = null
     ): DomainRegion =
         DomainRegion(
             id = id,
             location = SemanticLocation(fileIdentity, offset = start, rangeStartOffset = start, rangeEndOffset = end),
             lookupView = when (domain) {
                 DomainKind.DESCRIPTION -> ApiLookupView.Direct(ExecutionScope.Description(root))
-                DomainKind.CONFIGURATION -> ApiLookupView.configuration(requireNotNull(configurationType), root)
+                DomainKind.CONFIGURATION -> ApiLookupView.configuration(requireNotNull(configurationScopeKind), root)
                 DomainKind.SCRIPT -> ApiLookupView.Direct(ExecutionScope.Script(root))
                 DomainKind.UNKNOWN -> ApiLookupView.Direct(ExecutionScope.Unknown)
             },

@@ -14,7 +14,7 @@ import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.CrossDomainVisibleInterfaces
 import io.xmake.lang.xmake.analysis.project.xmakeApi
 import io.xmake.lang.xmake.catalog.api.ApiType
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 import io.xmake.lang.xmake.description.scope.ScopeTableKeys
@@ -25,14 +25,14 @@ internal sealed interface XMakeCallbackRole {
     /** The direct body of a configuration entry or namespace call, `target("demo", function ...)`. */
     data class DescriptionBody(
         val call: LuaFunctionCall,
-        val scopeKind: ConfigurationDomainType?,
+        val scopeKind: ConfigurationScopeKind?,
     ) : XMakeCallbackRole
 
     /** A script hook registered directly or as a scope-table field. */
     data class ScriptHook(
         val hookName: String,
         val anchor: LuaFunctionCall,
-        val registrationScopeKind: ConfigurationDomainType?,
+        val registrationScopeKind: ConfigurationScopeKind?,
     ) : XMakeCallbackRole
 
     data class PlainFunction(val call: LuaFunctionCall?, val ignoredByEntry: Boolean = false) : XMakeCallbackRole
@@ -125,7 +125,7 @@ internal object XMakeCallbackRoles {
     private fun scriptHookApiName(
         project: Project,
         key: String,
-        scopeKind: ConfigurationDomainType,
+        scopeKind: ConfigurationScopeKind,
     ): String? {
         if (isScriptRegistration(key)) return key
 
@@ -143,11 +143,11 @@ internal object XMakeCallbackRoles {
         }
     }
 
-    private fun scopeApiNames(project: Project, scopeKind: ConfigurationDomainType): Set<String> =
+    private fun scopeApiNames(project: Project, scopeKind: ConfigurationScopeKind): Set<String> =
         project.xmakeApi.availableTopLevelCallables(ApiLookupView.configuration(scopeKind))
             .filter { model ->
                 model.type is ApiType.DescriptionApi.ConfigurationItem &&
-                    model.configurationDomainType == scopeKind
+                    model.configurationScopeKind == scopeKind
             }
             .mapTo(linkedSetOf()) { it.name }
 }

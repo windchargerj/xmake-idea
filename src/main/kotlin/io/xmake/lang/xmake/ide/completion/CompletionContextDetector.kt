@@ -180,7 +180,7 @@ private class CallArguments(private val site: CompletionSite, private val projec
     private fun resolveScopeTableContext(scopeTable: ScopeTable): CompletionContext? {
         val fields = scopeTable.fields
         val apis = project.xmakeApi
-            .availableTopLevelCallables(ApiLookupView.configuration(scopeTable.type))
+            .availableTopLevelCallables(ApiLookupView.configuration(scopeTable.scopeKind))
         val field = when (val slot = fields.slotAt(offset)) {
             is TableFields.Slot.Key ->
                 return CompletionContext.ScopeTableKey(scopeTable, fields.keysExcept(slot.typed), apis)
@@ -192,7 +192,7 @@ private class CallArguments(private val site: CompletionSite, private val projec
         val token = argumentToken ?: return null
         val value = field.children.last { it is LuaExpression }
         if (value.text.trim() != token.node.text) return null
-        val scopeName = scopeTable.type.toDescriptionKeyword()
+        val scopeName = scopeTable.scopeKind.toDescriptionKeyword()
         return token.apiArgument(apiName, 0, scopeName, surface?.scopeApiType(scopeName, apiName))
     }
 

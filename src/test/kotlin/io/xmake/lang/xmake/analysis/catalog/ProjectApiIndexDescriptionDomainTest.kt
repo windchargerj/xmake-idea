@@ -5,7 +5,7 @@ import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 
 class ProjectApiIndexDescriptionDomainTest : XMakeTestCase() {
 
@@ -14,17 +14,17 @@ class ProjectApiIndexDescriptionDomainTest : XMakeTestCase() {
 
         assertEquals(
             1,
-            lookup.configurationItems(ConfigurationDomainType.OPTION).count { it.name == "add_includedirs" })
+            lookup.configurationItems(ConfigurationScopeKind.OPTION).count { it.name == "add_includedirs" })
         assertEquals(
             1,
-            lookup.configurationItems(ConfigurationDomainType.TOOLCHAIN).count { it.name == "add_linkdirs" })
+            lookup.configurationItems(ConfigurationScopeKind.TOOLCHAIN).count { it.name == "add_linkdirs" })
     }
 
     fun testDescriptionAvailabilitySamplesStayAligned() {
         val lookup = project.testProjectApiIndex()
 
         val globalNames = lookup.availableNames(ApiLookupView.DESCRIPTION_GLOBAL_ROOT)
-        val targetDomainNames = lookup.availableNames(ApiLookupView.configuration(ConfigurationDomainType.TARGET))
+        val targetDomainNames = lookup.availableNames(ApiLookupView.configuration(ConfigurationScopeKind.TARGET))
 
         assertContainsNames(globalNames, listOf("set_project", "target", "add_files"))
         assertContainsNames(
@@ -68,7 +68,7 @@ class ProjectApiIndexDescriptionDomainTest : XMakeTestCase() {
         val lookup = project.testProjectApiIndex()
 
         val globalNames = lookup.availableNames(ApiLookupView.DESCRIPTION_GLOBAL_ROOT)
-        val targetDomainNames = lookup.availableNames(ApiLookupView.configuration(ConfigurationDomainType.TARGET))
+        val targetDomainNames = lookup.availableNames(ApiLookupView.configuration(ConfigurationScopeKind.TARGET))
         val rootOnlyGlobalApis = setOf(
             "set_project",
             "set_config",
@@ -87,7 +87,7 @@ class ProjectApiIndexDescriptionDomainTest : XMakeTestCase() {
         val namespaceNames = lookup.availableTopLevelCallables(
             ApiLookupView.Direct(ExecutionScope.Description(DomainRoot.Namespace(name = "demo")))
         ).map { it.name }.toSet()
-        val packageNames = lookup.availableNames(ApiLookupView.configuration(ConfigurationDomainType.PACKAGE))
+        val packageNames = lookup.availableNames(ApiLookupView.configuration(ConfigurationScopeKind.PACKAGE))
 
         assertContainsNames(globalNames, listOf("add_defines", "add_files"))
         assertContainsNames(namespaceNames, listOf("set_kind"))
@@ -96,17 +96,17 @@ class ProjectApiIndexDescriptionDomainTest : XMakeTestCase() {
 
     fun testUnknownConfigurationDomainFailsClosed() {
         val lookup = project.testProjectApiIndex()
-        val names = lookup.availableNames(ApiLookupView.configuration(ConfigurationDomainType.UNKNOWN))
+        val names = lookup.availableNames(ApiLookupView.configuration(ConfigurationScopeKind.UNKNOWN))
 
-        assertTrue(lookup.configurationItems(ConfigurationDomainType.UNKNOWN).isEmpty())
+        assertTrue(lookup.configurationItems(ConfigurationScopeKind.UNKNOWN).isEmpty())
         assertDoesNotContainNames(names, listOf("add_files", "option_end", "set_default"))
     }
 
     fun testDescriptionBuiltinHelpersAreAvailableInConfigurationDomains() {
         val lookup = project.testProjectApiIndex()
 
-        val packageDomainNames = lookup.availableNames(ApiLookupView.configuration(ConfigurationDomainType.PACKAGE))
-        val targetDomainNames = lookup.availableNames(ApiLookupView.configuration(ConfigurationDomainType.TARGET))
+        val packageDomainNames = lookup.availableNames(ApiLookupView.configuration(ConfigurationScopeKind.PACKAGE))
+        val targetDomainNames = lookup.availableNames(ApiLookupView.configuration(ConfigurationScopeKind.TARGET))
 
         assertContainsNames(packageDomainNames, listOf("ipairs", "pairs", "format", "print"))
         assertContainsNames(targetDomainNames, listOf("get_config", "has_package"))

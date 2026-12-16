@@ -30,7 +30,7 @@ internal object ConfigurationEntryCallParser {
     ): XMakeConfigurationEntryCall =
         XMakeConfigurationEntryCall(
             functionName = functionName,
-            scopeKind = entry.type,
+            scopeKind = entry.scopeKind,
             nameArgument = parseNameArgument(functionCall),
             bodyShape = parseBodyShape(functionCall)
         )

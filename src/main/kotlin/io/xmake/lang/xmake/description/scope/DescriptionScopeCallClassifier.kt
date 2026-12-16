@@ -6,10 +6,10 @@ object DescriptionScopeCallClassifier {
     const val NAMESPACE_ENTRY_NAME = "namespace"
     const val NAMESPACE_END_NAME = "namespace_end"
 
-    private val configurationEntries: Map<String, ConfigurationDomainType> =
-        ConfigurationDomainType.builtins.associateBy { it.toDescriptionKeyword() }
+    private val configurationEntries: Map<String, ConfigurationScopeKind> =
+        ConfigurationScopeKind.builtins.associateBy { it.toDescriptionKeyword() }
 
-    private val configurationEnds: Map<String, ConfigurationDomainType> =
+    private val configurationEnds: Map<String, ConfigurationScopeKind> =
         configurationEntries.mapKeys { (keyword, _) -> "${keyword}_end" }
 
     val structuralEntryNames: Set<String> =
@@ -56,16 +56,16 @@ object DescriptionScopeCallClassifier {
     ): DescriptionScopeCall? {
         if (scopeKinds.isEmpty()) return null
         if (isModelledCustomScopeKind(name) && name in scopeKinds) {
-            return DescriptionScopeCall.ConfigurationEntry(ConfigurationDomainType.Custom(name))
+            return DescriptionScopeCall.ConfigurationEntry(ConfigurationScopeKind.Custom(name))
         }
         if (!name.endsWith("_end")) return null
         val base = name.removeSuffix("_end")
         if (!isModelledCustomScopeKind(base) || base !in scopeKinds) return null
-        return DescriptionScopeCall.ConfigurationEnd(ConfigurationDomainType.Custom(base))
+        return DescriptionScopeCall.ConfigurationEnd(ConfigurationScopeKind.Custom(base))
     }
 
     private fun isModelledCustomScopeKind(kind: String): Boolean =
         kind.isNotBlank() &&
             kind !in configurationEntries &&
-            kind !in ConfigurationDomainType.unmodelledScopeKinds
+            kind !in ConfigurationScopeKind.unmodelledScopeKinds
 }

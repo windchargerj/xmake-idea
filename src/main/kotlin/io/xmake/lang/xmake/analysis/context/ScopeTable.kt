@@ -4,13 +4,13 @@ import com.intellij.psi.PsiElement
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
 import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.XMakeConfigurationEntryCall
 
 /** A scope given as a table, `option("fast", {showmenu = true})`. xmake reads every key as one
  *  API of the scope and stops on a key no API answers to (`interpreter:api_register_scope`). */
 data class ScopeTable(
-    val type: ConfigurationDomainType,
+    val scopeKind: ConfigurationScopeKind,
     val name: String?,
     val fields: TableFields,
 ) {

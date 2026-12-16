@@ -4,7 +4,7 @@ import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 import io.xmake.lang.xmake.catalog.api.DomainKind
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.analysis.context.LookupContext
 
 /**
@@ -55,7 +55,7 @@ class CompletionScopeResolverTest : XMakeTestCase() {
 
     fun testInfersConfigurationScopesForStructuralDomains() {
         assertConfigurationScope(
-            ConfigurationDomainType.TARGET,
+            ConfigurationScopeKind.TARGET,
             """
             target("demo")
                 set_ki<caret>nd("binary")
@@ -63,7 +63,7 @@ class CompletionScopeResolverTest : XMakeTestCase() {
             """.trimIndent()
         )
         assertConfigurationScope(
-            ConfigurationDomainType.OPTION,
+            ConfigurationScopeKind.OPTION,
             """
             option("feature")
                 set_def<caret>ault(false)
@@ -71,7 +71,7 @@ class CompletionScopeResolverTest : XMakeTestCase() {
             """.trimIndent()
         )
         assertConfigurationScope(
-            ConfigurationDomainType.PACKAGE,
+            ConfigurationScopeKind.PACKAGE,
             """
             package("zlib")
                 set_ur<caret>ls("https://zlib.net")
@@ -108,11 +108,11 @@ class CompletionScopeResolverTest : XMakeTestCase() {
         assertEquals(DomainKind.SCRIPT, view.primary.domain)
     }
 
-    private fun assertConfigurationScope(expectedType: ConfigurationDomainType, code: String) {
+    private fun assertConfigurationScope(expectedKind: ConfigurationScopeKind, code: String) {
         val view = lookupViewAtCaret(code)
 
         assertEquals(DomainKind.CONFIGURATION, view.primary.domain)
-        assertEquals(expectedType, view.primary.configurationType)
+        assertEquals(expectedKind, view.primary.configurationScopeKind)
     }
 
     private fun lookupViewAtCaret(code: String): ApiLookupView {

@@ -35,7 +35,7 @@ object ImportDeclarationCollector {
 
     private fun declarationsFor(call: LuaFunctionCall, apiExists: (String) -> Boolean): List<PsiAddImport> {
         if (!call.isDirectGlobalCall(ADD_IMPORTS_FUNCTION_NAMES)) return emptyList()
-        val domain = AddImportsScope.resolve(call, apiExists) ?: return emptyList()
+        val scopeKind = AddImportsScope.resolve(call, apiExists) ?: return emptyList()
 
         // One add_imports call can mix individual paths and arrays. Keep valid entries in argument order.
         return call.arguments.flatMap(AddImportsModulePaths::extract).mapNotNull { path ->
@@ -43,7 +43,7 @@ object ImportDeclarationCollector {
             PsiAddImport(
                 modulePath = path.modulePath,
                 importCallPointer = SmartPointerManager.createPointer(call as PsiElement),
-                targetDomainType = domain
+                targetScopeKind = scopeKind
             )
         }
     }

@@ -58,7 +58,7 @@ object LookupContext {
             if (rangeStartOffset != statementStart) return false
             return when (entry) {
                 is DescriptionScopeCall.ConfigurationEntry ->
-                    domain == DomainKind.CONFIGURATION && configurationType == entry.type
+                    domain == DomainKind.CONFIGURATION && configurationScopeKind == entry.scopeKind
                 DescriptionScopeCall.NamespaceEntry ->
                     domain == DomainKind.DESCRIPTION && root is DomainRoot.Namespace
             }

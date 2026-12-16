@@ -2,7 +2,7 @@ package io.xmake.lang.xmake.analysis.imports.lookup
 
 import io.xmake.lang.xmake.analysis.imports.syntax.PsiAddImport
 import io.xmake.lang.xmake.analysis.imports.syntax.PsiModuleImport
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.script.modules.ModuleImportSpec
 import io.xmake.lang.xmake.script.modules.ModulePath
 import junit.framework.TestCase
@@ -69,7 +69,7 @@ class PsiImportBindingProjectionTest : TestCase() {
     fun testAddImportsBindsTheBasename() {
         val binding = PsiAddImport(
             modulePath = ModulePath("core.base.json"),
-            targetDomainType = ConfigurationDomainType.TARGET,
+            targetScopeKind = ConfigurationScopeKind.TARGET,
         ).bindingsInScope().single()
 
         assertEquals(ModulePath("core.base.json"), binding.modulePath)

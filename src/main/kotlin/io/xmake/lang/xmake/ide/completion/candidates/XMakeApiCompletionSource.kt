@@ -53,7 +53,7 @@ internal object XMakeApiCompletionSource {
         apis: List<ApiModel>,
     ): List<XMakeCompletionCandidate> {
         val keyedApis = apis.filter {
-            it.type is ApiType.DescriptionApi.ConfigurationItem && it.configurationDomainType == table.type
+            it.type is ApiType.DescriptionApi.ConfigurationItem && it.configurationScopeKind == table.scopeKind
         }
         val apiNames = apis.mapTo(hashSetOf()) { it.name }
         val namedByWrittenKeys = written
@@ -69,7 +69,7 @@ internal object XMakeApiCompletionSource {
                 XMakeCompletionCandidate.TableKey(
                     key = key,
                     signature = api.toApiCompletionEntry().signature,
-                    scope = table.type.toDescriptionKeyword()
+                    scope = table.scopeKind.toDescriptionKeyword()
                 )
             }
     }

@@ -4,7 +4,7 @@ import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.catalog.api.DomainKind
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeIssue
 
 /**
@@ -14,7 +14,7 @@ import io.xmake.lang.xmake.description.scope.DescriptionScopeIssue
  */
 class XMakeDomainSurfaceTest : XMakeTestCase() {
 
-    private fun assertConfigurationDomain(keyword: String, expectedType: ConfigurationDomainType) {
+    private fun assertConfigurationDomain(keyword: String, expectedKind: ConfigurationScopeKind) {
         val identifier = identifierAtCaret(
             """
             $keyword("surface")
@@ -25,27 +25,27 @@ class XMakeDomainSurfaceTest : XMakeTestCase() {
 
         val state = identifier.domainState()
         assertEquals(keyword, DomainKind.CONFIGURATION, state.domain)
-        assertEquals(keyword, expectedType, state.configurationType)
+        assertEquals(keyword, expectedKind, state.configurationScopeKind)
         assertNoScopeIssues(keyword)
     }
 
     fun testTargetDomainProjectsConfigurationRegion() =
-        assertConfigurationDomain("target", ConfigurationDomainType.TARGET)
+        assertConfigurationDomain("target", ConfigurationScopeKind.TARGET)
 
     fun testOptionDomainProjectsConfigurationRegion() =
-        assertConfigurationDomain("option", ConfigurationDomainType.OPTION)
+        assertConfigurationDomain("option", ConfigurationScopeKind.OPTION)
 
     fun testPackageDomainProjectsConfigurationRegion() =
-        assertConfigurationDomain("package", ConfigurationDomainType.PACKAGE)
+        assertConfigurationDomain("package", ConfigurationScopeKind.PACKAGE)
 
     fun testRuleDomainProjectsConfigurationRegion() =
-        assertConfigurationDomain("rule", ConfigurationDomainType.RULE)
+        assertConfigurationDomain("rule", ConfigurationScopeKind.RULE)
 
     fun testTaskDomainProjectsConfigurationRegion() =
-        assertConfigurationDomain("task", ConfigurationDomainType.TASK)
+        assertConfigurationDomain("task", ConfigurationScopeKind.TASK)
 
     fun testToolchainDomainProjectsConfigurationRegion() =
-        assertConfigurationDomain("toolchain", ConfigurationDomainType.TOOLCHAIN)
+        assertConfigurationDomain("toolchain", ConfigurationScopeKind.TOOLCHAIN)
 
     fun testNamespaceNestingProjectsNamespaceRoot() {
         val identifier = identifierAtCaret(

@@ -20,7 +20,7 @@ import io.xmake.lang.xmake.analysis.lookup.DomainEvidenceSource
 import io.xmake.lang.xmake.analysis.lookup.DomainRegion
 import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 import io.xmake.lang.xmake.description.scope.DescriptionScopeIssue
@@ -130,7 +130,7 @@ internal object XMakePsiDomainInterpreter {
                     walkChildren(statement)
                     val configuration = activeConfiguration ?: return reportUnmatched(callee)
                     // Even a mismatched end clears the active configuration.
-                    if (scope.type !in configuration.possibleKinds) reportUnmatched(callee)
+                    if (scope.scopeKind !in configuration.possibleKinds) reportUnmatched(callee)
                     clearConfiguration(range.endOffset)
                 }
 
@@ -154,7 +154,7 @@ internal object XMakePsiDomainInterpreter {
 
         private fun replaceConfiguration(
             startOffset: Int,
-            possibleKinds: Set<ConfigurationDomainType>,
+            possibleKinds: Set<ConfigurationScopeKind>,
             recovered: Boolean,
         ) {
             clearConfiguration(startOffset)
@@ -354,7 +354,7 @@ internal object XMakePsiDomainInterpreter {
 
     private class ConfigurationScope(
         val startOffset: Int,
-        val possibleKinds: Set<ConfigurationDomainType>,
+        val possibleKinds: Set<ConfigurationScopeKind>,
         val namespaceRoot: DomainRoot,
         val source: DomainEvidenceSource,
     ) {

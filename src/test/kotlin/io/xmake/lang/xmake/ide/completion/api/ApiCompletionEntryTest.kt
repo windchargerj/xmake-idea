@@ -7,7 +7,7 @@ import io.xmake.lang.xmake.analysis.arguments.XMakeDocsSignatures
 import io.xmake.lang.xmake.catalog.api.ApiAvailability
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import junit.framework.TestCase
 
 class ApiCompletionEntryTest : TestCase() {
@@ -58,7 +58,7 @@ class ApiCompletionEntryTest : TestCase() {
         ApiModel(
                 fullName = "target",
                 name = "target",
-                type = ApiType.DescriptionApi.ConfigurationDomainEntry(ConfigurationDomainType.TARGET),
+                type = ApiType.DescriptionApi.ConfigurationDomainEntry(ConfigurationScopeKind.TARGET),
                 availability = ApiAvailability.DESCRIPTION_ONLY,
             )
 

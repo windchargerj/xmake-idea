@@ -5,26 +5,26 @@ package io.xmake.lang.xmake.description.scope
  * Both `target("app")` and `option("fast")` enter the same execution domain (`DomainKind.CONFIGURATION`).
  * Their scope kinds determine which configuration APIs apply. Keywords are case-sensitive.
  */
-sealed interface ConfigurationDomainType {
+sealed interface ConfigurationScopeKind {
 
-    data object TARGET : ConfigurationDomainType
-    data object OPTION : ConfigurationDomainType
-    data object PACKAGE : ConfigurationDomainType
-    data object TASK : ConfigurationDomainType
-    data object RULE : ConfigurationDomainType
-    data object TOOLCHAIN : ConfigurationDomainType
+    data object TARGET : ConfigurationScopeKind
+    data object OPTION : ConfigurationScopeKind
+    data object PACKAGE : ConfigurationScopeKind
+    data object TASK : ConfigurationScopeKind
+    data object RULE : ConfigurationScopeKind
+    data object TOOLCHAIN : ConfigurationScopeKind
 
-    data class Custom(val keyword: String) : ConfigurationDomainType {
+    data class Custom(val keyword: String) : ConfigurationScopeKind {
         init {
             require(keyword.isNotBlank()) { "Custom configuration domain keyword must not be blank" }
         }
     }
 
     /** Catalog sentinel. Execution scopes retain the set of possible concrete kinds. */
-    data object UNKNOWN : ConfigurationDomainType
+    data object UNKNOWN : ConfigurationScopeKind
 
     companion object {
-        val builtins: List<ConfigurationDomainType> by lazy {
+        val builtins: List<ConfigurationScopeKind> by lazy {
             listOf(
                 TARGET,
                 OPTION,
@@ -42,19 +42,19 @@ sealed interface ConfigurationDomainType {
          */
         val unmodelledScopeKinds: Set<String> = setOf("platform", "language", "theme")
 
-        fun forScopeKind(scopeKind: String): ConfigurationDomainType? {
+        fun forScopeKind(scopeKind: String): ConfigurationScopeKind? {
             if (scopeKind.isBlank() || scopeKind in unmodelledScopeKinds) {
                 return null
             }
             return byKeyword[scopeKind] ?: Custom(scopeKind)
         }
 
-        fun forScopeKinds(scopeKinds: Collection<String>): List<ConfigurationDomainType> {
+        fun forScopeKinds(scopeKinds: Collection<String>): List<ConfigurationScopeKind> {
             if (scopeKinds.isEmpty()) return builtins
             return scopeKinds.mapNotNullTo(builtins.toMutableSet(), ::forScopeKind).toList()
         }
 
-        private val byKeyword: Map<String, ConfigurationDomainType> by lazy {
+        private val byKeyword: Map<String, ConfigurationScopeKind> by lazy {
             builtins.associateBy { it.toDescriptionKeyword() }
         }
     }

@@ -26,7 +26,7 @@ import io.xmake.lang.xmake.analysis.query.IdentifierSemanticQuery
 import io.xmake.lang.xmake.analysis.query.reference.ReferenceTarget
 import io.xmake.lang.xmake.analysis.query.reference.IdentifierReferenceQuery
 import io.xmake.lang.xmake.catalog.api.DomainKind
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull
 import io.xmake.lang.xmake.ide.leavesScopeOpen
 import io.xmake.lang.xmake.ide.navigation.structure.XMakeDomainStructureViewElement
@@ -77,7 +77,7 @@ class LanguageReviewFixesTest : XMakeTestCase() {
             val file = configureXMakeLua(sharedFunction + "\n" + order.joinToString("\n"))
             val addDeps = file.identifiersNamed("add_deps").first()
             val context = LookupContext.forIdentifier(addDeps)
-            return context.possibleScopes.map { it.domain to it.configurationType?.toDescriptionKeywordOrNull() }
+            return context.possibleScopes.map { it.domain to it.configurationScopeKind?.toDescriptionKeywordOrNull() }
         }
 
         val targetFirst = scopeOf(listOf(target, option))
@@ -297,12 +297,12 @@ class LanguageReviewFixesTest : XMakeTestCase() {
 
         assertTrue(optionRoot.issues.toString(), optionRoot.issues.isEmpty())
         assertEquals(DomainEvidenceSource.PARSED, optionRoot.evidenceSource)
-        assertEquals(ConfigurationDomainType.OPTION, optionRoot.configurationType)
+        assertEquals(ConfigurationScopeKind.OPTION, optionRoot.configurationScopeKind)
         assertEquals(2, setShowmenus.size)
         for (call in setShowmenus) {
             val state = call.domainState()
             assertEquals(DomainKind.CONFIGURATION, state.domain)
-            assertEquals(ConfigurationDomainType.OPTION, state.configurationType)
+            assertEquals(ConfigurationScopeKind.OPTION, state.configurationScopeKind)
         }
         assertTrue(targetEnd.domainState().issues.single().message.contains("Unmatched 'target_end'"))
         assertEquals(DomainKind.DESCRIPTION, setKind.domainState().domain)
@@ -369,7 +369,7 @@ class LanguageReviewFixesTest : XMakeTestCase() {
             """.trimIndent()
         )
         val importName = file.identifiersNamed("import").single()
-        assertNotNull(IdentifierReferenceQuery.semantics(importName).target)
+        assertNotNull(IdentifierReferenceQuery.resolve(importName))
         assertTrue(IdentifierSemanticQuery.view(importName)?.diagnostics.orEmpty().isEmpty())
     }
 
@@ -390,7 +390,7 @@ class LanguageReviewFixesTest : XMakeTestCase() {
 
         assertTrue(IdentifierSemanticQuery.view(flag)?.diagnostics.orEmpty().any { it.message.contains("Unresolved variable 'myFlag'") })
         assertTrue(IdentifierSemanticQuery.view(local)?.diagnostics.orEmpty().isEmpty())
-        assertNotNull(IdentifierReferenceQuery.semantics(local).target)
+        assertNotNull(IdentifierReferenceQuery.resolve(local))
         assertTrue(
             IdentifierSemanticQuery.view(function)?.diagnostics.orEmpty().any {
                 it.message.contains("Unresolved variable 'myGlobalFunction'")
@@ -422,13 +422,13 @@ class LanguageReviewFixesTest : XMakeTestCase() {
         assertEquals(2, pongs.size)
 
         val (alphaPong, betaPong) = pongs
-        val pingDeclaration = IdentifierReferenceQuery.semantics(pings.single()).target
+        val pingDeclaration = IdentifierReferenceQuery.resolve(pings.single())
         assertNotNull(pingDeclaration as? ReferenceTarget.Api)
 
-        assertNull(IdentifierReferenceQuery.semantics(alphaPong).target)
+        assertNull(IdentifierReferenceQuery.resolve(alphaPong))
         assertNotEquals(MODULE_CALL, IdentifierSemanticQuery.view(alphaPong)?.classification)
 
-        val pongDeclaration = IdentifierReferenceQuery.semantics(betaPong).target
+        val pongDeclaration = IdentifierReferenceQuery.resolve(betaPong)
         assertNotNull(pongDeclaration as? ReferenceTarget.Api)
         assertEquals(MODULE_CALL, IdentifierSemanticQuery.view(betaPong)?.classification)
     }
@@ -451,9 +451,9 @@ class LanguageReviewFixesTest : XMakeTestCase() {
         val pings = file.identifiersNamed("ping")
         assertEquals(2, pings.size)
         val (outerCall, shadowedCall) = pings
-        val outer = IdentifierReferenceQuery.semantics(outerCall).target as? ReferenceTarget.Api
+        val outer = IdentifierReferenceQuery.resolve(outerCall) as? ReferenceTarget.Api
         assertNotNull(outer)
-        assertNull(IdentifierReferenceQuery.semantics(shadowedCall).target)
+        assertNull(IdentifierReferenceQuery.resolve(shadowedCall))
     }
 
     fun testColonOnAModuleIsNotAConfirmedModuleCallInReferenceOrHighlight() {
@@ -466,9 +466,9 @@ class LanguageReviewFixesTest : XMakeTestCase() {
         val calls = file.identifiersNamed("projectdir")
         assertEquals(2, calls.size)
         val (dotCall, colonCall) = calls
-        assertNotNull(IdentifierReferenceQuery.semantics(dotCall).target)
+        assertNotNull(IdentifierReferenceQuery.resolve(dotCall))
         assertEquals(MODULE_CALL, IdentifierSemanticQuery.view(dotCall)?.classification)
-        assertNull(IdentifierReferenceQuery.semantics(colonCall).target)
+        assertNull(IdentifierReferenceQuery.resolve(colonCall))
         assertNull(IdentifierSemanticQuery.view(colonCall)?.classification)
     }
 

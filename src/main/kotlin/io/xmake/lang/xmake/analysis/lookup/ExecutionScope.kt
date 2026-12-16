@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.analysis.lookup
 
 import io.xmake.lang.xmake.catalog.api.DomainKind
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 
 /** One execution environment, independent of how a function was reached. */
 sealed class ExecutionScope(val domain: DomainKind) {
@@ -11,11 +11,11 @@ sealed class ExecutionScope(val domain: DomainKind) {
 
     /** A branch join may retain several kinds. An empty set means the kind is unknown. */
     data class Configuration(
-        val possibleKinds: Set<ConfigurationDomainType>,
+        val possibleKinds: Set<ConfigurationScopeKind>,
         override val root: DomainRoot = DomainRoot.Global,
     ) : ExecutionScope(DomainKind.CONFIGURATION) {
         init {
-            require(ConfigurationDomainType.UNKNOWN !in possibleKinds)
+            require(ConfigurationScopeKind.UNKNOWN !in possibleKinds)
         }
     }
 
@@ -25,14 +25,14 @@ sealed class ExecutionScope(val domain: DomainKind) {
         override val root = DomainRoot.Unknown
     }
 
-    val configurationType: ConfigurationDomainType?
+    val configurationScopeKind: ConfigurationScopeKind?
         get() = (this as? Configuration)?.possibleKinds?.singleOrNull()
 
     /** Both description roots use target APIs without entering a target configuration. */
-    internal val descriptionApiScopeKind: ConfigurationDomainType?
+    internal val descriptionApiScopeKind: ConfigurationScopeKind?
         get() = when (this) {
-            is Description -> ConfigurationDomainType.TARGET
-            is Configuration -> configurationType
+            is Description -> ConfigurationScopeKind.TARGET
+            is Configuration -> configurationScopeKind
             is Script, Unknown -> null
         }
 

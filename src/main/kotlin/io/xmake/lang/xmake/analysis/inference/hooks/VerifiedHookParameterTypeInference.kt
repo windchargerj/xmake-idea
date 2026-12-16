@@ -28,11 +28,11 @@ object VerifiedHookParameterTypeInference {
         if (!XMakeCallbackRoles.isConfirmed(role)) {
             return null
         }
-        val domainType = role.registrationScopeKind
+        val scopeKind = role.registrationScopeKind
             ?: LookupContext.at(role.anchor).commonDescriptionApiScopeKind
             ?: return null
         val receiverType = VerifiedHookReceiverTypeResolver.resolveReceiverType(
-            domainType,
+            scopeKind,
             role.hookName,
             api
         ) ?: return null

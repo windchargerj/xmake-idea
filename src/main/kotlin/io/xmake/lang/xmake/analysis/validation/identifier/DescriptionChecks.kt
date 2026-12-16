@@ -14,7 +14,7 @@ import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
 import io.xmake.lang.xmake.analysis.modules.XMakeModuleSearchEnvironment
 import io.xmake.lang.xmake.analysis.project.xmakeApi
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 
 /**
  * Skip name checks in installation scripts and files that open an unmodelled scope.
@@ -42,7 +42,7 @@ private fun opensUnmodelledScopeKind(file: PsiFile): Boolean =
         .filter { PsiTreeUtil.getParentOfType(it, LuaFunctionCall::class.java, LuaFunctionBody::class.java) == null }
         .any { call ->
             call.isXMakeCallCandidate() &&
-                call.calleeName in ConfigurationDomainType.unmodelledScopeKinds &&
+                call.calleeName in ConfigurationScopeKind.unmodelledScopeKinds &&
                 LuaCallArgumentShapes.argumentKind(call, 0) == LuaCallArgumentKind.STRING
         }
 

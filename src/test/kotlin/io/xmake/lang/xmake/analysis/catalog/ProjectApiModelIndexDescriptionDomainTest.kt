@@ -7,7 +7,7 @@ import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
 import io.xmake.lang.xmake.catalog.buildProjectApiIndex
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.script.modules.ModulePath
 import io.xmake.project.language.XMakeApis
 import io.xmake.project.language.XMakeRuntimeApiRegistration
@@ -19,8 +19,8 @@ class ProjectApiModelIndexDescriptionDomainTest : TestCase() {
         val lookup = buildProjectApiIndex(XMakeApis())
         val optionEnd = lookup.findByName("option_end").first()
 
-        assertTrue(ApiContextualAvailability.isAvailable(optionEnd, ApiLookupView.configuration(ConfigurationDomainType.OPTION)))
-        assertFalse(ApiContextualAvailability.isAvailable(optionEnd, ApiLookupView.configuration(ConfigurationDomainType.TARGET)))
+        assertTrue(ApiContextualAvailability.isAvailable(optionEnd, ApiLookupView.configuration(ConfigurationScopeKind.OPTION)))
+        assertFalse(ApiContextualAvailability.isAvailable(optionEnd, ApiLookupView.configuration(ConfigurationScopeKind.TARGET)))
     }
 
     fun testScriptOnlyModuleReferenceDoesNotResolveInDescriptionDomain() {
@@ -87,7 +87,7 @@ class ProjectApiModelIndexDescriptionDomainTest : TestCase() {
         assertTrue(
             ApiContextualAvailability.isAvailable(
                 policies.single { it.fullName == "target.set_policy" },
-                ApiLookupView.configuration(ConfigurationDomainType.TARGET),
+                ApiLookupView.configuration(ConfigurationScopeKind.TARGET),
             )
         )
     }
@@ -111,14 +111,14 @@ class ProjectApiModelIndexDescriptionDomainTest : TestCase() {
 
     fun testTaskDomainOnlyIncludesTheTaskItems() {
         val lookup = buildProjectApiIndex(XMakeApis())
-        val taskNames = lookup.configurationItems(ConfigurationDomainType.TASK).map { it.name }.toSet()
+        val taskNames = lookup.configurationItems(ConfigurationScopeKind.TASK).map { it.name }.toSet()
 
         assertNotNull(lookup.findByFullName("task"))
         assertNotNull(lookup.findByFullName("task_end"))
         assertContainsNames(taskNames, listOf("set_category", "set_menu", "on_run"))
         listOf("task.set_category", "task.set_menu", "task.on_run").forEach { fullName ->
             val api = requireNotNull(lookup.findByFullName(fullName))
-            assertTrue(ApiContextualAvailability.isAvailable(api, ApiLookupView.configuration(ConfigurationDomainType.TASK)))
+            assertTrue(ApiContextualAvailability.isAvailable(api, ApiLookupView.configuration(ConfigurationScopeKind.TASK)))
         }
         assertNull(lookup.findByFullName("task.add_files"))
         assertNull(lookup.findByFullName("task.set_kind"))
@@ -137,8 +137,8 @@ class ProjectApiModelIndexDescriptionDomainTest : TestCase() {
     }
 
     fun testRuntimeScopeKindSynthesizesEntryEndAndProjectsScopeItems() {
-        val xpackType = ConfigurationDomainType.Custom("xpack")
-        val componentType = ConfigurationDomainType.Custom("xpack_component")
+        val xpackKind = ConfigurationScopeKind.Custom("xpack")
+        val componentKind = ConfigurationScopeKind.Custom("xpack_component")
         val lookup = buildProjectApiIndex(
             XMakeApis(
                 descriptionScopeApis = listOf("target.set_kind", "xpack_component.set_title"),
@@ -151,29 +151,29 @@ class ProjectApiModelIndexDescriptionDomainTest : TestCase() {
         )
 
         val xpackEntry = requireNotNull(lookup.findByFullName("xpack"))
-        assertEquals(ApiType.DescriptionApi.ConfigurationDomainEntry(xpackType), xpackEntry.type)
+        assertEquals(ApiType.DescriptionApi.ConfigurationDomainEntry(xpackKind), xpackEntry.type)
         assertTrue(
             lookup.availableTopLevelCallables(ApiLookupView.DESCRIPTION_GLOBAL_ROOT)
                 .any { it.fullName == "xpack" }
         )
 
         val xpackEnd = requireNotNull(lookup.findByFullName("xpack_end"))
-        assertEquals(ApiType.DescriptionApi.ConfigurationDomainEnd(xpackType), xpackEnd.type)
-        assertTrue(ApiContextualAvailability.isAvailable(xpackEnd, ApiLookupView.configuration(xpackType)))
-        assertFalse(ApiContextualAvailability.isAvailable(xpackEnd, ApiLookupView.configuration(ConfigurationDomainType.TARGET)))
+        assertEquals(ApiType.DescriptionApi.ConfigurationDomainEnd(xpackKind), xpackEnd.type)
+        assertTrue(ApiContextualAvailability.isAvailable(xpackEnd, ApiLookupView.configuration(xpackKind)))
+        assertFalse(ApiContextualAvailability.isAvailable(xpackEnd, ApiLookupView.configuration(ConfigurationScopeKind.TARGET)))
 
         val setFormats = requireNotNull(lookup.findByFullName("xpack.set_formats"))
-        assertEquals(ApiType.DescriptionApi.ConfigurationItem(xpackType), setFormats.type)
+        assertEquals(ApiType.DescriptionApi.ConfigurationItem(xpackKind), setFormats.type)
         assertEquals("values", setFormats.xmakeApiType)
-        assertTrue(ApiContextualAvailability.isAvailable(setFormats, ApiLookupView.configuration(xpackType)))
+        assertTrue(ApiContextualAvailability.isAvailable(setFormats, ApiLookupView.configuration(xpackKind)))
         assertFalse(ApiContextualAvailability.isAvailable(setFormats, ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
-        assertFalse(ApiContextualAvailability.isAvailable(setFormats, ApiLookupView.configuration(ConfigurationDomainType.TARGET)))
+        assertFalse(ApiContextualAvailability.isAvailable(setFormats, ApiLookupView.configuration(ConfigurationScopeKind.TARGET)))
 
         val setTitle = requireNotNull(lookup.findByFullName("xpack_component.set_title"))
-        assertEquals(ApiType.DescriptionApi.ConfigurationItem(componentType), setTitle.type)
+        assertEquals(ApiType.DescriptionApi.ConfigurationItem(componentKind), setTitle.type)
 
         val setKind = requireNotNull(lookup.findByFullName("target.set_kind"))
-        assertFalse(ApiContextualAvailability.isAvailable(setKind, ApiLookupView.configuration(xpackType)))
+        assertFalse(ApiContextualAvailability.isAvailable(setKind, ApiLookupView.configuration(xpackKind)))
 
         assertEquals(1, lookup.findByName("set_menu").count { it.fullName == "task.set_menu" })
     }

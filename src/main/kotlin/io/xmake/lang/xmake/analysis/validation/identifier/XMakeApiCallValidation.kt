@@ -18,7 +18,7 @@ import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.project.xmakeApi
 import io.xmake.lang.xmake.analysis.resolution.identifier.isUnqualifiedApi
 import io.xmake.lang.xmake.analysis.symbol.visible.resolution.luaEnvironment
-import io.xmake.lang.xmake.analysis.symbol.visible.xmake.XMakeVisibleOverlaySymbolResolver
+import io.xmake.lang.xmake.analysis.symbol.visible.xmake.XMakeVisibleSymbolResolver
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.catalog.api.DescriptionApiRegistration
 import io.xmake.lang.xmake.description.scope.DescriptionScopeIssue
@@ -56,7 +56,7 @@ internal object XMakeApiCallValidation {
             element,
             environment = apiContext.luaEnvironment,
         ) != null ||
-            XMakeVisibleOverlaySymbolResolver.hasSyntheticDeclaration(element, apiContext) ||
+            XMakeVisibleSymbolResolver.hasImportBinding(element, apiContext) ||
             element.project.xmakeApi.isBuiltinModule(element.name, apiContext)
 
     private fun scopeStructureIssue(element: LuaIdentifier): IdentifierValidationIssue? {
@@ -118,13 +118,13 @@ internal object XMakeApiCallValidation {
         val scopeTable = ScopeTable.keyAt(key) ?: return null
         if (key.containingFile?.let(::shouldSkipDescriptionChecks) == true) return null
         val apiNames = key.project.xmakeApi
-            .availableTopLevelCallables(ApiLookupView.configuration(scopeTable.type))
+            .availableTopLevelCallables(ApiLookupView.configuration(scopeTable.scopeKind))
             .map { it.name }
             .toSet()
         if (apiNames.isEmpty() || ScopeTableKeys.apiForTableKey(key.name, apiNames) != null) return null
 
         return IdentifierValidationIssue(
-            message = "unknown ${key.name} for ${scopeTable.type.toDescriptionKeyword()}(\"${scopeTable.name}\")",
+            message = "unknown ${key.name} for ${scopeTable.scopeKind.toDescriptionKeyword()}(\"${scopeTable.name}\")",
             availableScopes = emptyList(),
             severity = IdentifierValidationSeverity.ERROR,
             errorElement = key

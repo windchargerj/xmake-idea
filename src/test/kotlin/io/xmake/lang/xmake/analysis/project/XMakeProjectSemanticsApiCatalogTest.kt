@@ -3,7 +3,7 @@ package io.xmake.lang.xmake.analysis.project
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.catalog.api.ApiModel
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.project.language.XMakeApis
 
 class XMakeProjectSemanticsApiCatalogTest : XMakeTestCase() {
@@ -38,10 +38,10 @@ class XMakeProjectSemanticsApiCatalogTest : XMakeTestCase() {
         val api = project.xmakeApi
 
         assertEquals(
-            ConfigurationDomainType.PACKAGE,
-            api.modelByFullName("package.set_homepage").configurationDomainType
+            ConfigurationScopeKind.PACKAGE,
+            api.modelByFullName("package.set_homepage").configurationScopeKind
         )
-        assertEquals(ConfigurationDomainType.RULE, api.modelByFullName("rule.add_deps").configurationDomainType)
+        assertEquals(ConfigurationScopeKind.RULE, api.modelByFullName("rule.add_deps").configurationScopeKind)
     }
 
     fun testDerivesReceiversFromScriptInstanceApiSurface() {

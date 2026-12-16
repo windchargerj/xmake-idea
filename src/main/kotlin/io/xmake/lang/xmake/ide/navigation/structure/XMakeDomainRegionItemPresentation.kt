@@ -6,7 +6,7 @@ import com.intellij.psi.PsiElement
 import io.xmake.icons.XMakeIcons
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
 import io.xmake.lang.xmake.ide.scopeCallByName
@@ -20,7 +20,7 @@ class XMakeDomainRegionItemPresentation(private val element: PsiElement) : ItemP
     override fun getPresentableText(): String =
         when (val entry = call?.scopeCallByName()) {
             DescriptionScopeCall.NamespaceEntry -> "Namespace"
-            is DescriptionScopeCall.ConfigurationEntry -> entry.type.displayName()
+            is DescriptionScopeCall.ConfigurationEntry -> entry.scopeKind.displayName()
             else -> element.text
         }
 
@@ -30,24 +30,24 @@ class XMakeDomainRegionItemPresentation(private val element: PsiElement) : ItemP
     override fun getIcon(unused: Boolean): Icon =
         when (val entry = call?.scopeCallByName()) {
             DescriptionScopeCall.NamespaceEntry -> AllIcons.Nodes.Folder
-            is DescriptionScopeCall.ConfigurationEntry -> iconFor(entry.type)
+            is DescriptionScopeCall.ConfigurationEntry -> iconFor(entry.scopeKind)
             else -> XMakeIcons.TARGET
         }
 }
 
-private fun iconFor(type: ConfigurationDomainType): Icon =
-    when (type) {
-        ConfigurationDomainType.TARGET -> XMakeIcons.TARGET
-        ConfigurationDomainType.OPTION -> AllIcons.Nodes.Property
-        ConfigurationDomainType.PACKAGE -> AllIcons.Nodes.Package
-        ConfigurationDomainType.RULE -> AllIcons.Nodes.Function
-        ConfigurationDomainType.TOOLCHAIN -> AllIcons.General.Settings
-        ConfigurationDomainType.TASK -> AllIcons.Nodes.Tag
-        is ConfigurationDomainType.Custom -> AllIcons.Nodes.Tag
-        ConfigurationDomainType.UNKNOWN -> AllIcons.Nodes.Folder
+private fun iconFor(scopeKind: ConfigurationScopeKind): Icon =
+    when (scopeKind) {
+        ConfigurationScopeKind.TARGET -> XMakeIcons.TARGET
+        ConfigurationScopeKind.OPTION -> AllIcons.Nodes.Property
+        ConfigurationScopeKind.PACKAGE -> AllIcons.Nodes.Package
+        ConfigurationScopeKind.RULE -> AllIcons.Nodes.Function
+        ConfigurationScopeKind.TOOLCHAIN -> AllIcons.General.Settings
+        ConfigurationScopeKind.TASK -> AllIcons.Nodes.Tag
+        is ConfigurationScopeKind.Custom -> AllIcons.Nodes.Tag
+        ConfigurationScopeKind.UNKNOWN -> AllIcons.Nodes.Folder
     }
 
-private fun ConfigurationDomainType.displayName(): String =
+private fun ConfigurationScopeKind.displayName(): String =
     toDescriptionKeyword().replaceFirstChar { first ->
         if (first.isLowerCase()) first.titlecase(Locale.ROOT) else first.toString()
     }

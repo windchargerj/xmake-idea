@@ -41,7 +41,7 @@ internal object DomainRegionCalls {
         LuaCallArgumentShapes.firstStaticStringArgument(opening)?.takeIf { it.isNotBlank() }
 
     private fun closingKeyword(region: DomainRegion): String? = when {
-        region.domain == DomainKind.CONFIGURATION -> region.configurationType?.toDescriptionEndKeywordOrNull()
+        region.domain == DomainKind.CONFIGURATION -> region.configurationScopeKind?.toDescriptionEndKeywordOrNull()
         region.domain == DomainKind.DESCRIPTION && region.root is DomainRoot.Namespace ->
             DescriptionScopeCallClassifier.NAMESPACE_END_NAME
         else -> null

@@ -3,7 +3,7 @@ package io.xmake.lang.xmake.analysis.description.hooks
 
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.xmake.analysis.context.domainState
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
 
 /**
@@ -12,22 +12,22 @@ import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
  * scope is illegal, unsupported, or absent.
  */
 internal object AddImportsScope {
-    private val supportedDomains = setOf(
-        ConfigurationDomainType.TARGET,
-        ConfigurationDomainType.OPTION,
-        ConfigurationDomainType.RULE,
-        ConfigurationDomainType.PACKAGE
+    private val supportedScopeKinds = setOf(
+        ConfigurationScopeKind.TARGET,
+        ConfigurationScopeKind.OPTION,
+        ConfigurationScopeKind.RULE,
+        ConfigurationScopeKind.PACKAGE
     )
 
     fun resolve(
         call: LuaFunctionCall,
         apiExists: (String) -> Boolean
-    ): ConfigurationDomainType? {
-        val domainType = call.domainState().lookupView.commonDescriptionApiScopeKind ?: return null
-        if (domainType !in supportedDomains) {
+    ): ConfigurationScopeKind? {
+        val scopeKind = call.domainState().lookupView.commonDescriptionApiScopeKind ?: return null
+        if (scopeKind !in supportedScopeKinds) {
             return null
         }
-        val apiFullName = "${domainType.toDescriptionKeyword()}.add_imports"
-        return domainType.takeIf { apiExists(apiFullName) }
+        val apiFullName = "${scopeKind.toDescriptionKeyword()}.add_imports"
+        return scopeKind.takeIf { apiExists(apiFullName) }
     }
 }

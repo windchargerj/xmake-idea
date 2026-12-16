@@ -9,7 +9,7 @@ import io.xmake.lang.xmake.catalog.XMakeCatalogListener
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
 import io.xmake.lang.xmake.catalog.toTestCatalog
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.language.xmakeCatalogSource
 import io.xmake.project.language.XMakeApis
 
@@ -22,7 +22,7 @@ class ProjectApiIndexReloadTest : XMakeTestCase() {
         val file = configureXMakeLua("custom_scope('demo')\ncustom_scope_end()")
         val before = api.catalogState()
         val scopes = file.xmakeScopes()
-        assertTrue(scopes.regions.none { it.configurationType is ConfigurationDomainType.Custom })
+        assertTrue(scopes.regions.none { it.configurationScopeKind is ConfigurationScopeKind.Custom })
 
         clearApiCatalog()
         publishXMakeApis(XMakeApis(projectScopeKinds = listOf("custom_scope")))
@@ -32,7 +32,7 @@ class ProjectApiIndexReloadTest : XMakeTestCase() {
         assertEquals(before.revision, api.catalogState().revision)
         assertEquals(generation, api.apiDeclarationSnapshot().modificationCount)
         assertTrue(api.findByName("before_reset").isEmpty())
-        assertTrue(file.xmakeScopes().regions.any { it.configurationType == ConfigurationDomainType.Custom("custom_scope") })
+        assertTrue(file.xmakeScopes().regions.any { it.configurationScopeKind == ConfigurationScopeKind.Custom("custom_scope") })
     }
 
     fun testSamePayloadFromReplacementSourceInvalidatesScopesAndDeclarationSnapshot() {

@@ -1,20 +1,20 @@
 package io.xmake.lang.xmake.catalog.api
 
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
 import junit.framework.TestCase
 
 class ApiTypeTest : TestCase() {
 
-    fun testDescriptionDomainApiExposesDomainProjectionAndDisplayText() {
-        val entry = ApiType.DescriptionApi.ConfigurationDomainEntry(ConfigurationDomainType.TARGET)
-        val end = ApiType.DescriptionApi.ConfigurationDomainEnd(ConfigurationDomainType.TARGET)
-        val item = ApiType.DescriptionApi.ConfigurationItem(ConfigurationDomainType.TARGET)
+    fun testDescriptionApiExposesConfigurationScopeKindAndDisplayText() {
+        val entry = ApiType.DescriptionApi.ConfigurationDomainEntry(ConfigurationScopeKind.TARGET)
+        val end = ApiType.DescriptionApi.ConfigurationDomainEnd(ConfigurationScopeKind.TARGET)
+        val item = ApiType.DescriptionApi.ConfigurationItem(ConfigurationScopeKind.TARGET)
 
-        assertEquals(ConfigurationDomainType.TARGET, entry.domainType)
-        assertEquals(ConfigurationDomainType.TARGET, end.domainType)
-        assertEquals(ConfigurationDomainType.TARGET, item.domainType)
+        assertEquals(ConfigurationScopeKind.TARGET, entry.configurationScopeKind)
+        assertEquals(ConfigurationScopeKind.TARGET, end.configurationScopeKind)
+        assertEquals(ConfigurationScopeKind.TARGET, item.configurationScopeKind)
         assertEquals("target", entry.displayText)
         assertEquals("target_end", end.displayText)
         assertEquals("target", item.displayText)
@@ -45,7 +45,7 @@ class ApiTypeTest : TestCase() {
         assertEquals(instanceType, apiType.instanceType)
         assertEquals("target", apiType.displayText)
         assertNull(apiType.modulePath)
-        assertNull(apiType.domainType)
+        assertNull(apiType.configurationScopeKind)
         assertFalse(apiType.isModuleApi)
     }
 }

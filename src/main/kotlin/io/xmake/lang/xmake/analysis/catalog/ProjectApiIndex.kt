@@ -11,7 +11,7 @@ import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.language.xmakeCatalogSource
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
@@ -21,7 +21,7 @@ import io.xmake.lang.xmake.script.modules.ModulePath
  *  Every query reads the index as it stands at the moment of the call: a catalog answer that
  *  lands between two queries is seen by the second, and one call never mixes two answers. */
 @Service(Service.Level.PROJECT)
-class ProjectApiIndex(private val project: Project) : ProjectApiSemantics {
+class ProjectApiIndex(project: Project) : ProjectApiSemantics {
 
     private val tracker = ApiCatalogTracker(project)
 
@@ -98,7 +98,7 @@ class ProjectApiIndex(private val project: Project) : ProjectApiSemantics {
 
     override fun isCallableExtensionModule(modulePath: String): Boolean = index().isCallableExtensionModule(modulePath)
 
-    fun configurationItems(configurationDomainType: ConfigurationDomainType): List<ApiModel> = index().configurationItems(configurationDomainType)
+    fun configurationItems(scopeKind: ConfigurationScopeKind): List<ApiModel> = index().configurationItems(scopeKind)
 
     /** A name is a module only when the catalog knows a builtin module of that name; no other
      *  type is synthesized. */

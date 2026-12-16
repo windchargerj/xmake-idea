@@ -1,6 +1,6 @@
 package io.xmake.lang.xmake.catalog.api
 
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
 
@@ -23,8 +23,8 @@ data class ApiModel(
     val isInstanceApi: Boolean
         get() = type is ApiType.ScriptApi.InstanceApi
 
-    val configurationDomainType: ConfigurationDomainType?
-        get() = type.domainType
+    val configurationScopeKind: ConfigurationScopeKind?
+        get() = type.configurationScopeKind
 
     val modulePath: ModulePath?
         get() = type.modulePath

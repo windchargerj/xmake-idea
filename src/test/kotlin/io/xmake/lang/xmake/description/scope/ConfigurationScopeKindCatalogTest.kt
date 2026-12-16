@@ -5,7 +5,7 @@ import junit.framework.TestCase
 import kotlinx.serialization.json.Json
 
 /** The configuration scopes against the API registrations xmake itself reports. */
-class ConfigurationDomainTypeCatalogTest : TestCase() {
+class ConfigurationScopeKindCatalogTest : TestCase() {
 
     /** xmake registers a scope kind by the first API defined for it (`interpreter:api_define`), so
      *  the scopes its registered APIs name are the configuration scopes there are, and the rules
@@ -20,7 +20,7 @@ class ConfigurationDomainTypeCatalogTest : TestCase() {
             .toSet()
 
         assertEquals(
-            ConfigurationDomainType.builtins.mapTo(linkedSetOf()) { it.toDescriptionKeyword() },
+            ConfigurationScopeKind.builtins.mapTo(linkedSetOf()) { it.toDescriptionKeyword() },
             registeredScopes,
         )
     }

@@ -7,7 +7,7 @@ import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
 
 import io.xmake.lang.xmake.catalog.api.DomainKind
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeIssue
 import io.xmake.lang.xmake.language.source.FileIdentity
 import io.xmake.lang.xmake.language.source.SemanticLocation
@@ -27,7 +27,7 @@ class FileScopeTest : TestCase() {
                     end = 50,
                     domain = DomainKind.CONFIGURATION,
                     root = DomainRoot.Namespace("target"),
-                    configurationType = ConfigurationDomainType.TARGET
+                    configurationScopeKind = ConfigurationScopeKind.TARGET
                 ),
                 region("script", 20, 30, DomainKind.SCRIPT, DomainRoot.Global)
             )
@@ -101,14 +101,14 @@ class FileScopeTest : TestCase() {
         end: Int,
         domain: DomainKind,
         root: DomainRoot,
-        configurationType: ConfigurationDomainType? = null
+        configurationScopeKind: ConfigurationScopeKind? = null
     ): DomainRegion =
         DomainRegion(
             id = id,
             location = SemanticLocation(fileIdentity, offset = start, rangeStartOffset = start, rangeEndOffset = end),
             lookupView = when (domain) {
                 DomainKind.DESCRIPTION -> ApiLookupView.Direct(ExecutionScope.Description(root))
-                DomainKind.CONFIGURATION -> ApiLookupView.configuration(requireNotNull(configurationType), root)
+                DomainKind.CONFIGURATION -> ApiLookupView.configuration(requireNotNull(configurationScopeKind), root)
                 DomainKind.SCRIPT -> ApiLookupView.Direct(ExecutionScope.Script(root))
                 DomainKind.UNKNOWN -> ApiLookupView.Direct(ExecutionScope.Unknown)
             },

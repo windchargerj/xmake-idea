@@ -7,7 +7,7 @@ import io.xmake.lang.xmake.analysis.lookup.DomainState
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.imports.lookup.PsiImportScanRootQuery
 import io.xmake.lang.xmake.catalog.api.DomainKind
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeIssue
 
 class PsiDomainContextProjectionTest : XMakeTestCase() {
@@ -39,28 +39,28 @@ class PsiDomainContextProjectionTest : XMakeTestCase() {
         val state = identifier.domainState()
 
         assertEquals(DomainKind.CONFIGURATION, state.domain)
-        assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
+        assertEquals(ConfigurationScopeKind.TARGET, state.configurationScopeKind)
     }
 
     fun testConfigurationProjectionMapsTypesByNameNotOrdinal() {
-        assertConfigurationType(
-            ConfigurationDomainType.RULE,
+        assertConfigurationScopeKind(
+            ConfigurationScopeKind.RULE,
             """
             rule("generated")
                 add_de<caret>ps("base")
             rule_end()
             """.trimIndent()
         )
-        assertConfigurationType(
-            ConfigurationDomainType.PACKAGE,
+        assertConfigurationScopeKind(
+            ConfigurationScopeKind.PACKAGE,
             """
             package("zlib")
                 set_home<caret>page("https://zlib.net")
             package_end()
             """.trimIndent()
         )
-        assertConfigurationType(
-            ConfigurationDomainType.TOOLCHAIN,
+        assertConfigurationScopeKind(
+            ConfigurationScopeKind.TOOLCHAIN,
             """
             toolchain("clang")
                 set_ki<caret>nd("standalone")
@@ -132,13 +132,13 @@ class PsiDomainContextProjectionTest : XMakeTestCase() {
             it.domain == DomainKind.CONFIGURATION
         }
 
-        assertEquals(ConfigurationDomainType.Custom("xpack"), region.configurationType)
+        assertEquals(ConfigurationScopeKind.Custom("xpack"), region.configurationScopeKind)
         assertEquals(0, region.rangeStartOffset)
         val closingCallEnd = myFixture.file.text.indexOf("xpack_end()") + "xpack_end()".length
         assertEquals(closingCallEnd, region.rangeEndOffset)
     }
 
-    fun testDomainRegionProjectsDomainRootAndConfigurationType() {
+    fun testDomainRegionProjectsDomainRootAndConfigurationScopeKind() {
         identifierAtCaret(
             """
             namespace("ns")
@@ -154,7 +154,7 @@ class PsiDomainContextProjectionTest : XMakeTestCase() {
             it.domain == DomainKind.DESCRIPTION && it.root is DomainRoot.Namespace
         }
         val targetRegion = regions.single {
-            it.domain == DomainKind.CONFIGURATION && it.configurationType == ConfigurationDomainType.TARGET
+            it.domain == DomainKind.CONFIGURATION && it.configurationScopeKind == ConfigurationScopeKind.TARGET
         }
 
         assertEquals(DomainEvidenceSource.PARSED, namespaceRegion.evidenceSource)
@@ -289,12 +289,12 @@ class PsiDomainContextProjectionTest : XMakeTestCase() {
         assertTrue(roots.all { it.location.fileIdentity.value.isNotBlank() })
     }
 
-    private fun assertConfigurationType(expectedType: ConfigurationDomainType, code: String) {
+    private fun assertConfigurationScopeKind(expectedKind: ConfigurationScopeKind, code: String) {
         val identifier = identifierAtCaret(code)
         val state = identifier.domainState()
 
         assertEquals(DomainKind.CONFIGURATION, state.domain)
-        assertEquals(expectedType, state.configurationType)
+        assertEquals(expectedKind, state.configurationScopeKind)
     }
 
     private fun assertValidLocation(state: DomainState) {

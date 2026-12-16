@@ -6,7 +6,7 @@ import io.xmake.lang.lua.editor.completion.LuaNameKind
 import io.xmake.lang.xmake.catalog.api.ApiAvailability
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.ide.completion.api.ApiCompletionEntry
 import io.xmake.lang.xmake.ide.completion.api.ApiCompletionEntryKind
 import io.xmake.lang.xmake.ide.completion.api.ApiCompletionInsertKind
@@ -23,7 +23,7 @@ class XMakeLookupElementFactoryTest : TestCase() {
                         ApiModel(
                 fullName = "target",
                 name = "target",
-                type = ApiType.DescriptionApi.ConfigurationDomainEntry(ConfigurationDomainType.TARGET),
+                type = ApiType.DescriptionApi.ConfigurationDomainEntry(ConfigurationScopeKind.TARGET),
                 availability = ApiAvailability.DESCRIPTION_ONLY,
             ),
                     typeText = "global",

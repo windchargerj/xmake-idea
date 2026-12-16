@@ -44,7 +44,7 @@ class XMakeLuaFoldingBuilder : CustomFoldingBuilder(), DumbAware {
         }
 
         val keyword = when {
-            domain == DomainKind.CONFIGURATION -> configurationType?.toDescriptionKeywordOrNull() ?: return null
+            domain == DomainKind.CONFIGURATION -> configurationScopeKind?.toDescriptionKeywordOrNull() ?: return null
             declaredNamespace != null -> DescriptionScopeCallClassifier.NAMESPACE_ENTRY_NAME
             else -> return null
         }

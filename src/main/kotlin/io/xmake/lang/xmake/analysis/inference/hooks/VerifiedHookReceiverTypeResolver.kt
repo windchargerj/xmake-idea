@@ -3,34 +3,34 @@ package io.xmake.lang.xmake.analysis.inference.hooks
 import io.xmake.lang.xmake.analysis.project.XMakeProjectSemantics
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.isScriptRegistration
 import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull
 import io.xmake.lang.xmake.script.instances.InstanceType
 
 internal object VerifiedHookReceiverTypeResolver {
 
-    /** The receiver type of [hookName] for a callback whose scope kind is [domainType]. Direct
+    /** The receiver type of [hookName] for a callback whose scope kind is [scopeKind]. Direct
      *  hooks derive it from the call's context; scope-table hooks pass the entry's own type. */
     fun resolveReceiverType(
-        domainType: ConfigurationDomainType,
+        scopeKind: ConfigurationScopeKind,
         hookName: String,
         api: XMakeProjectSemantics
     ): String? {
-        val receiverType = when (domainType) {
-            ConfigurationDomainType.TARGET,
-            ConfigurationDomainType.OPTION,
-            ConfigurationDomainType.PACKAGE,
-            ConfigurationDomainType.TOOLCHAIN -> domainType.toDescriptionKeywordOrNull() ?: return null
-            ConfigurationDomainType.RULE,
-            ConfigurationDomainType.TASK,
-            is ConfigurationDomainType.Custom,
-            ConfigurationDomainType.UNKNOWN -> return null
+        val receiverType = when (scopeKind) {
+            ConfigurationScopeKind.TARGET,
+            ConfigurationScopeKind.OPTION,
+            ConfigurationScopeKind.PACKAGE,
+            ConfigurationScopeKind.TOOLCHAIN -> scopeKind.toDescriptionKeywordOrNull() ?: return null
+            ConfigurationScopeKind.RULE,
+            ConfigurationScopeKind.TASK,
+            is ConfigurationScopeKind.Custom,
+            ConfigurationScopeKind.UNKNOWN -> return null
         }
         if (InstanceType(receiverType) !in api.instanceTypes()) {
             return null
         }
-        if (hookName !in verifiedPrimaryReceiverHookNames(api, domainType)) {
+        if (hookName !in verifiedPrimaryReceiverHookNames(api, scopeKind)) {
             return null
         }
         return receiverType
@@ -38,39 +38,39 @@ internal object VerifiedHookReceiverTypeResolver {
 
     internal fun verifiedPrimaryReceiverHookFullNames(
         api: XMakeProjectSemantics,
-        domainType: ConfigurationDomainType
+        scopeKind: ConfigurationScopeKind
     ): Set<String> {
-        val keyword = domainType.toDescriptionKeywordOrNull() ?: return emptySet()
-        return verifiedPrimaryReceiverHookNames(api, domainType)
+        val keyword = scopeKind.toDescriptionKeywordOrNull() ?: return emptySet()
+        return verifiedPrimaryReceiverHookNames(api, scopeKind)
             .mapTo(linkedSetOf()) { hookName -> "$keyword.$hookName" }
     }
 
     internal fun currentHookApiFullNames(
         api: XMakeProjectSemantics,
-        domainType: ConfigurationDomainType
+        scopeKind: ConfigurationScopeKind
     ): Set<String> =
-        currentHookApiItems(api, domainType)
+        currentHookApiItems(api, scopeKind)
             .mapTo(linkedSetOf()) { item -> item.fullName }
 
     private fun verifiedPrimaryReceiverHookNames(
         api: XMakeProjectSemantics,
-        domainType: ConfigurationDomainType
+        scopeKind: ConfigurationScopeKind
     ): Set<String> {
-        val verified = VERIFIED_PRIMARY_RECEIVER_HOOK_NAMES_BY_DOMAIN[domainType] ?: return emptySet()
-        return currentHookApiItems(api, domainType)
+        val verified = VERIFIED_PRIMARY_RECEIVER_HOOK_NAMES_BY_SCOPE_KIND[scopeKind] ?: return emptySet()
+        return currentHookApiItems(api, scopeKind)
             .mapTo(linkedSetOf()) { it.name }
             .intersect(verified)
     }
 
     private fun currentHookApiItems(
         api: XMakeProjectSemantics,
-        domainType: ConfigurationDomainType
+        scopeKind: ConfigurationScopeKind
     ): Set<ApiModel> {
-        val keyword = domainType.toDescriptionKeywordOrNull() ?: return emptySet()
+        val keyword = scopeKind.toDescriptionKeywordOrNull() ?: return emptySet()
         return api.apiDeclarationModels()
             .asSequence()
             .filter { model -> model.type is ApiType.DescriptionApi.ConfigurationItem }
-            .filter { model -> model.configurationDomainType == domainType }
+            .filter { model -> model.configurationScopeKind == scopeKind }
             .filter { model -> model.fullName == "$keyword.${model.name}" }
             .filter { model -> isScriptRegistration(model.name) }
             .toCollection(linkedSetOf())
@@ -78,13 +78,13 @@ internal object VerifiedHookReceiverTypeResolver {
 
     // Catalog presence alone says nothing about the first parameter. Only hooks verified
     // against Xmake's docs or source qualify, excluding target.before_config and target.after_config.
-    private val VERIFIED_PRIMARY_RECEIVER_HOOK_NAMES_BY_DOMAIN = mapOf(
-        ConfigurationDomainType.OPTION to setOf(
+    private val VERIFIED_PRIMARY_RECEIVER_HOOK_NAMES_BY_SCOPE_KIND = mapOf(
+        ConfigurationScopeKind.OPTION to setOf(
             "after_check",
             "before_check",
             "on_check",
         ),
-        ConfigurationDomainType.PACKAGE to setOf(
+        ConfigurationScopeKind.PACKAGE to setOf(
             "on_check",
             "on_component",
             "on_download",
@@ -94,7 +94,7 @@ internal object VerifiedHookReceiverTypeResolver {
             "on_source",
             "on_test",
         ),
-        ConfigurationDomainType.TARGET to setOf(
+        ConfigurationScopeKind.TARGET to setOf(
             "after_build",
             "after_build_file",
             "after_build_files",
@@ -165,7 +165,7 @@ internal object VerifiedHookReceiverTypeResolver {
             "on_uninstall",
             "on_uninstallcmd",
         ),
-        ConfigurationDomainType.TOOLCHAIN to setOf(
+        ConfigurationScopeKind.TOOLCHAIN to setOf(
             "on_check",
             "on_load",
         ),

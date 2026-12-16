@@ -11,7 +11,7 @@ import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.project.xmakeApi
 import io.xmake.lang.xmake.catalog.api.DomainKind
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeIssue
 
 /**
@@ -35,7 +35,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
 
         val state = identifier.domainState()
         assertEquals(DomainKind.CONFIGURATION, state.domain)
-        assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
+        assertEquals(ConfigurationScopeKind.TARGET, state.configurationScopeKind)
         assertEquals(DomainRoot.Namespace("b"), state.root)
         assertNoUnmatchedIssues()
     }
@@ -56,7 +56,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
 
         val state = identifier.domainState()
         assertEquals(DomainKind.CONFIGURATION, state.domain)
-        assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
+        assertEquals(ConfigurationScopeKind.TARGET, state.configurationScopeKind)
         assertEquals(DomainRoot.Global, state.root)
         assertEquals("a", DomainRegionCalls.declaredName(requireNotNull(DomainRegionCalls.opening(myFixture.file, state.region))))
         assertNoUnmatchedIssues()
@@ -177,7 +177,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
 
         val state = identifiersNamed("set_kind").last().domainState()
         assertEquals(DomainKind.CONFIGURATION, state.domain)
-        assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
+        assertEquals(ConfigurationScopeKind.TARGET, state.configurationScopeKind)
         assertEquals(DomainRoot.Global, state.root)
         assertNoUnmatchedIssues()
     }
@@ -198,7 +198,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
 
         val state = identifier.domainState()
         assertEquals(DomainKind.CONFIGURATION, state.domain)
-        assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
+        assertEquals(ConfigurationScopeKind.TARGET, state.configurationScopeKind)
         assertEquals(DomainRoot.Global, state.root)
         assertNoUnmatchedIssues()
     }
@@ -220,7 +220,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
         assertEquals(DomainRoot.Global, state.root)
 
         val replacedTargetRegion = myFixture.file.xmakeScopes().regions
-            .singleOrNull { it.domain == DomainKind.CONFIGURATION && it.configurationType == ConfigurationDomainType.TARGET }
+            .singleOrNull { it.domain == DomainKind.CONFIGURATION && it.configurationScopeKind == ConfigurationScopeKind.TARGET }
         assertNotNull(replacedTargetRegion)
         assertTrue(replacedTargetRegion!!.rangeEndOffset!! < identifier.textOffset)
     }
@@ -238,7 +238,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
         // xmake treats any such value.
         val state = identifier.domainState()
         assertEquals(DomainKind.CONFIGURATION, state.domain)
-        assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
+        assertEquals(ConfigurationScopeKind.TARGET, state.configurationScopeKind)
         assertNoUnmatchedIssues()
     }
 
@@ -254,7 +254,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
         assertTrue(XMakeCallbackRoles.of(body, emptyList()) is XMakeCallbackRole.PlainFunction)
         val state = findIdentifier("set_kind").domainState()
         assertEquals(DomainKind.CONFIGURATION, state.domain)
-        assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
+        assertEquals(ConfigurationScopeKind.TARGET, state.configurationScopeKind)
         assertEquals(0, state.region.rangeStartOffset)
         assertEquals(file.textLength, state.region.rangeEndOffset)
         val issues = domainModelOf(file).issues
@@ -273,7 +273,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
 
         val state = identifier.domainState()
         assertEquals(DomainKind.CONFIGURATION, state.domain)
-        assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
+        assertEquals(ConfigurationScopeKind.TARGET, state.configurationScopeKind)
         assertNoUnmatchedIssues()
     }
 
@@ -334,7 +334,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
 
         val state = identifier.domainState()
         assertEquals(DomainKind.CONFIGURATION, state.domain)
-        assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
+        assertEquals(ConfigurationScopeKind.TARGET, state.configurationScopeKind)
         assertNoUnmatchedIssues()
     }
 
@@ -353,7 +353,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
 
         val state = identifier.domainState()
         assertEquals(DomainKind.CONFIGURATION, state.domain)
-        assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
+        assertEquals(ConfigurationScopeKind.TARGET, state.configurationScopeKind)
         assertNoUnmatchedIssues()
     }
 
@@ -371,7 +371,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
 
         val state = identifier.domainState()
         assertEquals(DomainKind.CONFIGURATION, state.domain)
-        assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
+        assertEquals(ConfigurationScopeKind.TARGET, state.configurationScopeKind)
         assertNoUnmatchedIssues()
     }
 
@@ -390,7 +390,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
 
         val state = identifier.domainState()
         assertEquals(DomainKind.CONFIGURATION, state.domain)
-        assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
+        assertEquals(ConfigurationScopeKind.TARGET, state.configurationScopeKind)
         assertNoUnmatchedIssues()
     }
 
@@ -407,7 +407,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
 
         val insideState = inside.domainState()
         assertEquals(DomainKind.CONFIGURATION, insideState.domain)
-        assertEquals(ConfigurationDomainType.TARGET, insideState.configurationType)
+        assertEquals(ConfigurationScopeKind.TARGET, insideState.configurationScopeKind)
         assertNoUnmatchedIssues()
     }
 
@@ -429,7 +429,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
 
         val model = domainModelOf(myFixture.file)
         for (name in listOf("inside", "after_if")) {
-            assertEquals(ConfigurationDomainType.TARGET, model.stateAt(findIdentifier(name).textOffset).configurationType)
+            assertEquals(ConfigurationScopeKind.TARGET, model.stateAt(findIdentifier(name).textOffset).configurationScopeKind)
         }
         for (name in listOf("second", "sibling", "fallback")) {
             val offset = findIdentifier(name).textOffset
@@ -463,11 +463,11 @@ class XMakeScopeStateTest : XMakeTestCase() {
         val cleared = findIdentifier("cleared").domainState()
         assertEquals(DomainKind.DESCRIPTION to outer, stateScope(cleared))
         val temporary = findIdentifier("temporary").domainState()
-        assertEquals(ConfigurationDomainType.OPTION, temporary.configurationType)
+        assertEquals(ConfigurationScopeKind.OPTION, temporary.configurationScopeKind)
         assertEquals(DomainRoot.Namespace("temporary", outer), temporary.root)
         for (name in listOf("inherited", "restored")) {
             val state = findIdentifier(name).domainState()
-            assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
+            assertEquals(ConfigurationScopeKind.TARGET, state.configurationScopeKind)
             assertEquals(outer, state.root)
         }
         assertNoUnmatchedIssues()
@@ -495,15 +495,15 @@ class XMakeScopeStateTest : XMakeTestCase() {
                 val view = LookupContext.forIdentifier(callee)
                 project.xmakeApi.findUnqualifiedApi(callee.name, view)
             }
-            val target = ConfigurationDomainType.TARGET
-            val option = ConfigurationDomainType.OPTION
+            val target = ConfigurationScopeKind.TARGET
+            val option = ConfigurationScopeKind.OPTION
             val expectedKinds = if (first == "target") listOf(target, option, null) else listOf(option, target, null)
-            assertEquals(expectedKinds, resolvedApis.map { it?.configurationDomainType })
+            assertEquals(expectedKinds, resolvedApis.map { it?.configurationScopeKind })
             assertNull(resolvedApis.last())
 
             val merged = calls.last().domainState()
             assertEquals(DomainKind.CONFIGURATION, merged.domain)
-            assertNull(merged.configurationType)
+            assertNull(merged.configurationScopeKind)
             val configuration = merged.lookupView.primary as ExecutionScope.Configuration
             assertEquals(setOf(target, option), configuration.possibleKinds)
             assertEquals(DomainKind.DESCRIPTION, findIdentifier("cleared").domainState().domain)
@@ -549,11 +549,11 @@ class XMakeScopeStateTest : XMakeTestCase() {
         val model = domainModelOf(file)
         val inherited = findIdentifier("inherited").domainState()
         assertEquals(DomainRoot.Namespace("inner"), inherited.root)
-        assertEquals(ConfigurationDomainType.OPTION, inherited.configurationType)
+        assertEquals(ConfigurationScopeKind.OPTION, inherited.configurationScopeKind)
         for (name in listOf("restored", "set_kind")) {
             val state = findIdentifier(name).domainState()
             assertEquals(name, DomainRoot.Global, state.root)
-            assertEquals(name, ConfigurationDomainType.TARGET, state.configurationType)
+            assertEquals(name, ConfigurationScopeKind.TARGET, state.configurationScopeKind)
         }
         val saved = findIdentifier("set_kind").domainState()
         assertEquals(0, saved.region.rangeStartOffset)

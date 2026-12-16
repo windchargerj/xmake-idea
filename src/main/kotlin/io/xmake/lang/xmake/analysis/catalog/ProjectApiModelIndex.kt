@@ -7,7 +7,7 @@ import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.catalog.api.DomainKind
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
 import io.xmake.lang.xmake.script.modules.ModulePathUtils
@@ -75,10 +75,10 @@ internal class ProjectApiModelIndex private constructor(private val models: List
                 if (scope.isDescription && scope.isNamespaceRoot) {
                     addAll(entriesOfType(ApiType.DescriptionApi.NamespaceEnd))
                 }
-                val type = scope.descriptionApiScopeKind
-                if (type != null && type != ConfigurationDomainType.UNKNOWN) {
-                    if (scope.isConfiguration) addAll(entriesOfType(ApiType.DescriptionApi.ConfigurationDomainEnd(type)))
-                    addAll(configurationItems(type))
+                val scopeKind = scope.descriptionApiScopeKind
+                if (scopeKind != null && scopeKind != ConfigurationScopeKind.UNKNOWN) {
+                    if (scope.isConfiguration) addAll(entriesOfType(ApiType.DescriptionApi.ConfigurationDomainEnd(scopeKind)))
+                    addAll(configurationItems(scopeKind))
                 }
             }
             DomainKind.SCRIPT -> scriptCallables
@@ -162,11 +162,11 @@ internal class ProjectApiModelIndex private constructor(private val models: List
     fun isCallableExtensionModule(modulePath: String): Boolean =
         modulePath in callableExtensionModules
 
-    fun configurationItems(configurationDomainType: ConfigurationDomainType): List<ApiModel> {
-        if (configurationDomainType == ConfigurationDomainType.UNKNOWN) {
+    fun configurationItems(scopeKind: ConfigurationScopeKind): List<ApiModel> {
+        if (scopeKind == ConfigurationScopeKind.UNKNOWN) {
             return emptyList()
         }
-        return entriesOfType(ApiType.DescriptionApi.ConfigurationItem(configurationDomainType))
+        return entriesOfType(ApiType.DescriptionApi.ConfigurationItem(scopeKind))
     }
 
     companion object {

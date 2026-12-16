@@ -11,7 +11,7 @@ import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.imports.lookup.ImportScanRoot
 import io.xmake.lang.xmake.analysis.imports.lookup.PsiImportScanRootQuery
 import io.xmake.lang.xmake.catalog.api.DomainKind
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeIssue
 import org.junit.Assert.assertNotEquals
 
@@ -212,17 +212,17 @@ class PsiDomainContextQueryTest : XMakeTestCase() {
         )
         val issues = domainModelOf(file).issues
         assertTrue(issues.toString(), issues.isEmpty())
-        fun assertRoot(type: ConfigurationDomainType, root: DomainRoot, vararg names: String) {
+        fun assertRoot(scopeKind: ConfigurationScopeKind, root: DomainRoot, vararg names: String) {
             for (name in names) {
                 val state = findFunctionCallIdentifier(name).domainState()
                 assertEquals(name, DomainKind.CONFIGURATION, state.domain)
-                assertEquals(name, type, state.configurationType)
+                assertEquals(name, scopeKind, state.configurationScopeKind)
                 assertEquals(name, root, state.root)
                 assertEquals(name, DomainEvidenceSource.PARSED, state.evidenceSource)
             }
         }
-        assertRoot(ConfigurationDomainType.TARGET, DomainRoot.Global, "target", "set_kind", "target_end")
-        assertRoot(ConfigurationDomainType.OPTION, DomainRoot.Namespace("ns"), "option", "set_showmenu", "option_end")
+        assertRoot(ConfigurationScopeKind.TARGET, DomainRoot.Global, "target", "set_kind", "target_end")
+        assertRoot(ConfigurationScopeKind.OPTION, DomainRoot.Namespace("ns"), "option", "set_showmenu", "option_end")
     }
 
     fun testExplicitNilIsInvalidAndDoesNotReplaceTheCurrentConfiguration() {
@@ -242,7 +242,7 @@ class PsiDomainContextQueryTest : XMakeTestCase() {
         )
         assertDomain(findFunctionCallIdentifier("set_project"), DomainKind.DESCRIPTION)
         val state = findFunctionCallIdentifier("set_kind").domainState()
-        assertEquals(ConfigurationDomainType.TARGET, state.configurationType)
+        assertEquals(ConfigurationScopeKind.TARGET, state.configurationScopeKind)
         assertEquals(file.text.indexOf("target(\"demo\")"), state.region.rangeStartOffset)
     }
 

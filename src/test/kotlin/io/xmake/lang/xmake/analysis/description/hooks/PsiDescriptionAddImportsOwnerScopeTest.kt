@@ -3,7 +3,7 @@ package io.xmake.lang.xmake.analysis.description.hooks
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 
 class PsiDescriptionAddImportsOwnerScopeTest : XMakeTestCase() {
 
@@ -12,7 +12,7 @@ class PsiDescriptionAddImportsOwnerScopeTest : XMakeTestCase() {
         val queriedApis = mutableListOf<String>()
 
         assertEquals(
-            ConfigurationDomainType.TARGET,
+            ConfigurationScopeKind.TARGET,
             AddImportsScope.resolve(call) { apiName ->
                 queriedApis += apiName
                 true
@@ -25,10 +25,10 @@ class PsiDescriptionAddImportsOwnerScopeTest : XMakeTestCase() {
 
     fun testSupportedConfigurationOwnersUseExactApiGate() {
         val cases = listOf(
-            Triple("target", ConfigurationDomainType.TARGET, "target.add_imports"),
-            Triple("option", ConfigurationDomainType.OPTION, "option.add_imports"),
-            Triple("rule", ConfigurationDomainType.RULE, "rule.add_imports"),
-            Triple("package", ConfigurationDomainType.PACKAGE, "package.add_imports"),
+            Triple("target", ConfigurationScopeKind.TARGET, "target.add_imports"),
+            Triple("option", ConfigurationScopeKind.OPTION, "option.add_imports"),
+            Triple("rule", ConfigurationScopeKind.RULE, "rule.add_imports"),
+            Triple("package", ConfigurationScopeKind.PACKAGE, "package.add_imports"),
         )
 
         cases.forEach { (owner, expectedType, expectedApi) ->

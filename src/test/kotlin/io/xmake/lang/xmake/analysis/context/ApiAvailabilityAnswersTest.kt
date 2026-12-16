@@ -7,7 +7,7 @@ import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
 import io.xmake.lang.xmake.catalog.buildProjectApiIndex
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.project.language.XMakeApis
 import io.xmake.project.language.XMakeRuntimeApiRegistration
 import junit.framework.TestCase
@@ -21,7 +21,7 @@ class ApiAvailabilityAnswersTest : TestCase() {
 
         assertTrue(isAvailable(namespaceEnd, namespaceRoot()))
         assertFalse(isAvailable(namespaceEnd, ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
-        assertFalse(isAvailable(namespaceEnd, ApiLookupView.configuration(ConfigurationDomainType.TARGET)))
+        assertFalse(isAvailable(namespaceEnd, ApiLookupView.configuration(ConfigurationScopeKind.TARGET)))
         assertFalse(isAvailable(namespaceEnd, ApiLookupView.SCRIPT_GLOBAL_ROOT))
         assertEquals(
             listOf("description domain (namespace root)"),
@@ -34,7 +34,7 @@ class ApiAvailabilityAnswersTest : TestCase() {
 
         assertTrue(isAvailable(namespace, ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
         assertTrue(isAvailable(namespace, namespaceRoot()))
-        assertFalse(isAvailable(namespace, ApiLookupView.configuration(ConfigurationDomainType.TARGET)))
+        assertFalse(isAvailable(namespace, ApiLookupView.configuration(ConfigurationScopeKind.TARGET)))
         assertEquals(
             listOf("description domain"),
             places(namespace),
@@ -47,9 +47,9 @@ class ApiAvailabilityAnswersTest : TestCase() {
 
         assertTrue(isAvailable(includes, ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
         assertTrue(isAvailable(includes, namespaceRoot()))
-        assertTrue(isAvailable(includes, ApiLookupView.configuration(ConfigurationDomainType.TARGET)))
-        assertTrue(isAvailable(includes, ApiLookupView.configuration(ConfigurationDomainType.PACKAGE)))
-        assertTrue(isAvailable(includes, ApiLookupView.configuration(ConfigurationDomainType.Custom("platform"))))
+        assertTrue(isAvailable(includes, ApiLookupView.configuration(ConfigurationScopeKind.TARGET)))
+        assertTrue(isAvailable(includes, ApiLookupView.configuration(ConfigurationScopeKind.PACKAGE)))
+        assertTrue(isAvailable(includes, ApiLookupView.configuration(ConfigurationScopeKind.Custom("platform"))))
         assertFalse(isAvailable(includes, ApiLookupView.SCRIPT_GLOBAL_ROOT))
         assertEquals(
             listOf(
@@ -72,7 +72,7 @@ class ApiAvailabilityAnswersTest : TestCase() {
 
         assertTrue(isAvailable(setProject, ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
         assertTrue(isAvailable(setProject, namespaceRoot()))
-        assertFalse(isAvailable(setProject, ApiLookupView.configuration(ConfigurationDomainType.TARGET)))
+        assertFalse(isAvailable(setProject, ApiLookupView.configuration(ConfigurationScopeKind.TARGET)))
         assertEquals(
             listOf("description domain"),
             places(setProject),
@@ -85,8 +85,8 @@ class ApiAvailabilityAnswersTest : TestCase() {
 
         assertTrue(isAvailable(setKind, ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
         assertTrue(isAvailable(setKind, namespaceRoot()))
-        assertTrue(isAvailable(setKind, ApiLookupView.configuration(ConfigurationDomainType.TARGET)))
-        assertFalse(isAvailable(setKind, ApiLookupView.configuration(ConfigurationDomainType.OPTION)))
+        assertTrue(isAvailable(setKind, ApiLookupView.configuration(ConfigurationScopeKind.TARGET)))
+        assertFalse(isAvailable(setKind, ApiLookupView.configuration(ConfigurationScopeKind.OPTION)))
         assertFalse(isAvailable(setKind, ApiLookupView.SCRIPT_GLOBAL_ROOT))
         assertEquals(
             listOf(
@@ -103,8 +103,8 @@ class ApiAvailabilityAnswersTest : TestCase() {
 
         assertFalse(isAvailable(setShowmenu, ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
         assertFalse(isAvailable(setShowmenu, namespaceRoot()))
-        assertFalse(isAvailable(setShowmenu, ApiLookupView.configuration(ConfigurationDomainType.TARGET)))
-        assertTrue(isAvailable(setShowmenu, ApiLookupView.configuration(ConfigurationDomainType.OPTION)))
+        assertFalse(isAvailable(setShowmenu, ApiLookupView.configuration(ConfigurationScopeKind.TARGET)))
+        assertTrue(isAvailable(setShowmenu, ApiLookupView.configuration(ConfigurationScopeKind.OPTION)))
         assertEquals(
             listOf("configuration domain (option)"),
             places(setShowmenu),
@@ -115,8 +115,8 @@ class ApiAvailabilityAnswersTest : TestCase() {
         val targetEnd = named("target_end")
 
         assertFalse(isAvailable(targetEnd, ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
-        assertTrue(isAvailable(targetEnd, ApiLookupView.configuration(ConfigurationDomainType.TARGET)))
-        assertFalse(isAvailable(targetEnd, ApiLookupView.configuration(ConfigurationDomainType.OPTION)))
+        assertTrue(isAvailable(targetEnd, ApiLookupView.configuration(ConfigurationScopeKind.TARGET)))
+        assertFalse(isAvailable(targetEnd, ApiLookupView.configuration(ConfigurationScopeKind.OPTION)))
         assertEquals(
             listOf("configuration domain (target)"),
             places(targetEnd),
@@ -128,8 +128,8 @@ class ApiAvailabilityAnswersTest : TestCase() {
 
         assertTrue(isAvailable(addSubdirs, ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
         assertTrue(isAvailable(addSubdirs, namespaceRoot()))
-        assertTrue(isAvailable(addSubdirs, ApiLookupView.configuration(ConfigurationDomainType.TARGET)))
-        assertTrue(isAvailable(addSubdirs, ApiLookupView.configuration(ConfigurationDomainType.OPTION)))
+        assertTrue(isAvailable(addSubdirs, ApiLookupView.configuration(ConfigurationScopeKind.TARGET)))
+        assertTrue(isAvailable(addSubdirs, ApiLookupView.configuration(ConfigurationScopeKind.OPTION)))
         assertFalse(isAvailable(addSubdirs, ApiLookupView.SCRIPT_GLOBAL_ROOT))
         assertEquals(
             listOf(
@@ -146,8 +146,8 @@ class ApiAvailabilityAnswersTest : TestCase() {
 
         assertTrue(isAvailable(utils, ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
         assertTrue(isAvailable(utils, namespaceRoot()))
-        assertTrue(isAvailable(utils, ApiLookupView.configuration(ConfigurationDomainType.TARGET)))
-        assertTrue(isAvailable(utils, ApiLookupView.configuration(ConfigurationDomainType.PACKAGE)))
+        assertTrue(isAvailable(utils, ApiLookupView.configuration(ConfigurationScopeKind.TARGET)))
+        assertTrue(isAvailable(utils, ApiLookupView.configuration(ConfigurationScopeKind.PACKAGE)))
         assertEquals(
             listOf(
                 "description domain",
@@ -172,7 +172,7 @@ class ApiAvailabilityAnswersTest : TestCase() {
             assertFalse("$name in the description", isAvailable(api, ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
             assertFalse(
                 "$name in a configuration domain",
-                isAvailable(api, ApiLookupView.configuration(ConfigurationDomainType.TARGET)),
+                isAvailable(api, ApiLookupView.configuration(ConfigurationScopeKind.TARGET)),
             )
             assertTrue("$name in the script domain", isAvailable(api, ApiLookupView.SCRIPT_GLOBAL_ROOT))
             assertEquals("$name places", listOf("script domain"), places(api))

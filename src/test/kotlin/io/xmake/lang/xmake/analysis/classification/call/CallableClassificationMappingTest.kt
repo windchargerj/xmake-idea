@@ -6,7 +6,7 @@ import io.xmake.lang.xmake.catalog.api.ApiAvailability
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.catalog.api.DescriptionApiRegistration
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
@@ -18,13 +18,13 @@ class CallableClassificationMappingTest : TestCase() {
         assertEquals(
             StructuralIdentifierClassification.CONFIGURATION_DOMAIN_ENTRY,
             CallableClassificationMapping.structuralKindFor(
-                DescriptionScopeCall.ConfigurationEntry(ConfigurationDomainType.TARGET)
+                DescriptionScopeCall.ConfigurationEntry(ConfigurationScopeKind.TARGET)
             )
         )
         assertEquals(
             StructuralIdentifierClassification.CONFIGURATION_DOMAIN_END,
             CallableClassificationMapping.structuralKindFor(
-                DescriptionScopeCall.ConfigurationEnd(ConfigurationDomainType.TARGET)
+                DescriptionScopeCall.ConfigurationEnd(ConfigurationScopeKind.TARGET)
             )
         )
         assertEquals(
@@ -78,11 +78,11 @@ class CallableClassificationMappingTest : TestCase() {
             CallableClassificationMapping.xmakeOverlayKindForApi(api("custom", ApiType.DescriptionApi.GlobalInterface))
         )
         listOf(
-            ApiType.DescriptionApi.ConfigurationDomainEntry(ConfigurationDomainType.TARGET),
-            ApiType.DescriptionApi.ConfigurationDomainEnd(ConfigurationDomainType.TARGET),
+            ApiType.DescriptionApi.ConfigurationDomainEntry(ConfigurationScopeKind.TARGET),
+            ApiType.DescriptionApi.ConfigurationDomainEnd(ConfigurationScopeKind.TARGET),
             ApiType.DescriptionApi.NamespaceEntry,
             ApiType.DescriptionApi.NamespaceEnd,
-            ApiType.DescriptionApi.ConfigurationItem(ConfigurationDomainType.TARGET),
+            ApiType.DescriptionApi.ConfigurationItem(ConfigurationScopeKind.TARGET),
             ApiType.DescriptionApi.BuiltinModuleApi(ModulePath("core.project"))
         ).forEach { type ->
             assertEquals(

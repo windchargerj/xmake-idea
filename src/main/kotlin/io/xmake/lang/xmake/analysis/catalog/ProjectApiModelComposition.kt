@@ -5,7 +5,7 @@ import io.xmake.lang.xmake.catalog.api.ApiAvailability
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 import io.xmake.lang.xmake.description.scope.toDescriptionEndKeyword
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
@@ -17,12 +17,12 @@ internal object ProjectApiModelComposition {
         val runtime = catalog
             ?.let(RuntimeApiModelProjection::project)
             ?: RuntimeApiModelGroups(emptyList(), emptyList())
-        val domainTypes = ConfigurationDomainType.forScopeKinds(
+        val scopeKinds = ConfigurationScopeKind.forScopeKinds(
             catalog?.environment?.projectScopeKinds.orEmpty(),
         )
 
         val models = buildList {
-            addAll(structuralModels(domainTypes))
+            addAll(structuralModels(scopeKinds))
             addAll(runtime.description)
             addAll(deprecatedRootAliases(catalog))
             addAll(fallbackTaskModels(runtime.description, catalog))
@@ -31,20 +31,20 @@ internal object ProjectApiModelComposition {
         return ProjectApiCatalogState.create(snapshot, models)
     }
 
-    private fun structuralModels(domainTypes: List<ConfigurationDomainType>): List<ApiModel> = buildList {
+    private fun structuralModels(scopeKinds: List<ConfigurationScopeKind>): List<ApiModel> = buildList {
         fun addKeyword(name: String, type: ApiType, availability: ApiAvailability = ApiAvailability.DESCRIPTION_ONLY) {
             add(ApiModel(fullName = name, name = name, type = type, availability = availability))
         }
 
-        for (domain in domainTypes) {
-            addKeyword(domain.toDescriptionKeyword(), ApiType.DescriptionApi.ConfigurationDomainEntry(domain))
+        for (scopeKind in scopeKinds) {
+            addKeyword(scopeKind.toDescriptionKeyword(), ApiType.DescriptionApi.ConfigurationDomainEntry(scopeKind))
         }
         addKeyword(DescriptionScopeCallClassifier.NAMESPACE_ENTRY_NAME, ApiType.DescriptionApi.NamespaceEntry)
 
-        for (domain in domainTypes) {
+        for (scopeKind in scopeKinds) {
             addKeyword(
-                domain.toDescriptionEndKeyword(),
-                ApiType.DescriptionApi.ConfigurationDomainEnd(domain),
+                scopeKind.toDescriptionEndKeyword(),
+                ApiType.DescriptionApi.ConfigurationDomainEnd(scopeKind),
                 ApiAvailability.CONFIGURATION_ONLY
             )
         }
@@ -64,7 +64,7 @@ internal object ProjectApiModelComposition {
                 ApiModel(
                     fullName = "task.$name",
                     name = name,
-                    type = ApiType.DescriptionApi.ConfigurationItem(ConfigurationDomainType.TASK),
+                    type = ApiType.DescriptionApi.ConfigurationItem(ConfigurationScopeKind.TASK),
                     availability = ApiAvailability.CONFIGURATION_ONLY
                 )
             }

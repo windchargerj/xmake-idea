@@ -4,7 +4,7 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.xmake.catalog.api.DomainKind
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.XMakeConfigurationEntryCall.BodyShape
 import io.xmake.lang.xmake.ide.closesScopeOnItsLine
@@ -40,7 +40,7 @@ class ConfigurationEntryBodyShapeTest : XMakeTestCase() {
             val call = requireNotNull(statement.call)
             val parsed = requireNotNull(ConfigurationEntryCallParser.parse("target", call))
             assertEquals(body, expected, parsed.bodyShape)
-            val entry = DescriptionScopeCall.ConfigurationEntry(ConfigurationDomainType.TARGET)
+            val entry = DescriptionScopeCall.ConfigurationEntry(ConfigurationScopeKind.TARGET)
             assertEquals(parsed, ConfigurationEntryCallParser.parse(entry, "target", call))
             assertEquals(body, parsed.closesScopeOnReturn, statement.closesScopeOnItsLine())
             assertEquals(body, !parsed.closesScopeOnReturn, statement.leavesScopeOpen())

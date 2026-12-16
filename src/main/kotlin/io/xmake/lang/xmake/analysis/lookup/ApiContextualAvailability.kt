@@ -2,7 +2,7 @@ package io.xmake.lang.xmake.analysis.lookup
 
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
 
 /** Availability checks and diagnostic messages share the same list of allowed domains. */
@@ -20,7 +20,7 @@ internal object ApiContextualAvailability {
         if (context.anyScope { scope -> domains.any { it.covers(scope) } }) return Availability.AVAILABLE
         for (scope in context.possibleScopes) {
             if (scope == ExecutionScope.Unknown) return Availability.UNKNOWN
-            if (scope !is ExecutionScope.Configuration || scope.configurationType != null) continue
+            if (scope !is ExecutionScope.Configuration || scope.configurationScopeKind != null) continue
             for (domain in domains) {
                 if (domain !is AvailabilityDomain.Configuration) continue
                 if (scope.possibleKinds.isEmpty() || domain.scopeKind in scope.possibleKinds) return Availability.UNKNOWN
@@ -50,7 +50,7 @@ internal object ApiContextualAvailability {
             ExecutionScope.Unknown -> UNKNOWN_DOMAIN
         }
 
-    private fun configurationDomain(scopeKind: ConfigurationDomainType?): String =
+    private fun configurationDomain(scopeKind: ConfigurationScopeKind?): String =
         "configuration domain (${scopeKind?.toDescriptionKeyword() ?: "all types"})"
 
     private const val DESCRIPTION_GLOBAL_ROOT = "description domain (global root)"
@@ -63,7 +63,7 @@ internal object ApiContextualAvailability {
         return buildList {
             // The description root uses xmake's target scope kind.
             val targetItem = type is ApiType.DescriptionApi.ConfigurationItem &&
-                configurationDomainType == ConfigurationDomainType.TARGET
+                configurationScopeKind == ConfigurationScopeKind.TARGET
             if (availability.isDescriptionAvailable || targetItem) add(AvailabilityDomain.Description)
             configurationAvailability()?.let { add(it) }
             if (availability.isScriptAvailable) add(AvailabilityDomain.Script)
@@ -73,7 +73,7 @@ internal object ApiContextualAvailability {
     private fun ApiModel.configurationAvailability(): AvailabilityDomain.Configuration? {
         if (type is ApiType.DescriptionApi.ConfigurationItem || type is ApiType.DescriptionApi.ConfigurationDomainEnd) {
             if (!availability.isConfigurationAvailable) return null
-            return AvailabilityDomain.Configuration(configurationDomainType)
+            return AvailabilityDomain.Configuration(configurationScopeKind)
         }
 
         val visibleGlobal = type is ApiType.DescriptionApi.GlobalInterface &&
@@ -86,7 +86,7 @@ internal object ApiContextualAvailability {
         AvailabilityDomain.Description -> scope.isDescription
         AvailabilityDomain.NamespaceRoot -> scope.isDescription && scope.isNamespaceRoot
         is AvailabilityDomain.Configuration ->
-            scope.isConfiguration && (scopeKind == null || scope.configurationType == scopeKind)
+            scope.isConfiguration && (scopeKind == null || scope.configurationScopeKind == scopeKind)
         AvailabilityDomain.Script -> scope.isScript
     }
 
@@ -102,7 +102,7 @@ internal object ApiContextualAvailability {
 
         data object NamespaceRoot : AvailabilityDomain
 
-        data class Configuration(val scopeKind: ConfigurationDomainType?) : AvailabilityDomain
+        data class Configuration(val scopeKind: ConfigurationScopeKind?) : AvailabilityDomain
 
         data object Script : AvailabilityDomain
     }

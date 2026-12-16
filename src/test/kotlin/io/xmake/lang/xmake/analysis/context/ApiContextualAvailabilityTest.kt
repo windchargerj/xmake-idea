@@ -7,7 +7,7 @@ import io.xmake.lang.xmake.analysis.lookup.CrossDomainVisibleInterfaces
 
 import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
 import io.xmake.lang.xmake.catalog.buildProjectApiIndex
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.project.language.XMakeApis
 import io.xmake.project.language.XMakeRuntimeApiRegistration
 import junit.framework.TestCase
@@ -37,7 +37,7 @@ class ApiContextualAvailabilityTest : TestCase() {
             val api = lookup.findByName(name).first()
 
             assertTrue(ApiContextualAvailability.isAvailable(api, ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
-            assertFalse(ApiContextualAvailability.isAvailable(api, ApiLookupView.configuration(ConfigurationDomainType.TARGET)))
+            assertFalse(ApiContextualAvailability.isAvailable(api, ApiLookupView.configuration(ConfigurationScopeKind.TARGET)))
             assertEquals(
                 listOf("description domain"),
                 ApiContextualAvailability.describeAvailabilities(listOf(api))
@@ -73,10 +73,10 @@ class ApiContextualAvailabilityTest : TestCase() {
             val api = lookup.findByName(name).first()
 
             assertTrue(ApiContextualAvailability.isAvailable(api, ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
-            ConfigurationDomainType.builtins.forEach { domainType ->
+            ConfigurationScopeKind.builtins.forEach { scopeKind ->
                 assertTrue(
-                    "$name should be available in configuration domain ($domainType)",
-                    ApiContextualAvailability.isAvailable(api, ApiLookupView.configuration(domainType)),
+                    "$name should be available in configuration domain ($scopeKind)",
+                    ApiContextualAvailability.isAvailable(api, ApiLookupView.configuration(scopeKind)),
                 )
             }
             assertFalse(CrossDomainVisibleInterfaces.isBuiltinFunctionInterface(api.registration))
@@ -92,7 +92,7 @@ class ApiContextualAvailabilityTest : TestCase() {
         ).findByName("ipairs").first()
 
         assertTrue(ApiContextualAvailability.isAvailable(api, ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
-        assertTrue(ApiContextualAvailability.isAvailable(api, ApiLookupView.configuration(ConfigurationDomainType.TARGET)))
+        assertTrue(ApiContextualAvailability.isAvailable(api, ApiLookupView.configuration(ConfigurationScopeKind.TARGET)))
         assertEquals(
             listOf(
                 "description domain",
@@ -108,8 +108,8 @@ class ApiContextualAvailabilityTest : TestCase() {
         )
         val setKind = lookup.findByName("set_kind").first()
         val setShowmenu = lookup.findByName("set_showmenu").first()
-        val calledInTargetAndOption = callers(ConfigurationDomainType.TARGET, ConfigurationDomainType.OPTION)
-        val calledInRuleAndToolchain = callers(ConfigurationDomainType.RULE, ConfigurationDomainType.TOOLCHAIN)
+        val calledInTargetAndOption = callers(ConfigurationScopeKind.TARGET, ConfigurationScopeKind.OPTION)
+        val calledInRuleAndToolchain = callers(ConfigurationScopeKind.RULE, ConfigurationScopeKind.TOOLCHAIN)
 
         assertTrue(ApiContextualAvailability.isAvailable(setKind, calledInTargetAndOption))
         assertTrue(ApiContextualAvailability.isAvailable(setShowmenu, calledInTargetAndOption))
@@ -124,9 +124,9 @@ class ApiContextualAvailabilityTest : TestCase() {
         val lookup = buildProjectApiIndex(
             XMakeApis(descriptionScopeApis = listOf("target.set_kind", "option.set_showmenu"))
         )
-        val calledInTargetAndOption = callers(ConfigurationDomainType.TARGET, ConfigurationDomainType.OPTION)
+        val calledInTargetAndOption = callers(ConfigurationScopeKind.TARGET, ConfigurationScopeKind.OPTION)
 
-        val calledInTargetOnly = ApiLookupView.configuration(ConfigurationDomainType.TARGET)
+        val calledInTargetOnly = ApiLookupView.configuration(ConfigurationScopeKind.TARGET)
 
         val offered = lookup.availableTopLevelCallables(calledInTargetAndOption).map { it.name }
 
@@ -142,7 +142,7 @@ class ApiContextualAvailabilityTest : TestCase() {
                 scriptBuiltinApis = listOf("import"),
             )
         )
-        val context = ApiLookupView.UnknownCallers(ExecutionScope.Configuration(setOf(ConfigurationDomainType.TARGET)))
+        val context = ApiLookupView.UnknownCallers(ExecutionScope.Configuration(setOf(ConfigurationScopeKind.TARGET)))
         for (name in listOf("set_project", "set_kind", "import")) {
             val api = lookup.findByName(name).first()
             assertFalse(ApiContextualAvailability.isAvailable(api, context))
@@ -157,7 +157,7 @@ class ApiContextualAvailabilityTest : TestCase() {
         val lookup = buildProjectApiIndex(
             XMakeApis(descriptionScopeApis = listOf("target.set_kind", "option.set_showmenu", "package.set_urls"))
         )
-        val kinds = setOf(ConfigurationDomainType.OPTION, ConfigurationDomainType.TARGET)
+        val kinds = setOf(ConfigurationScopeKind.OPTION, ConfigurationScopeKind.TARGET)
         val context = ApiLookupView.Direct(ExecutionScope.Configuration(kinds))
         val setKind = lookup.findByName("set_kind").first()
         val setUrls = lookup.findByName("set_urls").first()
@@ -186,7 +186,7 @@ class ApiContextualAvailabilityTest : TestCase() {
         }
     }
 
-    private fun callers(vararg kinds: ConfigurationDomainType) =
+    private fun callers(vararg kinds: ConfigurationScopeKind) =
         ApiLookupView.Callers(kinds.map { ExecutionScope.Configuration(setOf(it)) })
 
     private fun projectRegistrations(

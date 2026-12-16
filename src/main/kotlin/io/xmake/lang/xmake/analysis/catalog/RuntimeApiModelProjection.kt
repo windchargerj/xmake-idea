@@ -5,7 +5,7 @@ import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
 import io.xmake.lang.xmake.catalog.api.XMakeApiName
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
 import io.xmake.lang.xmake.script.modules.splitByColon
@@ -54,11 +54,11 @@ internal object RuntimeApiModelProjection {
         }
 
         // Only the first registration may fill a gap, and only for a known project or builtin scope.
-        val domains = ConfigurationDomainType.forScopeKinds(catalog.environment.projectScopeKinds).toSet()
+        val scopeKinds = ConfigurationScopeKind.forScopeKinds(catalog.environment.projectScopeKinds).toSet()
         for ((api, _, apiType) in registrations.records) {
             if (api in seen) continue
             val model = api.scopeApi(apiType.ifEmpty { null }) ?: continue
-            if (model.name.isBlank() || model.configurationDomainType !in domains) continue
+            if (model.name.isBlank() || model.configurationScopeKind !in scopeKinds) continue
             seen.add(api)
             add(model)
         }
@@ -66,11 +66,11 @@ internal object RuntimeApiModelProjection {
 
     private fun XMakeApiName.scopeApi(apiType: String?): ApiModel? {
         val (scope, name) = value.splitByDot()
-        val domain = scope?.let(ConfigurationDomainType::forScopeKind) ?: return null
+        val scopeKind = scope?.let(ConfigurationScopeKind::forScopeKind) ?: return null
         return ApiModel(
             fullName = value,
             name = name,
-            type = ApiType.DescriptionApi.ConfigurationItem(domain),
+            type = ApiType.DescriptionApi.ConfigurationItem(scopeKind),
             availability = ApiAvailability.CONFIGURATION_ONLY,
             xmakeApiType = apiType,
         )

@@ -2,7 +2,7 @@ package io.xmake.lang.xmake.description.scope
 
 internal data class XMakeConfigurationEntryCall(
     val functionName: String,
-    val scopeKind: ConfigurationDomainType,
+    val scopeKind: ConfigurationScopeKind,
     val nameArgument: NameArgument,
     val bodyShape: BodyShape
 ) {

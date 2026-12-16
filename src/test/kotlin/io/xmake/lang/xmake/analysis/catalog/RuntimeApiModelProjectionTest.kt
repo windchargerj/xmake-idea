@@ -7,7 +7,7 @@ import io.xmake.lang.xmake.catalog.api.XMakeApiName
 import io.xmake.lang.xmake.catalog.api.XMakeRuntimeApiFacts
 import io.xmake.lang.xmake.catalog.api.XMakeRuntimeApiRegistrationFact
 import io.xmake.lang.xmake.catalog.api.XMakeRuntimeEnvironment
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
 import junit.framework.TestCase
@@ -39,7 +39,7 @@ class RuntimeApiModelProjectionTest : TestCase() {
         )
         assertEquals(listOf(null, "values", "custom", "paths"), models.map { it.xmakeApiType })
         val pack = models.single { it.fullName == "pack.set_name" }
-        assertEquals(ConfigurationDomainType.Custom("pack"), pack.configurationDomainType)
+        assertEquals(ConfigurationScopeKind.Custom("pack"), pack.configurationScopeKind)
         assertTrue(models.all { it.availability == ApiAvailability.CONFIGURATION_ONLY })
     }
 

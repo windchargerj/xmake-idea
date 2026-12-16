@@ -9,7 +9,7 @@ import io.xmake.lang.xmake.analysis.query.IdentifierSemanticQuery
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.lang.xmake.catalog.api.DomainKind
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.project.language.XMakeApis
 
 /**
@@ -723,7 +723,7 @@ class XMakeUnresolvedSymbolDiagnosticAnalysisTest : XMakeTestCase() {
             assertTrue("xpack" in api.projectScopeKinds)
             val state = formats.domainState()
             assertEquals(DomainKind.CONFIGURATION, state.domain)
-            assertEquals(ConfigurationDomainType.Custom("xpack"), state.configurationType)
+            assertEquals(ConfigurationScopeKind.Custom("xpack"), state.configurationScopeKind)
             val after = requireNotNull(IdentifierSemanticQuery.view(formats))
             assertTrue(after.diagnostics.toString(), after.diagnostics.isEmpty())
         }.clean()

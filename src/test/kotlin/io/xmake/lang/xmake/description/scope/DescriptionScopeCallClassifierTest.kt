@@ -6,18 +6,18 @@ class DescriptionScopeCallClassifierTest : TestCase() {
 
     fun testClassifiesAllKnownDescriptionScopeCallsExactly() {
         val expectedCalls = linkedMapOf(
-            "target" to DescriptionScopeCall.ConfigurationEntry(ConfigurationDomainType.TARGET),
-            "target_end" to DescriptionScopeCall.ConfigurationEnd(ConfigurationDomainType.TARGET),
-            "option" to DescriptionScopeCall.ConfigurationEntry(ConfigurationDomainType.OPTION),
-            "option_end" to DescriptionScopeCall.ConfigurationEnd(ConfigurationDomainType.OPTION),
-            "package" to DescriptionScopeCall.ConfigurationEntry(ConfigurationDomainType.PACKAGE),
-            "package_end" to DescriptionScopeCall.ConfigurationEnd(ConfigurationDomainType.PACKAGE),
-            "rule" to DescriptionScopeCall.ConfigurationEntry(ConfigurationDomainType.RULE),
-            "rule_end" to DescriptionScopeCall.ConfigurationEnd(ConfigurationDomainType.RULE),
-            "task" to DescriptionScopeCall.ConfigurationEntry(ConfigurationDomainType.TASK),
-            "task_end" to DescriptionScopeCall.ConfigurationEnd(ConfigurationDomainType.TASK),
-            "toolchain" to DescriptionScopeCall.ConfigurationEntry(ConfigurationDomainType.TOOLCHAIN),
-            "toolchain_end" to DescriptionScopeCall.ConfigurationEnd(ConfigurationDomainType.TOOLCHAIN),
+            "target" to DescriptionScopeCall.ConfigurationEntry(ConfigurationScopeKind.TARGET),
+            "target_end" to DescriptionScopeCall.ConfigurationEnd(ConfigurationScopeKind.TARGET),
+            "option" to DescriptionScopeCall.ConfigurationEntry(ConfigurationScopeKind.OPTION),
+            "option_end" to DescriptionScopeCall.ConfigurationEnd(ConfigurationScopeKind.OPTION),
+            "package" to DescriptionScopeCall.ConfigurationEntry(ConfigurationScopeKind.PACKAGE),
+            "package_end" to DescriptionScopeCall.ConfigurationEnd(ConfigurationScopeKind.PACKAGE),
+            "rule" to DescriptionScopeCall.ConfigurationEntry(ConfigurationScopeKind.RULE),
+            "rule_end" to DescriptionScopeCall.ConfigurationEnd(ConfigurationScopeKind.RULE),
+            "task" to DescriptionScopeCall.ConfigurationEntry(ConfigurationScopeKind.TASK),
+            "task_end" to DescriptionScopeCall.ConfigurationEnd(ConfigurationScopeKind.TASK),
+            "toolchain" to DescriptionScopeCall.ConfigurationEntry(ConfigurationScopeKind.TOOLCHAIN),
+            "toolchain_end" to DescriptionScopeCall.ConfigurationEnd(ConfigurationScopeKind.TOOLCHAIN),
             "namespace" to DescriptionScopeCall.NamespaceEntry,
             "namespace_end" to DescriptionScopeCall.NamespaceEnd
         )
@@ -55,15 +55,15 @@ class DescriptionScopeCallClassifierTest : TestCase() {
         val scopeKinds = listOf("target", "xpack", "xpack_component", "platform")
 
         assertEquals(
-            DescriptionScopeCall.ConfigurationEntry(ConfigurationDomainType.Custom("xpack")),
+            DescriptionScopeCall.ConfigurationEntry(ConfigurationScopeKind.Custom("xpack")),
             DescriptionScopeCallClassifier.classify("xpack", scopeKinds),
         )
         assertEquals(
-            DescriptionScopeCall.ConfigurationEnd(ConfigurationDomainType.Custom("xpack")),
+            DescriptionScopeCall.ConfigurationEnd(ConfigurationScopeKind.Custom("xpack")),
             DescriptionScopeCallClassifier.classify("xpack_end", scopeKinds),
         )
         assertEquals(
-            DescriptionScopeCall.ConfigurationEntry(ConfigurationDomainType.Custom("xpack_component")),
+            DescriptionScopeCall.ConfigurationEntry(ConfigurationScopeKind.Custom("xpack_component")),
             DescriptionScopeCallClassifier.classify("xpack_component", scopeKinds),
         )
         assertTrue(DescriptionScopeCallClassifier.isStructuralEntry("xpack", scopeKinds))

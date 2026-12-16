@@ -38,7 +38,7 @@ internal object ImportDeclarationReachability {
     // add_imports configures a scope and can follow the hook. At the root it applies to targets.
     private fun PsiAddImport.appliesToHook(place: PsiElement): Boolean {
         val call = importCall ?: return false
-        if (targetDomainType != place.enclosingConfigurationRegion()?.configurationType) return false
+        if (targetScopeKind != place.enclosingConfigurationRegion()?.configurationScopeKind) return false
 
         val state = call.domainState()
         return state.root == place.domainState().root && state.region.contains(place.textOffset)

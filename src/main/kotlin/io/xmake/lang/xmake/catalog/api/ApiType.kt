@@ -1,6 +1,6 @@
 package io.xmake.lang.xmake.catalog.api
 
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 import io.xmake.lang.xmake.description.scope.toDescriptionEndKeyword
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
@@ -19,13 +19,8 @@ sealed interface ApiType {
             else -> null
         }
 
-    val domainType: ConfigurationDomainType?
-        get() = when (this) {
-            is DescriptionApi.ConfigurationDomainEntry -> this.domainType
-            is DescriptionApi.ConfigurationDomainEnd -> this.domainType
-            is DescriptionApi.ConfigurationItem -> this.domainType
-            else -> null
-        }
+    val configurationScopeKind: ConfigurationScopeKind?
+        get() = null
 
     val instanceType: InstanceType?
         get() = (this as? ScriptApi.InstanceApi)?.instanceType
@@ -34,12 +29,12 @@ sealed interface ApiType {
         get() = modulePath != null
 
     sealed interface DescriptionApi : ApiType {
-        data class ConfigurationDomainEntry(override val domainType: ConfigurationDomainType) : DescriptionApi {
-            override val displayText = domainType.toDescriptionKeyword()
+        data class ConfigurationDomainEntry(override val configurationScopeKind: ConfigurationScopeKind) : DescriptionApi {
+            override val displayText = configurationScopeKind.toDescriptionKeyword()
         }
 
-        data class ConfigurationDomainEnd(override val domainType: ConfigurationDomainType) : DescriptionApi {
-            override val displayText = domainType.toDescriptionEndKeyword()
+        data class ConfigurationDomainEnd(override val configurationScopeKind: ConfigurationScopeKind) : DescriptionApi {
+            override val displayText = configurationScopeKind.toDescriptionEndKeyword()
         }
 
         data object NamespaceEntry : DescriptionApi {
@@ -59,8 +54,8 @@ sealed interface ApiType {
             override val displayText = "deprecated"
         }
 
-        data class ConfigurationItem(override val domainType: ConfigurationDomainType) : DescriptionApi {
-            override val displayText = domainType.toDescriptionKeyword()
+        data class ConfigurationItem(override val configurationScopeKind: ConfigurationScopeKind) : DescriptionApi {
+            override val displayText = configurationScopeKind.toDescriptionKeyword()
         }
 
         data class BuiltinModuleApi(override val modulePath: ModulePath) : DescriptionApi {

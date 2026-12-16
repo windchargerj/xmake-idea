@@ -5,7 +5,7 @@ import io.xmake.lang.XMAKE_SCOPE_VISIBILITY_FIXTURE_NAME
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.catalog.api.DescriptionApiRegistration
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 import io.xmake.lang.xmake.description.scope.toDescriptionEndKeyword
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
@@ -25,7 +25,7 @@ class XMakeScopeVisibilityRegistryTest : XMakeTestCase() {
     fun testEveryScopeOffersWhatTheXmakeInterpreterAccepts() {
         val visibility = scopeVisibility()
         val lookup = lookupOf(xmakeApis())
-        val scopes = setOf(ROOT) + ConfigurationDomainType.builtins.map { it.toDescriptionKeyword() }
+        val scopes = setOf(ROOT) + ConfigurationScopeKind.builtins.map { it.toDescriptionKeyword() }
 
         assertEquals(scopes, visibility.scopes.keys)
         assertEquals(scopes - ROOT, visibility.refused.keys)
@@ -78,7 +78,7 @@ class XMakeScopeVisibilityRegistryTest : XMakeTestCase() {
     }
 
     private fun structuralEndNames(): Set<String> =
-        ConfigurationDomainType.builtins.mapTo(linkedSetOf()) { it.toDescriptionEndKeyword() } +
+        ConfigurationScopeKind.builtins.mapTo(linkedSetOf()) { it.toDescriptionEndKeyword() } +
             DescriptionScopeCallClassifier.NAMESPACE_END_NAME
 
     private fun xmakeApis(): XMakeApis =
@@ -93,11 +93,11 @@ class XMakeScopeVisibilityRegistryTest : XMakeTestCase() {
         if (scope == ROOT) {
             ApiLookupView.DESCRIPTION_GLOBAL_ROOT
         } else {
-            ApiLookupView.configuration(scopeType(scope))
+            ApiLookupView.configuration(scopeKind(scope))
         }
 
-    private fun scopeType(scope: String): ConfigurationDomainType =
-        ConfigurationDomainType.builtins.firstOrNull { it.toDescriptionKeyword() == scope }
+    private fun scopeKind(scope: String): ConfigurationScopeKind =
+        ConfigurationScopeKind.builtins.firstOrNull { it.toDescriptionKeyword() == scope }
             ?: error("unknown scope '$scope'")
 
     private fun scopeVisibility(): ScopeVisibility {

@@ -2,7 +2,7 @@ package io.xmake.lang.xmake.analysis.imports.syntax
 
 import com.intellij.psi.PsiElement
 import com.intellij.psi.SmartPsiElementPointer
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.script.modules.ModuleImportSpec
 import io.xmake.lang.xmake.script.modules.ModulePath
 
@@ -30,5 +30,5 @@ internal data class PsiModuleImport(
 data class PsiAddImport(
     override val modulePath: ModulePath,
     internal val importCallPointer: SmartPsiElementPointer<PsiElement>? = null,
-    val targetDomainType: ConfigurationDomainType,
+    val targetScopeKind: ConfigurationScopeKind,
 ) : PsiImport

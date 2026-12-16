@@ -1,6 +1,6 @@
 package io.xmake.lang.xmake.analysis.lookup
 
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 
 /** [primary] is a stable position for presentation. Only [possibleScopes] provide lookup evidence. */
 sealed class ApiLookupView {
@@ -37,7 +37,7 @@ sealed class ApiLookupView {
     /** Script hooks keep lexical captures. Description globals need a description or configuration caller. */
     val includesEnvironmentBindings: Boolean get() = anyScope { it.isDescription || it.isConfiguration }
 
-    internal val commonDescriptionApiScopeKind: ConfigurationDomainType?
+    internal val commonDescriptionApiScopeKind: ConfigurationScopeKind?
         get() {
             val kind = primary.descriptionApiScopeKind ?: return null
             return kind.takeIf { allScopes { scope -> scope.descriptionApiScopeKind == kind } }
@@ -48,10 +48,10 @@ sealed class ApiLookupView {
         val SCRIPT_GLOBAL_ROOT = Direct(ExecutionScope.Script())
 
         fun configuration(
-            domainType: ConfigurationDomainType,
+            scopeKind: ConfigurationScopeKind,
             root: DomainRoot = DomainRoot.Global,
         ): ApiLookupView {
-            val kinds = if (domainType == ConfigurationDomainType.UNKNOWN) emptySet() else setOf(domainType)
+            val kinds = if (scopeKind == ConfigurationScopeKind.UNKNOWN) emptySet() else setOf(scopeKind)
             return Direct(ExecutionScope.Configuration(kinds, root))
         }
     }

@@ -3,7 +3,7 @@ package io.xmake.lang.xmake.analysis.inference.hooks
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.project.xmakeApi
 import io.xmake.lang.xmake.analysis.types.XMakeType
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull
 import io.xmake.lang.xmake.script.instances.InstanceType
 
@@ -184,25 +184,25 @@ class VerifiedHookParameterTypeInferenceTest : XMakeTestCase() {
 
     fun testCurrentHookApiNamesAreSeparateFromVerifiedReceiverHooks() {
         val api = project.xmakeApi
-        val domainTypes = ConfigurationDomainType.builtins +
-            ConfigurationDomainType.UNKNOWN +
-            ConfigurationDomainType.Custom("xpack")
-        domainTypes.forEach { domainType ->
+        val scopeKinds = ConfigurationScopeKind.builtins +
+            ConfigurationScopeKind.UNKNOWN +
+            ConfigurationScopeKind.Custom("xpack")
+        scopeKinds.forEach { scopeKind ->
             val currentHookFullNames = VerifiedHookReceiverTypeResolver
-                .currentHookApiFullNames(api, domainType)
+                .currentHookApiFullNames(api, scopeKind)
             val verifiedFullNames = VerifiedHookReceiverTypeResolver
-                .verifiedPrimaryReceiverHookFullNames(api, domainType)
+                .verifiedPrimaryReceiverHookFullNames(api, scopeKind)
 
             assertTrue(
-                "${domainType.toDescriptionKeywordOrNull() ?: "unknown"} verified receiver hook names must come from current hook API names",
+                "${scopeKind.toDescriptionKeywordOrNull() ?: "unknown"} verified receiver hook names must come from current hook API names",
                 currentHookFullNames.containsAll(verifiedFullNames)
             )
         }
 
         val currentTargetHookFullNames = VerifiedHookReceiverTypeResolver
-            .currentHookApiFullNames(api, ConfigurationDomainType.TARGET)
+            .currentHookApiFullNames(api, ConfigurationScopeKind.TARGET)
         val verifiedTargetFullNames = VerifiedHookReceiverTypeResolver
-            .verifiedPrimaryReceiverHookFullNames(api, ConfigurationDomainType.TARGET)
+            .verifiedPrimaryReceiverHookFullNames(api, ConfigurationScopeKind.TARGET)
 
         assertTrue(
             "target.before_config exists in the current hook API names",
