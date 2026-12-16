@@ -68,7 +68,7 @@ internal object IncludePathResolver {
     fun resolve(call: LuaFunctionCall, caller: VirtualFile): List<PathResolution>? {
         ThreadingAssertions.assertReadAccess()
         ProgressManager.checkCanceled()
-        if (!call.isValid || DescriptionModel.isAlwaysShadowed(call)) return null
+        if (!call.isValid || !DescriptionModel.mayCallXMakeBuiltin(call)) return null
         if (caller != call.containingFile?.virtualFile) return resolveBuiltin(call, caller)
 
         // A helper's source directory only applies when the call has no observed execution.

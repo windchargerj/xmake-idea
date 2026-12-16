@@ -14,6 +14,7 @@ internal class ProjectDeclarationIndex(
     loads: List<FileLoad>,
     val declarationSites: List<DeclarationSite>,
     pendingReferences: List<PendingReference>,
+    private val uncertainDeclarations: Set<LuaString> = emptySet(),
 ) {
 
     /** A caller determines how a name is looked up, even when it has no matching declaration. */
@@ -22,7 +23,8 @@ internal class ProjectDeclarationIndex(
         val resolvedKey: DeclarationKey?,
     )
 
-    /** One evaluation of a reference. The scopes must agree for the reference to resolve. */
+    /** An empty list records an execution with no reliable lookup. It still prevents other
+     *  executions of the same string from deciding the navigation target on their own. */
     internal data class ReferenceOccurrence(
         val string: LuaString,
         val load: FileLoad,
@@ -56,7 +58,11 @@ internal class ProjectDeclarationIndex(
 
     fun declarationKeyFor(string: LuaString): DeclarationKey? {
         val sites = declarationsByString[string]
-        if (sites.isNotEmpty()) return sites.commonTarget { it.key }
+        if (sites.isNotEmpty()) {
+            // A known execution may declare a real object without making this spelling
+            // safe to rename across every load of the same source.
+            return sites.commonTarget { if (it.string in uncertainDeclarations) null else it.key }
+        }
 
         // In a loaded file the trace already excluded unreachable declarations.
         val source = sourceOf(string)
@@ -64,8 +70,11 @@ internal class ProjectDeclarationIndex(
         return DeclarationIndexer.localDeclarationKeyFor(string)
     }
 
-    fun isReferenceString(string: LuaString): Boolean =
-        referencesByString[string].isNotEmpty() || DeclarationIndexer.localLookupsFor(string) != null
+    fun isReferenceString(string: LuaString): Boolean {
+        val references = referencesByString[string]
+        if (references.isNotEmpty()) return references.any { it.alternatives.isNotEmpty() }
+        return DeclarationIndexer.localLookupsFor(string) != null
+    }
 
     fun resolvedSiteFor(string: LuaString): DeclarationSite? {
         val references = referencesByString[string]

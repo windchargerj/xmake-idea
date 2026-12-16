@@ -34,7 +34,8 @@ internal object DeclarationRenameAnalysis {
             ProgressManager.checkCanceled()
             val alternatives = occurrences.flatMap { it.alternatives }.distinctBy { it.lookup }
             val content = alternatives.firstOrNull()?.lookup?.content ?: continue
-            val before = alternatives.commonTarget { it.resolvedKey }
+            // Flattening the lookups loses executions with an unknown environment.
+            val before = occurrences.commonTarget { it.resolvedKey }
 
             if (before == key) {
                 val rewritten = alternatives.commonTarget {
@@ -46,8 +47,9 @@ internal object DeclarationRenameAnalysis {
 
             // Other strings keep their spelling. A capture can also be ambiguous across callers.
             val after = alternatives.map { it.lookup.resolveIn(keysAfterRename) }
-            if (after.all { it == renamed }) captured += content
-            val hadNoCommonTarget = alternatives.size > 1 && before == null
+            val unknown = occurrences.any { it.alternatives.isEmpty() }
+            if (!unknown && after.all { it == renamed }) captured += content
+            val hadNoCommonTarget = before == null && (unknown || alternatives.size > 1)
             if (hadNoCommonTarget && (alternatives.any { it.resolvedKey == key } || renamed in after)) {
                 ambiguous += content
             }

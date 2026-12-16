@@ -41,13 +41,13 @@ internal sealed interface IncludeArguments {
 
 internal object IncludeCallParser {
 
-    /** Returns null for calls that cannot be identified as plain, unshadowed includes. */
+    /** An include path can be opened even in a branch that never runs. */
     @RequiresReadLock
     fun parse(
         call: LuaFunctionCall,
         fileIdentity: FileIdentity,
     ): IncludeCall? =
-        parseBuiltin(call, fileIdentity)?.takeUnless { DescriptionModel.isAlwaysShadowed(call) }
+        parseBuiltin(call, fileIdentity)?.takeIf { DescriptionModel.mayCallXMakeBuiltin(call) }
 
     /** The load walk has resolved the callee and cannot query the model it is building. */
     @RequiresReadLock
