@@ -10,6 +10,7 @@ import io.xmake.lang.xmake.analysis.scopes.LookupContext
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.catalog.api.ApiModel
+import io.xmake.lang.xmake.catalog.api.ApiOrigin
 import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull
 import io.xmake.lang.xmake.language.XMakeFile
 
@@ -48,6 +49,8 @@ internal fun LuaFunctionCall.lookupUnqualifiedCall(
         place = callee,
     )
     return when {
+        // An inherited Lua function shadows Xmake argument values and option keys too.
+        api?.origin == ApiOrigin.LUA_SOURCE -> null
         api != null -> UnqualifiedCall.Resolved(callee.name, scopeName, api)
         analysis.catalog.isRuntimeCatalogReady -> null
         else -> UnqualifiedCall.DocumentationOnly(callee.name, scopeName)

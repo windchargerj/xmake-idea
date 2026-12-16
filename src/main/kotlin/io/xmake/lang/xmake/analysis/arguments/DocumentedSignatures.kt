@@ -3,6 +3,7 @@ package io.xmake.lang.xmake.analysis.arguments
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.util.Version
 import io.xmake.lang.xmake.catalog.api.ApiModel
+import io.xmake.lang.xmake.catalog.api.ApiOrigin
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -78,8 +79,10 @@ object DocumentedSignatures {
 
     fun forName(name: String, scope: String?): DocumentedSignature? = entriesFor(name, scope).firstOrNull()
 
-    fun forApi(api: ApiModel): DocumentedSignature? =
-        forName(api.fullName) ?: forName(api.name)
+    fun forApi(api: ApiModel): DocumentedSignature? = when (api.origin) {
+        ApiOrigin.XMAKE -> forName(api.fullName) ?: forName(api.name)
+        ApiOrigin.LUA_SOURCE -> null
+    }
 
     private fun parseMajorMinorPatch(version: String?): Version? {
         val trimmed = version?.trim()?.takeIf { it.isNotEmpty() } ?: return null

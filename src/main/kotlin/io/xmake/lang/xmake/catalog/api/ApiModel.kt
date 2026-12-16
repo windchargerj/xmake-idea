@@ -4,6 +4,9 @@ import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
 
+/** A Lua declaration can also be the navigation target of an API reported by Xmake. */
+enum class ApiOrigin { XMAKE, LUA_SOURCE }
+
 data class ApiModel(
     val fullName: String,
     val name: String,
@@ -13,7 +16,18 @@ data class ApiModel(
     /** The API type xmake's interpreter registers (`values`, `paths`, `keyvalues`,
      *  `script`, ...); it fixes the argument shape when the docs name no parameters. */
     val xmakeApiType: String? = null,
+    val origin: ApiOrigin = ApiOrigin.XMAKE,
 ) {
+    companion object {
+        fun luaModuleExport(path: ModulePath, name: String): ApiModel = ApiModel(
+            fullName = "$path.$name",
+            name = name,
+            type = ApiType.ScriptApi.ExtensionModuleApi(path),
+            availability = ApiAvailability.SCRIPT_ONLY,
+            origin = ApiOrigin.LUA_SOURCE,
+        )
+    }
+
     val isModuleApi: Boolean
         get() = type.isModuleApi
 

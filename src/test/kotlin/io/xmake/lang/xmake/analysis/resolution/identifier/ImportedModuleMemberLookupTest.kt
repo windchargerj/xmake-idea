@@ -1,6 +1,7 @@
 package io.xmake.lang.xmake.analysis.resolution.identifier
 
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.xmake.analysis.arguments.ApiSignatures
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.imports.lookup.ModuleInScope
@@ -48,6 +49,15 @@ class ImportedModuleMemberLookupTest : XMakeTestCase() {
         assertEquals("greet", api.name)
         assertEquals(ApiType.ScriptApi.ExtensionModuleApi(ModulePath("modules.hello")), api.type)
         assertEquals(ApiAvailability.SCRIPT_ONLY, api.availability)
+    }
+
+    fun testDeclarationWithoutAnApiDoesNotBorrowTheGlobalSignature() {
+        val module = moduleView(declarations = listOf(PsiModuleExport.detached("set_kind")))
+        val result = requireNotNull(lookup().resolve(module, "set_kind", ApiLookupView.SCRIPT_GLOBAL_ROOT))
+
+        assertEquals("modules.hello.set_kind", result.api.fullName)
+        assertEquals("set_kind", result.declaration?.name)
+        assertNull(ApiSignatures.render(project, result.api))
     }
 
     fun testCallableImportDoesNotResolveMembers() {

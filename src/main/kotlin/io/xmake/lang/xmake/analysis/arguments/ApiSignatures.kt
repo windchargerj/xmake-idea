@@ -2,6 +2,7 @@ package io.xmake.lang.xmake.analysis.arguments
 
 import com.intellij.openapi.project.Project
 import io.xmake.lang.xmake.catalog.api.ApiModel
+import io.xmake.lang.xmake.catalog.api.ApiOrigin
 
 /** A call parameter after merging the available signature sources. */
 internal data class ApiParameter(val name: String, val type: String? = null, val variadic: Boolean = false) {
@@ -26,7 +27,7 @@ internal object ApiSignatures {
 
     // Quick documentation always displays the documented signature, even with completion hints off.
     fun render(project: Project?, api: ApiModel): String? =
-        resolveParameters(project, api.fullName, api.xmakeApiType, DocumentedSignatures.forApi(api))
+        resolveParameters(project, api, DocumentedSignatures.forApi(api))
             ?.let { "${api.name}${labels(it)}" }
 
     fun render(api: ApiModel): String? = render(null, api)
@@ -38,7 +39,7 @@ internal object ApiSignatures {
     fun parameters(api: ApiModel): List<ApiParameter>? = parameters(null, api)
 
     fun parameters(project: Project?, api: ApiModel): List<ApiParameter>? =
-        resolveParameters(project, api.fullName, api.xmakeApiType, enabledDocumentation { DocumentedSignatures.forApi(api) })
+        resolveParameters(project, api, enabledDocumentation { DocumentedSignatures.forApi(api) })
 
     fun parameters(name: String, scope: String?, xmakeApiType: String?): List<ApiParameter>? =
         documentedParameters(name, scope) ?: xmakeApiType?.takeIf(String::isNotEmpty)?.let(::interpreterParameters)
@@ -97,14 +98,14 @@ internal object ApiSignatures {
     // supplies types. The interpreter's registered API type is the final fallback.
     private fun resolveParameters(
         project: Project?,
-        reflectionKey: String?,
-        xmakeApiType: String?,
+        api: ApiModel,
         documented: DocumentedSignature?,
     ): List<ApiParameter>? {
-        val reflected = project?.let { ArgumentCatalog.reflectedParameters(it, reflectionKey) }
+        if (api.origin == ApiOrigin.LUA_SOURCE) return null
+        val reflected = project?.let { ArgumentCatalog.reflectedParameters(it, api.fullName) }
         val parameters = documented?.let(::documentedParameters)
         if (reflected != null) return mergeReflectedParameters(reflected, parameters)
-        return parameters ?: xmakeApiType?.takeIf(String::isNotEmpty)?.let(::interpreterParameters)
+        return parameters ?: api.xmakeApiType?.takeIf(String::isNotEmpty)?.let(::interpreterParameters)
     }
 
     private fun mergeReflectedParameters(

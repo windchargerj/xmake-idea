@@ -2,9 +2,7 @@ package io.xmake.lang.xmake.analysis.modules
 
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.project.Project
-import io.xmake.lang.xmake.catalog.api.ApiAvailability
 import io.xmake.lang.xmake.catalog.api.ApiModel
-import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.script.modules.ImportedObjectKind
 import io.xmake.lang.xmake.script.modules.ModulePath
 
@@ -14,9 +12,10 @@ internal class LuaModuleExports(private val project: Project) : LuaModuleReader 
     override fun extract(module: ResolvedModuleFile, modulePath: String): ModuleExports =
         ReadAction.computeBlocking<ModuleExports, RuntimeException> {
             val memberDeclarations = exportedMembers(module).map { it.attachSourceFile(project, module.file) }
+            val path = ModulePath(modulePath)
             ModuleExports(
                 modulePathText = modulePath,
-                apis = memberDeclarations.map { createLocalApiModel(modulePath, it) },
+                apis = memberDeclarations.map { ApiModel.luaModuleExport(path, it.name) },
                 memberDeclarations = memberDeclarations,
                 fileSource = module.source,
                 kind = ImportedObjectKind.MODULE
@@ -30,12 +29,4 @@ internal class LuaModuleExports(private val project: Project) : LuaModuleReader 
         } else {
             LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, module.file)
         }
-
-    private fun createLocalApiModel(modulePath: String, declaration: PsiModuleExport): ApiModel =
-        ApiModel(
-            fullName = "$modulePath.${declaration.name}",
-            name = declaration.name,
-            type = ApiType.ScriptApi.ExtensionModuleApi(ModulePath(modulePath)),
-            availability = ApiAvailability.SCRIPT_ONLY
-        )
 }

@@ -6,6 +6,7 @@ import io.xmake.lang.xmake.analysis.arguments.ApiSignatures
 import io.xmake.lang.xmake.analysis.arguments.DocumentedParameter
 import io.xmake.lang.xmake.analysis.arguments.DocumentedSignatures
 import io.xmake.lang.xmake.catalog.api.ApiModel
+import io.xmake.lang.xmake.catalog.api.ApiOrigin
 
 /** The quick-doc page of an API: its call signature, then what xmake-docs states
  *  about it. The page carries no table: the popup sizes itself to the page's preferred width,
@@ -14,6 +15,11 @@ internal object XMakeApiDocumentationHtml {
 
     fun of(api: ApiModel, xmakeVersion: String?, project: Project? = null): String {
         val docs = DocumentedSignatures.forApi(api)
+        val source = when {
+            api.origin == ApiOrigin.LUA_SOURCE -> "Lua source"
+            docs != null -> documentedSource()
+            else -> "xmake runtime"
+        }
         val useDocumentedValues = DocumentedSignatures.allowed(DocumentedSignatures.Fact.VALUE, xmakeVersion)
         val enums = if (useDocumentedValues) docs?.enums.orEmpty() else emptyMap()
         val options = if (useDocumentedValues) docs?.options.orEmpty() else emptyList()
@@ -34,7 +40,7 @@ internal object XMakeApiDocumentationHtml {
                 }
             }
             append("<p style=\"color:gray\">source: ")
-                .append(if (docs != null) documentedSource() else runtimeSource())
+                .append(source)
                 .append(" · ").append(api.displayText).append("</p>")
         }
     }
@@ -43,9 +49,6 @@ internal object XMakeApiDocumentationHtml {
      *  xmake it transcribes: a value it lists is offered only to an xmake at least as new. */
     private fun documentedSource(): String =
         DocumentedSignatures.baselineVersion?.let { "xmake-docs snapshot for xmake $it" } ?: "xmake-docs snapshot"
-
-    private fun runtimeSource(): String =
-        "xmake runtime"
 
     /** One paragraph per parameter: its name and type, then its description and the values
      *  xmake-docs lists for it. */
