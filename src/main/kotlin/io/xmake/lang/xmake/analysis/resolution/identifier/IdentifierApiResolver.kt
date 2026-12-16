@@ -1,12 +1,12 @@
 package io.xmake.lang.xmake.analysis.resolution.identifier
 
+import com.intellij.openapi.application.ReadAction
 import com.intellij.psi.PsiElement
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.xmake.lang.lua.analysis.LuaLabelVisibility
 import io.xmake.lang.lua.analysis.LuaNameVisibility
 import io.xmake.lang.lua.analysis.calls.LuaCallChainDetector
 import io.xmake.lang.lua.analysis.calls.LuaMemberAccessDetector
-import io.xmake.lang.lua.analysis.calls.isNestedCallQualifier
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
@@ -16,6 +16,7 @@ import io.xmake.lang.xmake.analysis.lookup.ImportedMemberCall
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
 import io.xmake.lang.xmake.analysis.project.XMakeProjectSemantics
 import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.resolution.member.XMakeMemberCallResolver
 import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
 import io.xmake.lang.xmake.analysis.symbol.visible.resolution.VisibleSymbolResolver
 import io.xmake.lang.xmake.analysis.symbol.visible.xmake.XMakeVisibleOverlaySymbolResolver
@@ -29,8 +30,22 @@ internal class IdentifierApiResolver(
 ) {
     private val api: XMakeProjectSemantics get() = identifier.project.xmakeApi
 
+    // One resolver serves one identifier within a read action, including navigation to its declaration.
+    private val chain by lazy(LazyThreadSafetyMode.NONE) { LuaCallChainDetector.resolve(identifier) }
+    private val memberCall by lazy(LazyThreadSafetyMode.NONE) { chain?.qualifiedMemberCall(identifier, context) }
+
+    val isNestedCallQualifier: Boolean
+        get() = chain?.let { it.targetIdentifier !== identifier } == true
+
+    fun qualifiedApiSelector(): QualifiedApiSelector? =
+        ReadAction.computeBlocking<QualifiedApiSelector?, RuntimeException> {
+            val call = memberCall ?: return@computeBlocking null
+            XMakeMemberCallResolver.resolveDirect(identifier, context)?.selector
+                ?: identifier.visibleModuleFunctionSelector(call, context)
+        }
+
     fun resolve(): ApiResolutionResult {
-        val selector = identifier.qualifiedApiSelector(context)
+        val selector = qualifiedApiSelector()
         if (selector != null) {
             val result = api.resolveQualifiedSelector(selector, context)
             if (result is ApiResolutionResult.Resolved) return result
@@ -63,11 +78,9 @@ internal class IdentifierApiResolver(
     }
 
     private fun resolveImportedMember(): ApiResolutionResult? {
+        if (!context.isScript) return null
+        val call = memberCall ?: return null
         val file = identifier.containingFile as? XMakeFile ?: return null
-        if (!context.isScript) {
-            return null
-        }
-        val call = identifier.qualifiedMemberCall(context) ?: return null
         val member = ImportedMemberCall(
             file = file,
             receiverPath = call.receiverPath,
@@ -81,15 +94,12 @@ internal class IdentifierApiResolver(
             return api.resolveReturnCaptureImportedMember(member, returnCaptureDeclaration = receiverBinding.declaration)
         }
 
-        if (call.memberSeparator != ".") {
-            val receiverType = IdentifierTypeInference.inferType(call.receiver, context)
-            if (receiverType is XMakeType.Module) return null
+        if (call.memberSeparator != "." &&
+            IdentifierTypeInference.inferType(call.receiver, context) is XMakeType.Module
+        ) {
+            return null
         }
-
-        val importedResolution = api.resolveImportedReceiverMember(member)
-        if (importedResolution != null) {
-            return importedResolution
-        }
+        api.resolveImportedReceiverMember(member)?.let { return it }
 
         val suffix = call.receiverPath.substringAfter('.', "")
         val syntheticModulePath = (call.receiverSymbol as? VisibleSymbol.ImportedModule)?.let { module ->
@@ -110,11 +120,9 @@ internal class IdentifierApiResolver(
 
     @RequiresReadLock
     fun findImportedMemberDeclaration(): PsiElement? {
+        if (!context.isScript) return null
         val file = identifier.containingFile as? XMakeFile ?: return null
-        if (!context.isScript) {
-            return null
-        }
-        val call = identifier.qualifiedMemberCall(context) ?: return null
+        val call = memberCall ?: return null
         val receiver = call.receiverSymbol
         if (receiver is VisibleSymbol.Local) {
             return api.findReturnCaptureMemberDeclarationElement(
@@ -136,15 +144,10 @@ internal class IdentifierApiResolver(
 
     private fun isUnknownVisibleModuleFunction(): Boolean {
         val file = identifier.containingFile as? XMakeFile ?: return false
-        val call = identifier.qualifiedMemberCall(context) ?: return false
-        if (call.receiverSymbol is VisibleSymbol.Local) {
-            return false
-        }
-
-        val receiverModuleType = call.receiverSymbol?.inferredType as? XMakeType.Module
-        if (receiverModuleType?.hasUnknownMembers == true) {
-            return false
-        }
+        val call = memberCall ?: return false
+        if (call.receiverSymbol is VisibleSymbol.Local) return false
+        val receiverType = call.receiverSymbol?.inferredType
+        if (receiverType is XMakeType.Module && receiverType.hasUnknownMembers) return false
 
         return call.receiverPath
             .split('.')
@@ -156,22 +159,11 @@ internal class IdentifierApiResolver(
     }
 
     fun isUnresolvedNestedQualifier(): Boolean {
-        if (!identifier.isNestedCallQualifier) {
-            return false
-        }
-
-        val chain = LuaCallChainDetector.resolve(identifier) ?: return false
-        if (chain.identifiers.firstOrNull() !== identifier) {
-            return false
-        }
-
-        if (hasVisibleLuaOrSyntheticDeclaration()) {
-            return false
-        }
+        // Only the root of a.b.c() is a variable reference.
+        if (chain?.identifiers?.first() !== identifier) return false
+        if (hasVisibleLuaOrSyntheticDeclaration()) return false
         val file = identifier.containingFile as? XMakeFile ?: return false
-        if (IdentifierTypeInference.inferType(identifier, context) != null) {
-            return false
-        }
+        if (IdentifierTypeInference.inferType(identifier, context) != null) return false
         return !api.isVisibleModulePath(identifier.text, context, file, identifier)
     }
 

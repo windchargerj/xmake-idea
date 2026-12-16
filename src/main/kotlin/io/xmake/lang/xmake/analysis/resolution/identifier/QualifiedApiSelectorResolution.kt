@@ -1,22 +1,15 @@
 package io.xmake.lang.xmake.analysis.resolution.identifier
 
-import com.intellij.openapi.application.ReadAction
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
-import io.xmake.lang.xmake.analysis.project.xmakeApi
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
-import io.xmake.lang.xmake.analysis.resolution.member.XMakeMemberCallResolver
+import io.xmake.lang.xmake.analysis.project.xmakeApi
 import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
 import io.xmake.lang.xmake.language.XMakeFile
 import io.xmake.lang.xmake.script.modules.ModulePath
 
 internal fun LuaIdentifier.qualifiedApiSelector(context: ApiLookupView): QualifiedApiSelector? =
-    ReadAction.computeBlocking<QualifiedApiSelector?, RuntimeException> {
-        val call = qualifiedMemberCall(context) ?: return@computeBlocking null
-
-        XMakeMemberCallResolver.resolveDirect(this, context)?.selector
-            ?: visibleModuleFunctionSelector(call, context)
-    }
+    IdentifierApiResolver(this, context).qualifiedApiSelector()
 
 /** The module function [call] names when its receiver is not locally bound and its receiver
  *  path is a module visible here. */

@@ -41,13 +41,6 @@ internal object CallClassifier {
             classifyDirect(element, callKind, context)?.let { return it }
         }
 
-        if (hasLuaFunctionBinding(element, context) && element.isEditorRecoveryCallHead) {
-            return CallClassification(
-                kind = LuaHostIdentifierClassification.FUNCTION_CALL,
-                source = CallSource.EDITOR_RECOVERY
-            )
-        }
-
         return classifyRecovered(element, context)
     }
 
@@ -91,14 +84,18 @@ internal object CallClassifier {
         element: LuaIdentifier,
         apiContext: ApiLookupView
     ): CallClassification? {
-        val access = LuaMemberAccessDetector.findIncompleteMemberAccess(element)
-        if (access == null) {
-            if (!element.isEditorRecoveryCallHead) return null
-            return classifyUnqualified(element, apiContext, CallSource.EDITOR_RECOVERY)
+        val isCallHead = element.isEditorRecoveryCallHead
+        if (isCallHead && hasLuaFunctionBinding(element, apiContext)) {
+            return CallClassification(LuaHostIdentifierClassification.FUNCTION_CALL, CallSource.EDITOR_RECOVERY)
         }
 
-        val member = XMakeMemberCallResolver.resolveRecovered(element, access, apiContext) ?: return null
-        return member.classification?.let { CallClassification(it, CallSource.EDITOR_RECOVERY) }
+        val access = LuaMemberAccessDetector.findIncompleteMemberAccess(element)
+        if (access != null) {
+            val member = XMakeMemberCallResolver.resolveRecovered(element, access, apiContext) ?: return null
+            return member.classification?.let { CallClassification(it, CallSource.EDITOR_RECOVERY) }
+        }
+        if (!isCallHead) return null
+        return classifyUnqualified(element, apiContext, CallSource.EDITOR_RECOVERY)
     }
 
     private fun classifyUnqualified(
@@ -108,7 +105,7 @@ internal object CallClassifier {
     ): CallClassification? {
         val api = element.project.xmakeApi
         val name = element.name
-        when (val symbol = VisibleSymbolResolver.resolve(element, apiContext)) {
+        val builtin = when (val symbol = VisibleSymbolResolver.resolve(element, apiContext)) {
             is VisibleSymbol.InheritedApi ->
                 return CallClassification(CallableClassificationMapping.xmakeOverlayKindForApi(symbol.api), source)
 
@@ -118,7 +115,8 @@ internal object CallClassifier {
             }
 
             is VisibleSymbol.Local, is VisibleSymbol.BuiltinModule -> return null
-            is VisibleSymbol.BuiltinApi, null -> Unit
+            is VisibleSymbol.BuiltinApi -> symbol.api
+            null -> null
         }
 
         if (allowsScopeCalls(apiContext.domain)) {
@@ -128,8 +126,8 @@ internal object CallClassifier {
             }
         }
 
-        val file = element.containingFile as? XMakeFile
-        val model = api.findUnqualifiedApi(name, apiContext, file, element) ?: return null
+        val model = builtin ?: api.findUnqualifiedApi(name, apiContext, element.containingFile as? XMakeFile, element)
+            ?: return null
         return CallClassification(CallableClassificationMapping.xmakeOverlayKindForApi(model), source)
     }
 
