@@ -127,7 +127,11 @@ prefixexp
 
 // functioncall ::=  prefixexp args | prefixexp ':' Name args;
 functioncall
-    :  ( ( { this.IsName() }? NAME | '(' exp ')' ) ( '[' exp ']' | '.' { this.IsName() }? NAME )* ( args | ':' { this.IsName() }? NAME args ) ) ( ( '[' exp ']' | '.' { this.IsName() }? NAME )* ( args | ':' { this.IsName() }? NAME args ) )*
+    : ( { this.IsName() }? NAME | '(' exp ')' )
+      (
+          ( '[' exp ']' | '.' { this.IsName() }? NAME )*
+          ( args | ':' { this.IsName() }? NAME args )
+      )+
     ;
 
 args
