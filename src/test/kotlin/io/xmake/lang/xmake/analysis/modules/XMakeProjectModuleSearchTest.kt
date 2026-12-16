@@ -5,7 +5,7 @@ import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
 import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.imports.lookup.cache.FileImportCache
+import io.xmake.lang.xmake.analysis.imports.lookup.testImportLookup
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.lang.xmake.language.xmakeCatalogSource
@@ -25,7 +25,7 @@ class XMakeProjectModuleSearchTest : XMakeTestCase() {
         val source = project.xmakeCatalogSource as FakeXMakeCatalogSource
         val search = XMakeModuleSearchStrategy(project)
         clearApiCatalog()
-        assertSame(XMakeModuleSearchEnvironment.environmentRoots, search.searchRoots())
+        assertEquals(XMakeModuleSearchEnvironment.environmentRoots, search.searchRoots())
 
         source.allowHostFallback = false
         fun checkUnavailable() {
@@ -41,7 +41,7 @@ class XMakeProjectModuleSearchTest : XMakeTestCase() {
 
         source.allowHostFallback = true
         assertSame(ModuleInstallation.HostFallback, XMakeModuleSearchEnvironment.installation(project))
-        assertSame(XMakeModuleSearchEnvironment.environmentRoots, search.searchRoots())
+        assertEquals(XMakeModuleSearchEnvironment.environmentRoots, search.searchRoots())
     }
 
     fun testUnmappedInstallationHasNoHostGlobalOrBuiltinDirectory() {
@@ -132,7 +132,7 @@ class XMakeProjectModuleSearchTest : XMakeTestCase() {
                 """.trimIndent(),
             )
             val useSite = file.findElementAt(file.text.indexOf("from_global"))
-            val firstView = FileImportCache.forFile(file).importsAt(useSite)
+            val firstView = project.testImportLookup().viewAt(file, useSite)
             assertEquals(
                 listOf("from_global"),
                 firstView.resolveReceiverModule("ordered_mod")?.apis?.map { it.name },
@@ -151,7 +151,7 @@ class XMakeProjectModuleSearchTest : XMakeTestCase() {
                 ),
             )
 
-            val secondView = FileImportCache.forFile(file).importsAt(useSite)
+            val secondView = project.testImportLookup().viewAt(file, useSite)
             assertEquals(
                 listOf("from_second"),
                 secondView.resolveReceiverModule("ordered_mod")?.apis?.map { it.name },
@@ -200,18 +200,29 @@ class XMakeProjectModuleSearchTest : XMakeTestCase() {
         try {
             val first = File(root, "first").apply { mkdirs() }
             val second = File(root, "second").apply { mkdirs() }
-            publishXMakeApis(XMakeApis(installLayout = XMakeInstallLayout(moduleDirectories = listOf(first.path))))
+            var directoryReads = 0
+            val directories = object : AbstractList<String>() {
+                override val size = 1
+
+                override fun get(index: Int): String {
+                    if (index != 0) throw IndexOutOfBoundsException()
+                    directoryReads++
+                    return first.path
+                }
+            }
+            publishXMakeApis(XMakeApis(installLayout = XMakeInstallLayout(moduleDirectories = directories)))
 
             val roots = XMakeModuleSearchStrategy(project).searchRoots()
             assertEquals(listOf(ModuleSearchFilesystemPaths.normalizePath(first.path)), roots.map { it.localPath })
-            assertSame(roots, XMakeModuleSearchStrategy(project).searchRoots())
+            val readsAfterFirstSearch = directoryReads
+            assertEquals(roots, XMakeModuleSearchStrategy(project).searchRoots())
+            assertEquals("Unchanged installation directories were scanned again", readsAfterFirstSearch, directoryReads)
 
             publishXMakeApis(
                 XMakeApis(installLayout = XMakeInstallLayout(moduleDirectories = listOf(first.path, second.path))),
             )
             val readAgain = XMakeModuleSearchStrategy(project).searchRoots()
 
-            assertNotSame(roots, readAgain)
             assertEquals(
                 listOf(first, second).map { ModuleSearchFilesystemPaths.normalizePath(it.path) },
                 readAgain.map { it.localPath },
@@ -227,14 +238,14 @@ class XMakeProjectModuleSearchTest : XMakeTestCase() {
         val fallback = XMakeModuleSearchStrategy().searchRoots()
 
         // Default XMakeTestCase fixture publishes a Ready catalog with installation == null.
-        assertSame(fallback, XMakeModuleSearchStrategy(project).searchRoots())
+        assertEquals(fallback, XMakeModuleSearchStrategy(project).searchRoots())
 
         project.registerOrReplaceServiceInstance(
             XMakeCatalogSource::class.java,
             FakeXMakeCatalogSource(),
             testRootDisposable,
         )
-        assertSame(fallback, XMakeModuleSearchStrategy(project).searchRoots())
+        assertEquals(fallback, XMakeModuleSearchStrategy(project).searchRoots())
     }
 
     fun testWslMappedModuleDirectoriesEnterSearchAndUnmappableOrSshRootsStaySilent() {

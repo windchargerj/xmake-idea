@@ -4,43 +4,40 @@ import io.xmake.lang.XMakeTestCase
 
 class ResolvedModuleFileTest : XMakeTestCase() {
 
-    fun testPreservesResolvedFileFieldsCopyAndEquality() {
+    fun testResolutionKeepsTheFileKindAndOriginOfTheWinningRoot() {
         val file = myFixture.addFileToProject("modules/demo.lua", "return {}").virtualFile
-        val resolved = ResolvedModuleFile(
-            file = file,
-            kind = ModuleFileKind.LUA_FILE,
-            source = ModuleFileSource.LOCAL,
-            searchRootSource = ModuleSearchRootSource.SCRIPT_DIRECTORY,
-        )
+        val directory = myFixture.addFileToProject("other/demo/init.lua", "return {}").virtualFile.parent
+        val scriptRoot = ModuleSearchRoot(virtualFile = file.parent, source = ModuleSearchRootSource.SCRIPT_DIRECTORY)
+        val moduleRoot = ModuleSearchRoot(virtualFile = directory.parent, source = ModuleSearchRootSource.MODULE_DIRECTORY)
 
-        assertSame(file, resolved.file)
-        assertEquals(ModuleFileKind.LUA_FILE, resolved.kind)
-        assertEquals(ModuleFileSource.LOCAL, resolved.source)
-        assertEquals(ModuleSearchRootSource.SCRIPT_DIRECTORY, resolved.searchRootSource)
-        assertEquals(resolved, resolved.copy())
-        assertNotSame(resolved, resolved.copy())
-        assertFalse(resolved == resolved.copy(kind = ModuleFileKind.LUA_DIRECTORY))
+        val fromScript = requireNotNull(
+            ModuleFileFinder.resolve(listOf(scriptRoot, moduleRoot), "demo", ModuleFileSource.LOCAL)
+        )
+        assertEquals(file, fromScript.file)
+        assertEquals(ModuleFileKind.LUA_FILE, fromScript.kind)
+        assertEquals(ModuleFileSource.LOCAL, fromScript.source)
+        assertEquals(ModuleSearchRootSource.SCRIPT_DIRECTORY, fromScript.searchRootSource)
+
+        val fromModuleDirectory = requireNotNull(
+            ModuleFileFinder.resolve(listOf(moduleRoot, scriptRoot), "demo", ModuleFileSource.LOCAL)
+        )
+        assertEquals(directory, fromModuleDirectory.file)
+        assertEquals(ModuleFileKind.LUA_DIRECTORY, fromModuleDirectory.kind)
+        assertEquals(ModuleSearchRootSource.MODULE_DIRECTORY, fromModuleDirectory.searchRootSource)
+        assertFalse(fromScript == fromModuleDirectory)
     }
 
-    fun testPreservesEnumNamesAndOrder() {
-        assertEquals(listOf("LOCAL", "XMAKE"), ModuleFileSource.entries.map { it.name })
-        assertEquals(
-            listOf("LUA_FILE", "LUA_DIRECTORY", "NATIVE_BINARY", "NATIVE_SHARED"),
-            ModuleFileKind.entries.map { it.name },
-        )
-        assertEquals(
-            listOf(
-                "SCRIPT_DIRECTORY",
-                "ROOTDIR_ABSOLUTE",
-                "ROOTDIR_RELATIVE_VIRTUAL",
-                "ROOTDIR_RELATIVE_LOCAL_PATH",
-                "XMAKE_ENV_MODULES",
-                "XMAKE_GLOBAL_MODULES",
-                "XMAKE_MODULES",
-                "XMAKE_CORE_IMPORT_MODULES",
-                "MODULE_DIRECTORY",
-            ),
-            ModuleSearchRootSource.entries.map { it.name },
-        )
+    fun testResolutionPreservesTheSearchOriginEvenWhenTheFileIsTheSame() {
+        val file = myFixture.addFileToProject("modules/demo.lua", "return {}").virtualFile
+        for (source in ModuleFileSource.entries) {
+            for (origin in ModuleSearchRootSource.entries) {
+                val root = ModuleSearchRoot(virtualFile = file.parent, source = origin)
+                val resolved = requireNotNull(ModuleFileFinder.resolve(listOf(root), "demo", source))
+                assertEquals(file, resolved.file)
+                assertEquals(source, resolved.source)
+                assertEquals(origin, resolved.searchRootSource)
+                assertEquals(resolved, ModuleFileFinder.resolve(listOf(root), "demo", source))
+            }
+        }
     }
 }

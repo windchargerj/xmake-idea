@@ -1,8 +1,10 @@
 package io.xmake.lang.xmake.analysis.imports.syntax
 
-import junit.framework.TestCase
+import com.intellij.psi.util.PsiTreeUtil
+import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.lua.psi.LuaFunctionCall
 
-class ModuleImportParseExceptionTest : TestCase() {
+class ModuleImportParseExceptionTest : XMakeTestCase() {
 
     fun testPreservesImportParseMessagePrefixAndCause() {
         val cause = IllegalArgumentException("bad literal")
@@ -12,8 +14,18 @@ class ModuleImportParseExceptionTest : TestCase() {
         assertSame(cause, exception.cause)
     }
 
-    fun testRemainsAnExceptionWithoutCatalogOrFinalDiagnosticIdentity() {
-        assertTrue(Exception::class.java.isAssignableFrom(ModuleImportParseException::class.java))
-        assertFalse(RuntimeException::class.java.isAssignableFrom(ModuleImportParseException::class.java))
+    fun testBlankModulePathFailsOnlyTheInvalidImport() {
+        val file = configureXMakeLua(
+            """
+            import("   ")
+            import("core.base.json")
+            """.trimIndent()
+        )
+        val calls = PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java).sortedBy { it.textOffset }
+        val failure = PsiScriptImportCallParser.parse(calls.first()).exceptionOrNull()
+
+        assertTrue(failure is ModuleImportParseException)
+        assertEquals("Import parse error: Module path cannot be empty", failure?.message)
+        assertEquals("core.base.json", PsiScriptImportCallParser.parse(calls.last()).getOrThrow().modulePath.value)
     }
 }

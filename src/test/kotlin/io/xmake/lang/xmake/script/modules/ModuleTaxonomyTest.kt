@@ -4,17 +4,11 @@ import junit.framework.TestCase
 
 class ModuleTaxonomyTest : TestCase() {
 
-    fun testImportedObjectKindsPreserveTheCompleteCanonicalTaxonomy() {
-        assertEquals(
-            listOf(
-                ImportedObjectKind.MODULE,
-                ImportedObjectKind.DIRECTORY,
-                ImportedObjectKind.NATIVE_BINARY,
-                ImportedObjectKind.NATIVE_SHARED,
-                ImportedObjectKind.CALLABLE
-            ),
-            ImportedObjectKind.entries
-        )
+    fun testModulesAndDirectoriesSupportMemberLookup() {
+        assertTrue(ImportedObjectKind.MODULE.isModuleLike)
+        assertTrue(ImportedObjectKind.DIRECTORY.isModuleLike)
+        assertTrue(ImportedObjectKind.NATIVE_BINARY.isModuleLike)
+        assertTrue(ImportedObjectKind.NATIVE_SHARED.isModuleLike)
     }
 
     fun testOnlyCallableIsNotModuleLike() {

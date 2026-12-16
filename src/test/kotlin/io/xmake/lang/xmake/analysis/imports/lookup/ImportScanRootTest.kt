@@ -14,11 +14,11 @@ class ImportScanRootTest : TestCase() {
             rangeEndOffset = 6,
         )
         val root = ImportScanRoot(
-            id = "2:6:script",
+            id = "script",
             location = location,
         )
 
-        assertSame(location, root.location)
+        assertEquals(location, root.location)
         assertEquals(2, root.rangeStartOffset)
         assertEquals(6, root.rangeEndOffset)
         assertFalse(root.isFileRoot)
@@ -26,7 +26,7 @@ class ImportScanRootTest : TestCase() {
 
     fun testAFileRootKnowsItIsOne() {
         val root = ImportScanRoot(
-            id = "0:9:file",
+            id = "file",
             location = SemanticLocation(FileIdentity("xmake.lua"), 0, 0, 9),
             isFileRoot = true,
         )

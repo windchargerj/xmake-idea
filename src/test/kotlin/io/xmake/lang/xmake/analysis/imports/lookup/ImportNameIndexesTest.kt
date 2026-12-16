@@ -1,69 +1,54 @@
 package io.xmake.lang.xmake.analysis.imports.lookup
 
-import io.xmake.lang.xmake.analysis.modules.ModuleExports
-import io.xmake.lang.xmake.catalog.api.ApiAvailability
-import io.xmake.lang.xmake.catalog.api.ApiModel
-import io.xmake.lang.xmake.catalog.api.ApiType
-import io.xmake.lang.xmake.script.environment.ImportBinding
-import io.xmake.lang.xmake.script.modules.ImportedObjectKind
-import io.xmake.lang.xmake.script.modules.ModulePath
-import junit.framework.TestCase
+import io.xmake.lang.XMakeTestCase
 
-class ImportNameIndexesTest : TestCase() {
+class ImportNameIndexesTest : XMakeTestCase() {
 
-    fun testFirstInheritedApiWinsAcrossRepeatedAndConflictingNames() {
-        val first = api("module.one.shared", "shared")
-        val other = api("module.two.other", "other")
-        val inherited = inheritedApisByName(
-            listOf(
-                resolvedBindingWithApis(listOf(first)),
-                resolvedBindingWithApis(listOf(api("module.two.shared", "shared"), other)),
-                resolvedBindingWithApis(listOf(api("module.one.shared", "shared"), api("module.three.shared", "shared"))),
+    fun testFirstInheritedFunctionWinsAndLaterModulesCanAddNewNames() {
+        code {
+            file("one.lua", luaModule("shared"))
+            file("two.lua", luaModule("shared", "other"))
+            file("three.lua", luaModule("shared"))
+            targetHook(
+                body = """
+                    inherit("one")
+                    inherit("two")
+                    inherit("one")
+                    inherit("three")
+                """
             )
-        )
-
-        assertSame(first, inherited["shared"])
-        assertEquals(listOf(first, other), inherited.values.toList())
+        }.editor {
+            imports().inheritedApi("shared").isExposedAs("one.shared")
+                .inheritedApi("other").isExposedAs("two.other")
+                .visibleName("_super").fromImport("three")
+            val view = project.testImportLookup().viewAt(xmakeFile)
+            assertEquals(
+                listOf("one.shared", "two.shared", "two.other", "three.shared"),
+                view.inheritedCallableApis.map { it.fullName },
+            )
+        }
     }
 
-    fun testReceiverIndexSkipsAnonymousImportsAndKeepsFirstSeenNameOrder() {
-        val exports = ModuleExports("module", apis = emptyList(), kind = ImportedObjectKind.MODULE)
-        val latest = resolvedBinding(exports.copy(resolutionKey = "latest"), "third")
-        val bindings = listOf(
-            resolvedBinding(exports, "third"),
-            resolvedBinding(exports, null),
-            resolvedBinding(exports, "second"),
-            latest,
-        )
-        val result = receiverBindingsByName(bindings)
-        assertEquals(listOf("third", "second"), result.keys.toList())
-        assertSame(latest, result["third"])
+    fun testRebindingChangesTheReceiverWithoutReorderingVisibleNames() {
+        code {
+            file("original.lua", luaModule("before"))
+            file("hidden.lua", luaModule("hidden"))
+            file("another.lua", luaModule("other"))
+            file("replacement.lua", luaModule("after"))
+            targetHook(
+                body = """
+                    import("original", {alias = "third"})
+                    import("hidden", {anonymous = true})
+                    import("another", {alias = "second"})
+                    import("replacement", {alias = "third"})
+                """
+            )
+        }.editor {
+            imports().visibleName("hidden").isNotVisible()
+                .visibleName("third").fromImport("replacement")
+                .visibleName("second").fromImport("another")
+                .visibleModule("third").exposesApis("after")
+            assertEquals(listOf("third", "second"), project.testImportLookup().viewAt(xmakeFile).importedNames)
+        }
     }
-
-    private fun resolvedBinding(exports: ModuleExports, receiverName: String?) = ResolvedImportBinding(
-        binding = ImportBinding(ModulePath(exports.modulePathText), receiverName = receiverName),
-        exports = exports,
-        importCallPointer = null,
-    )
-
-    private fun resolvedBindingWithApis(apis: List<ApiModel>): ResolvedImportBinding = ResolvedImportBinding(
-        binding = ImportBinding(
-            modulePath = ModulePath("module"),
-            inheritsApis = true,
-        ),
-        exports = ModuleExports(
-            modulePathText = "module",
-            resolutionKey = "indexed|module",
-            apis = apis,
-            kind = ImportedObjectKind.MODULE,
-        ),
-        importCallPointer = null,
-    )
-
-    private fun api(fullName: String, name: String): ApiModel = ApiModel(
-        fullName = fullName,
-        name = name,
-        type = ApiType.ScriptApi.TopLevelApi,
-        availability = ApiAvailability.SCRIPT_ONLY,
-    )
 }

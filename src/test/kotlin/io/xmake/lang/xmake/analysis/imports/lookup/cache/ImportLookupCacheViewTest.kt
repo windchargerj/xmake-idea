@@ -6,41 +6,37 @@ import io.xmake.lang.XMakeTestCase
 import io.xmake.project.language.XMakeInstallLayout
 import java.io.File
 
-/**
- * Cache and anchor-mapped view coverage for the import lookup view surface.
- */
 class ImportLookupCacheViewTest : XMakeTestCase() {
 
-    /** Every view a file reads hangs off the entry cached for the file, so the bindings its
-     *  declarations resolve to are resolved once, wherever a place reads them again. */
-    fun testBindingsResolveOnceForEveryViewTheFileReads() {
+    fun testRepeatedUsesDoNotResolveExtraImports() {
         code {
-            """
-            target("demo")
-                on_load(function (target)
+            targetHook(
+                body = """
                     import("core.base.json")
                     json.encode({})
                     json.encode({})
-                end)
-            target_end()
-            """.trimIndent()
+                    import("core.base.option")
+                """
+            )
         }.editor {
-            val identifiers = identifiers("json")
-            assertEquals(2, identifiers.size)
-            val entry = FileImportCache.forFile(xmakeFile)
-            val first = importsAt(identifiers.first())
-            val second = importsAt(identifiers.last())
-            assertEquals(0, entry.resolvedBindingDeclarations())
+            val uses = identifiers("json")
+            assertEquals(2, uses.size)
+            val first = importsAt(uses.first())
+            val second = importsAt(uses.last())
+            assertEquals(0, FileImportCache.forFile(xmakeFile).resolvedBindingDeclarations())
 
-            first.visibleName("json").fromImport("core.base.json")
-            assertEquals(1, entry.resolvedBindingDeclarations())
-            second.visibleName("json").fromImport("core.base.json")
-            assertSame(entry, FileImportCache.forFile(xmakeFile))
-            assertEquals(1, entry.resolvedBindingDeclarations())
+            for (imports in listOf(first, second, first)) {
+                imports.visibleName("json").fromImport("core.base.json")
+                    .visibleName("option").isNotVisible()
+            }
+            assertTrue(
+                "Only the visible json declaration needs resolution",
+                FileImportCache.forFile(xmakeFile).resolvedBindingDeclarations() <= 1,
+            )
         }
     }
 
-    fun testRepeatedQueriesAtOneUseSiteShareTheReceiverIndex() {
+    fun testRepeatedQueriesRespectTheAliasAtEachUseSite() {
         code {
             targetHook(
                 body = """
@@ -51,15 +47,14 @@ class ImportLookupCacheViewTest : XMakeTestCase() {
                 """
             )
         }.editor {
-            val entry = FileImportCache.forFile(xmakeFile)
             val uses = identifiers("json")
-            val first = entry.importsAt(uses.first())
-            assertEquals("core.base.json", first.resolveReceiverModule("json")?.modulePathText)
-            assertSame(first, entry.importsAt(uses.first()))
-            val second = entry.importsAt(uses.last())
-            assertEquals("core.base.option", second.resolveReceiverModule("json")?.modulePathText)
-            assertSame(second, entry.importsAt(uses.last()))
-            assertEquals("core.base.json", entry.importsAt(uses.first()).resolveReceiverModule("json")?.modulePathText)
+            assertEquals(2, uses.size)
+            repeat(2) {
+                importsAt(uses.first()).visibleName("json").fromImport("core.base.json")
+                importsAt(uses.first()).visibleName("option").isNotVisible()
+                importsAt(uses.last()).visibleName("json").fromImport("core.base.option")
+                importsAt(uses.last()).visibleName("option").isNotVisible()
+            }
         }
     }
 

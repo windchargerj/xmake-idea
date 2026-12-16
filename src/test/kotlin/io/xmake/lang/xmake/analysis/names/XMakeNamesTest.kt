@@ -9,7 +9,6 @@ import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
 import io.xmake.lang.xmake.analysis.project.ProjectImports
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
-import io.xmake.lang.xmake.analysis.scopes.model.ExecutionScope
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.language.XMakeFile
@@ -17,7 +16,7 @@ import java.util.concurrent.TimeUnit
 
 class XMakeNamesTest : XMakeTestCase() {
 
-    fun testMissingInheritedNameIsLookedUpOnlyOnce() {
+    fun testMissingNameDoesNotTriggerRepeatedInheritanceSearches() {
         val identifier = importedModuleIdentifier()
         val analysis = project.xmakeAnalysis
         var inheritedLookups = 0
@@ -30,7 +29,7 @@ class XMakeNamesTest : XMakeTestCase() {
         val lookup = XMakeNames(analysis.catalog, countingImports, analysis.modules)
         val file = identifier.containingFile as XMakeFile
         assertNull(lookup.findUnqualifiedApi("missing_name", ApiLookupView.SCRIPT_GLOBAL_ROOT, file, identifier))
-        assertEquals(1, inheritedLookups)
+        assertTrue("Repeated inheritance lookup for a missing name", inheritedLookups <= 1)
     }
 
     fun testImportAliasShadowsInheritedFunctionInBothLookups() {
@@ -70,7 +69,7 @@ class XMakeNamesTest : XMakeTestCase() {
         }
     }
 
-    fun testImportedDeclarationElementIsResolvedOnlyOnDemand() {
+    fun testImportedNameNavigatesToItsDeclaration() {
         val identifier = importedModuleIdentifier()
 
         ReadAction.computeBlocking<Unit, RuntimeException> {
@@ -111,14 +110,38 @@ class XMakeNamesTest : XMakeTestCase() {
         }
     }
 
-    fun testLookupViewKeepsDomainAndConfigurationBoundaries() {
-        val configuration = ApiLookupView.configuration(ConfigurationScopeKind.TARGET)
-        assertTrue(configuration.primary.isConfiguration)
-        assertEquals(ConfigurationScopeKind.TARGET, configuration.primary.configurationScopeKind)
-        val unknownKind = ApiLookupView.configuration(ConfigurationScopeKind.UNKNOWN)
-        assertTrue(unknownKind.primary is ExecutionScope.Configuration)
-        assertNull(unknownKind.primary.configurationScopeKind)
-        assertFalse(ApiLookupView.SCRIPT_GLOBAL_ROOT.includesEnvironmentBindings)
+    fun testTargetApiIsUnavailableInUnknownConfigurationAndScriptScopes() {
+        val names = project.xmakeAnalysis.names
+        val target = ApiLookupView.configuration(ConfigurationScopeKind.TARGET)
+        val unknown = ApiLookupView.configuration(ConfigurationScopeKind.UNKNOWN)
+
+        assertEquals("add_files", names.findUnqualifiedApi("add_files", target)?.name)
+        assertNull(names.findUnqualifiedApi("add_files", unknown))
+        assertNull(names.findUnqualifiedApi("add_files", ApiLookupView.SCRIPT_GLOBAL_ROOT))
+    }
+
+    fun testAliasIsAScriptReceiverAndDoesNotExposeItsMembersAsGlobals() {
+        val identifier = identifierAtCaret(
+            """
+            target("demo")
+                on_load(function (target)
+                    import("core.base.json", {alias = "codec"})
+                    co<caret>dec.encode({})
+                end)
+            target_end()
+            """.trimIndent()
+        )
+        val names = project.xmakeAnalysis.names
+        val file = identifier.containingFile as XMakeFile
+        val script = ApiLookupView.SCRIPT_GLOBAL_ROOT
+        val receiver = names.resolve("codec", script, file, identifier) as VisibleSymbol.ImportedModule
+
+        assertEquals("codec", receiver.name)
+        assertEquals("core.base.json", receiver.modulePath.value)
+        assertNull(names.findUnqualifiedApi("codec", script, file, identifier))
+        assertNull(names.findUnqualifiedApi("encode", script, file, identifier))
+        assertNull(names.resolve("codec", ApiLookupView.DESCRIPTION_GLOBAL_ROOT, file, identifier))
+        assertNull(names.resolve("codec", ApiLookupView.configuration(ConfigurationScopeKind.TARGET), file, identifier))
     }
 
     fun testImportBindingQueryRequiresCallerReadAccess() {

@@ -1,16 +1,35 @@
 package io.xmake.lang.xmake.analysis.modules
 
-import org.junit.Assert.assertSame
-import org.junit.Test
+import io.xmake.lang.XMakeTestCase
+import java.io.File
 
-class XMakeModuleSearchStrategyTest {
+class XMakeModuleSearchStrategyTest : XMakeTestCase() {
 
-    /** Every lookup of an imported module reads the roots; finding them walks the PATH and
-     *  probes the directories, which the highlighting of a file does hundreds of times. */
-    @Test
-    fun `the roots are found once for the process`() {
-        val roots = XMakeModuleSearchStrategy().searchRoots()
+    fun testRepeatedProcessSearchesKeepEnvironmentPathsAndSourceOrder() {
+        val expected = XMakeModuleSearchEnvironment.environmentRoots(System::getenv, System.getProperty("user.home"))
+            .map { it.localPath to it.source }
 
-        assertSame(roots, XMakeModuleSearchStrategy().searchRoots())
+        repeat(3) {
+            val roots = XMakeModuleSearchStrategy().searchRoots().map { it.localPath to it.source }
+            assertEquals(expected, roots)
+            assertEquals(roots.distinct(), roots)
+        }
+    }
+
+    fun testRepeatedSearchesPreferProgramModulesOverCoreImports() {
+        val installation = publishInstallation(
+            "modules/demo.lua" to "function from_program() end",
+            "core/sandbox/modules/import/demo.lua" to "function from_core() end",
+        )
+        val expectedPath = ModuleSearchFilesystemPaths.normalizePath(File(installation, "modules/demo.lua").path)
+
+        repeat(3) {
+            val search = XMakeModuleSearchStrategy(project)
+            val module = requireNotNull(search.resolve("demo"))
+            assertEquals(expectedPath, module.file.path)
+            assertEquals(ModuleFileSource.XMAKE, module.source)
+            assertEquals(ModuleSearchRootSource.XMAKE_MODULES, module.searchRootSource)
+            assertEquals(ModuleFileKind.LUA_FILE, module.kind)
+        }
     }
 }

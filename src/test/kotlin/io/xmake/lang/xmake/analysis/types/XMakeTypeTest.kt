@@ -1,12 +1,14 @@
 package io.xmake.lang.xmake.analysis.types
 
 import io.xmake.lang.xmake.script.instances.InstanceType
+import io.xmake.lang.xmake.script.modules.ImportedObjectKind
 import io.xmake.lang.xmake.script.modules.ModulePath
 import junit.framework.TestCase
+import org.junit.Assert.assertThrows
 
 class XMakeTypeTest : TestCase() {
 
-    fun testModuleEqualityUsesPathAndUnknownMembersOnly() {
+    fun testModuleEqualityDistinguishesPathsAndUnknownMembers() {
         val first = XMakeType.Module(ModulePath("core.base.json"), hasUnknownMembers = true)
         val second = XMakeType.Module(ModulePath("core.base.json"), hasUnknownMembers = true)
         val different = XMakeType.Module(ModulePath("core.base.path"), hasUnknownMembers = true)
@@ -23,25 +25,20 @@ class XMakeTypeTest : TestCase() {
     }
 
     fun testRejectsBlankStableText() {
-        assertFails { XMakeType.Module(ModulePath("")) }
-        assertFails { XMakeType.Module(ModulePath("   ")) }
-        assertFails { XMakeType.Instance(InstanceType("")) }
-        assertFails { XMakeType.Instance(InstanceType("   ")) }
-    }
-
-    fun testModuleConstructorDoesNotCarryContext() {
-        val module = XMakeType.Module(path = ModulePath("core.base.json"), hasUnknownMembers = true)
-
-        assertEquals(ModulePath("core.base.json"), module.path)
-        assertTrue(module.hasUnknownMembers)
-        assertFalse(XMakeType.Module::class.java.declaredFields.any { it.name == "context" })
-    }
-
-    private fun assertFails(action: () -> Unit) {
-        try {
-            action()
-            fail("Expected IllegalArgumentException")
-        } catch (_: IllegalArgumentException) {
+        for (blank in listOf("", "   ")) {
+            assertThrows(IllegalArgumentException::class.java) { XMakeType.Module(ModulePath(blank)) }
+            assertThrows(IllegalArgumentException::class.java) { XMakeType.Instance(InstanceType(blank)) }
         }
+    }
+
+    fun testOnlyImportedModulesAllowUnknownMembersByDefault() {
+        val path = ModulePath("core.base.json")
+        val imported = ImportedObjectKind.MODULE.toXMakeType(path) as XMakeType.Module
+        val builtin = XMakeType.Module(path)
+
+        assertEquals(path, imported.path)
+        assertTrue(imported.hasUnknownMembers)
+        assertEquals(path, builtin.path)
+        assertFalse(builtin.hasUnknownMembers)
     }
 }

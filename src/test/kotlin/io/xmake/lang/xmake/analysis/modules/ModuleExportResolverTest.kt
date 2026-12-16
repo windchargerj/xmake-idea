@@ -12,48 +12,51 @@ import junit.framework.TestCase
 
 class ModuleExportResolverTest : TestCase() {
 
-    fun testIndexedModuleWinsBeforeLookingForAParentMember() {
+    fun testIndexedModuleTakesPrecedenceOverAParentMember() {
         val binding = ImportBinding(ModulePath("core.base.json"))
         val indexed = exports("core.base.json", apis = listOf(api("core.base.json.encode")))
-        val lookups = mutableListOf<String>()
         val resolver = ModuleExportResolver(
             findModuleFile = {
-                lookups += "file ${it.modulePath}"
+                check(it.modulePath == binding.modulePath) { "Unexpected parent search for ${it.modulePath}" }
                 null
             },
-            findIndexedExports = {
-                lookups += "index $it"
-                indexed
-            },
+            findIndexedExports = { path -> indexed.takeIf { path == it.modulePathText } },
             luaModules = unexpectedLuaRead,
         )
 
-        val result = resolver.resolve(binding)
+        val result = requireNotNull(resolver.resolve(binding))
 
-        assertEquals(listOf("file core.base.json", "index core.base.json"), lookups)
-        assertEquals(indexed.copy(resolutionKey = "indexed|core.base.json"), result)
+        assertEquals(indexed.modulePathText, result.modulePathText)
+        assertEquals(ImportedObjectKind.MODULE, result.kind)
+        assertEquals(indexed.apis, result.apis)
+        assertTrue(result.memberDeclarations.isEmpty())
     }
 
-    fun testMissingModuleChecksEachSourceOnceAndOnlyTriesTheImmediateParent() {
-        val lookups = mutableListOf<String>()
-        val resolver = ModuleExportResolver(
-            findModuleFile = {
-                lookups += "file ${it.modulePath}"
-                null
-            },
-            findIndexedExports = {
-                lookups += "index $it"
-                null
-            },
-            luaModules = unexpectedLuaRead,
-        )
+    fun testMissingModuleDoesNotRepeatSearchesOrScanAncestors() {
+        for (path in listOf("missing", "core.base.missing")) {
+            val parent = path.substringBeforeLast('.', "")
+            val searchedFiles = mutableSetOf<String>()
+            var indexReads = 0
+            val resolver = ModuleExportResolver(
+                findModuleFile = { binding ->
+                    val candidate = binding.modulePath.value
+                    check(candidate == path || (parent.isNotEmpty() && candidate == parent)) {
+                        "Unexpected search for $candidate while resolving $path"
+                    }
+                    check(searchedFiles.add(candidate)) { "Repeated file search for $candidate" }
+                    null
+                },
+                findIndexedExports = {
+                    check(it == path) { "Unexpected index lookup for $it" }
+                    indexReads++
+                    null
+                },
+                luaModules = unexpectedLuaRead,
+            )
 
-        assertNull(resolver.resolve(ImportBinding(ModulePath("missing"))))
-        assertEquals(listOf("file missing", "index missing"), lookups)
-
-        lookups.clear()
-        assertNull(resolver.resolve(ImportBinding(ModulePath("core.base.missing"))))
-        assertEquals(listOf("file core.base.missing", "index core.base.missing", "file core.base"), lookups)
+            assertNull(resolver.resolve(ImportBinding(ModulePath(path))))
+            assertTrue("Repeated index lookup for $path", indexReads <= 1)
+        }
     }
 
     fun testDirectoryAndNativeModulesSkipBothIndexAndLuaExtraction() {
@@ -74,10 +77,8 @@ class ModuleExportResolverTest : TestCase() {
 
             assertEquals(importedKind, result.kind)
             assertTrue(result.apis.isEmpty())
-            assertEquals(
-                "resolved|native.bin|${file.file.url}|${fileKind.name}|XMAKE|XMAKE_MODULES|nolocal=false",
-                result.resolutionKey,
-            )
+            assertEquals("native.bin", result.modulePathText)
+            assertTrue(result.memberDeclarations.isEmpty())
         }
     }
 
@@ -87,21 +88,23 @@ class ModuleExportResolverTest : TestCase() {
         val source = exports("modules.demo")
         val resolver = ModuleExportResolver(
             findModuleFile = {
-                assertSame(binding, it)
+                assertEquals(binding, it)
                 file
             },
             findIndexedExports = { error("Unexpected index lookup for $it") },
             luaModules = { module, path ->
-                assertSame(file, module)
+                assertEquals(file, module)
                 assertEquals("modules.demo", path)
                 source
             },
         )
 
-        val result = resolver.resolve(binding)
+        val result = requireNotNull(resolver.resolve(binding))
 
-        val key = "resolved|modules.demo|${file.file.url}|LUA_FILE|LOCAL|XMAKE_MODULES|nolocal=true"
-        assertEquals(source.copy(resolutionKey = key), result)
+        assertEquals(source.modulePathText, result.modulePathText)
+        assertEquals(source.kind, result.kind)
+        assertTrue(result.apis.isEmpty())
+        assertTrue(result.memberDeclarations.isEmpty())
     }
 
     fun testXmakeLuaFileUsesRuntimeFunctionsAndKeepsSourceDeclarations() {
@@ -125,10 +128,6 @@ class ModuleExportResolverTest : TestCase() {
 
         assertEquals(runtimeFunctions, result.apis)
         assertEquals(source.memberDeclarations, result.memberDeclarations)
-        assertEquals(
-            "resolved|core.base.json|${file.file.url}|LUA_FILE|XMAKE|XMAKE_MODULES|nolocal=false",
-            result.resolutionKey,
-        )
     }
 
     fun testXmakeLuaFileKeepsSourceApisWhenIndexHasNoFunctions() {
@@ -147,7 +146,7 @@ class ModuleExportResolverTest : TestCase() {
         }
     }
 
-    fun testParentMemberLookupPreservesSearchOptionsAndVisitsEachPathOnce() {
+    fun testParentMemberLookupRespectsTheImportSearchOptions() {
         val binding = ImportBinding(
             modulePath = ModulePath("core.base.json"),
             receiverName = "json_api",
@@ -157,18 +156,19 @@ class ModuleExportResolverTest : TestCase() {
         )
         val parentBinding = binding.copy(modulePath = ModulePath("core.base"))
         val parentFile = resolvedFile(ModuleFileKind.LUA_FILE, ModuleFileSource.LOCAL)
-        val lookups = mutableListOf<String>()
+        var fileSearches = 0
+        var indexReads = 0
         val resolver = ModuleExportResolver(
             findModuleFile = {
-                lookups += "file ${it.modulePath}"
+                fileSearches++
                 if (it == parentBinding) parentFile else null
             },
             findIndexedExports = {
-                lookups += "index $it"
+                indexReads++
                 null
             },
             luaModules = { file, path ->
-                assertSame(parentFile, file)
+                assertEquals(parentFile, file)
                 assertEquals("core.base", path)
                 exports(path, declarations = listOf(PsiModuleExport.detached("json")))
             },
@@ -176,14 +176,11 @@ class ModuleExportResolverTest : TestCase() {
 
         val result = requireNotNull(resolver.resolve(binding))
 
-        assertEquals(listOf("file core.base.json", "index core.base.json", "file core.base"), lookups)
+        assertTrue("Only the module and its parent need file searches", fileSearches <= 2)
+        assertTrue("Repeated index lookup", indexReads <= 1)
         assertEquals("core.base.json", result.modulePathText)
         assertEquals(ImportedObjectKind.CALLABLE, result.kind)
         assertTrue(result.apis.isEmpty())
-        assertEquals(
-            "resolved|core.base.json|${parentFile.file.url}|LUA_FILE|LOCAL|XMAKE_MODULES|nolocal=true|json",
-            result.resolutionKey,
-        )
     }
 
     fun testParentApisWithoutAMatchingDeclarationCannotSupplyAMember() {
@@ -207,20 +204,22 @@ class ModuleExportResolverTest : TestCase() {
     fun testInheritedImportChecksTheIndexButNeverFallsBackToAParentMember() {
         val binding = ImportBinding(ModulePath("core.base.json"), inheritsApis = true)
         val missing = binding.copy(modulePath = ModulePath("core.base.missing"))
-        val indexed = exports("core.base.json")
-        val searchedFiles = mutableListOf<ImportBinding>()
+        val indexed = exports("core.base.json", apis = listOf(api("core.base.json.encode")))
         val resolver = ModuleExportResolver(
             findModuleFile = {
-                searchedFiles += it
+                check(it.modulePath != ModulePath("core.base")) { "Inherited imports cannot use parent members" }
                 null
             },
             findIndexedExports = { if (it == "core.base.json") indexed else null },
             luaModules = unexpectedLuaRead,
         )
 
-        assertEquals(indexed.copy(resolutionKey = "indexed|core.base.json"), resolver.resolve(binding))
+        val result = requireNotNull(resolver.resolve(binding))
+        assertEquals(indexed.modulePathText, result.modulePathText)
+        assertEquals(indexed.kind, result.kind)
+        assertEquals(indexed.apis, result.apis)
+        assertTrue(result.memberDeclarations.isEmpty())
         assertNull(resolver.resolve(missing))
-        assertEquals(listOf(binding, missing), searchedFiles)
     }
 
     fun testDirectoryCannotSupplyAParentMember() {

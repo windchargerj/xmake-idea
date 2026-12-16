@@ -169,9 +169,10 @@ class ImportReceiverNavigationTest : XMakeTestCase() {
         }.editor {
             val view = project.testImportLookup().viewAt(xmakeFile)
             val modules = view.importedModules
-            assertEquals(listOf("from_a", "from_b"), modules.flatMap { it.apis }.map { it.name })
-            assertEquals(2, modules.map { it.resolutionKey }.distinct().size)
-            assertSame(modules.last(), view.resolveReceiverModule("h"))
+            assertEquals(listOf(listOf("from_a"), listOf("from_b")), modules.map { module -> module.apis.map { it.name } })
+            val receiver = requireNotNull(view.resolveReceiverModule("h"))
+            assertEquals(listOf("from_b"), receiver.apis.map { it.name })
+            assertEquals(modules.last().resolutionKey, receiver.resolutionKey)
             assertEquals("""import("hello", {rootdir = "mods/b", alias = "h"})""", view.receiverImportCall("h")?.text)
         }
     }
@@ -189,7 +190,9 @@ class ImportReceiverNavigationTest : XMakeTestCase() {
             val view = project.testImportLookup().viewAt(xmakeFile)
             val module = view.importedModules.single()
             assertEquals(listOf("from_a"), module.apis.map { it.name })
-            assertSame(module, view.resolveReceiverModule("h"))
+            val receiver = requireNotNull(view.resolveReceiverModule("h"))
+            assertEquals(listOf("from_a"), receiver.apis.map { it.name })
+            assertEquals(module.resolutionKey, receiver.resolutionKey)
             assertEquals("""import("hello", {rootdir = "./mods/a", alias = "h"})""", view.receiverImportCall("h")?.text)
         }
     }
