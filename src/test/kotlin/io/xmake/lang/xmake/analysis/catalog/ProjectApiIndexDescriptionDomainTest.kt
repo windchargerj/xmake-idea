@@ -1,10 +1,10 @@
 package io.xmake.lang.xmake.analysis.catalog
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
-import io.xmake.lang.xmake.analysis.lookup.DomainRoot
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
+import io.xmake.lang.xmake.analysis.scopes.model.DomainRoot
 import io.xmake.lang.xmake.catalog.api.ApiType
-import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
+import io.xmake.lang.xmake.analysis.scopes.model.ExecutionScope
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 
 class ProjectApiIndexDescriptionDomainTest : XMakeTestCase() {

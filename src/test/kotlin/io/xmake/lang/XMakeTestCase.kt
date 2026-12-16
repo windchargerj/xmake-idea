@@ -13,7 +13,7 @@ import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.test.dsl.IdeCodeBuilder
 import io.xmake.lang.test.dsl.IdeCodeScenario
-import io.xmake.lang.xmake.analysis.arguments.XMakeDocsSignatures
+import io.xmake.lang.xmake.analysis.arguments.DocumentedSignatures
 import io.xmake.lang.xmake.analysis.modules.ModuleSearchFilesystemPaths
 import io.xmake.lang.xmake.analysis.modules.XMakeModuleSearchEnvironment
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
@@ -94,7 +94,7 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
         require(jsonFile.exists()) { "$XMAKE_APIS_FIXTURE_NAME not found at $testDataPath" }
         val apis = Json.decodeFromString<XMakeApis>(jsonFile.readText())
         return apis.copy(
-            xmakeVersion = XMakeDocsSignatures.baselineVersion,
+            xmakeVersion = DocumentedSignatures.baselineVersion,
             projectDescriptionLoaded = apis.projectDescriptionLoaded ?: true,
         )
     }
@@ -184,7 +184,7 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
      *  checked-in fixture predates all three. */
     protected fun publishRuntimeApiTypes(
         vararg registrations: Pair<String, String>,
-        xmakeVersion: String? = XMakeDocsSignatures.baselineVersion,
+        xmakeVersion: String? = DocumentedSignatures.baselineVersion,
         platforms: List<String> = emptyList(),
         archs: List<String> = emptyList(),
         modes: List<String> = emptyList(),

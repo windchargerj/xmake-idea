@@ -1,8 +1,8 @@
 package io.xmake.lang.xmake.analysis.modules
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
-import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 
 /**
  * Doc-backed module lookup coverage for xmake imports.
@@ -11,7 +11,7 @@ import io.xmake.lang.xmake.analysis.project.xmakeApi
  * described in xmake documentation, such as direct imports, aliases, and root
  * module imports like `import("core")`.
  */
-class XMakeProjectSemanticsVisibleModuleTest : XMakeTestCase() {
+class ProjectModuleVisibilityTest : XMakeTestCase() {
 
     fun testDoesNotTreatUnimportedExtensionModuleAsVisible() {
         code {
@@ -23,10 +23,10 @@ class XMakeProjectSemanticsVisibleModuleTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         }.editor {
-            val api = project.xmakeApi
+            val modules = project.xmakeAnalysis.modules
 
-            assertFalse(api.isVisibleModule("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            assertFalse(api.isVisibleModulePath("core.base", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+            assertFalse(modules.isVisible("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+            assertFalse(modules.isVisiblePath("core.base", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
         }
     }
 
@@ -41,10 +41,10 @@ class XMakeProjectSemanticsVisibleModuleTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         }.editor {
-            val api = project.xmakeApi
+            val modules = project.xmakeAnalysis.modules
 
-            assertEquals("core.base.json", api.resolveVisibleModulePath("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            assertTrue(api.isVisibleModule("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+            assertEquals("core.base.json", modules.resolvePath("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+            assertTrue(modules.isVisible("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
         }
     }
 
@@ -59,10 +59,10 @@ class XMakeProjectSemanticsVisibleModuleTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         }.editor {
-            val api = project.xmakeApi
+            val modules = project.xmakeAnalysis.modules
 
-            assertEquals("core.base.json", api.resolveVisibleModulePath("j", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            assertTrue(api.isVisibleModule("j", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+            assertEquals("core.base.json", modules.resolvePath("j", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+            assertTrue(modules.isVisible("j", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
         }
     }
 
@@ -81,13 +81,13 @@ class XMakeProjectSemanticsVisibleModuleTest : XMakeTestCase() {
                 target_end()
                 """.trimIndent()
             }.editor {
-                val api = project.xmakeApi
+                val modules = project.xmakeAnalysis.modules
 
-                assertEquals("core.base.json", api.resolveVisibleModulePath("_super", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-                assertTrue(api.isVisibleModule("_super", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-                assertNull(api.resolveVisibleModulePath("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-                assertFalse(api.isVisibleModule("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-                assertTrue(api.visibleModuleFunctions("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile).isEmpty())
+                assertEquals("core.base.json", modules.resolvePath("_super", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+                assertTrue(modules.isVisible("_super", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+                assertNull(modules.resolvePath("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+                assertFalse(modules.isVisible("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+                assertTrue(modules.visibleFunctions("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile).isEmpty())
             }
         }
     }
@@ -103,13 +103,13 @@ class XMakeProjectSemanticsVisibleModuleTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         }.editor {
-            val api = project.xmakeApi
+            val modules = project.xmakeAnalysis.modules
 
             assertEquals(
                 "core.base.json",
-                api.resolveVisibleModulePath("core.base.json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile)
+                modules.resolvePath("core.base.json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile)
             )
-            assertTrue(api.isVisibleModulePath("core.base", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+            assertTrue(modules.isVisiblePath("core.base", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
         }
     }
 
@@ -126,13 +126,13 @@ class XMakeProjectSemanticsVisibleModuleTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         }.editor {
-            val api = project.xmakeApi
+            val modules = project.xmakeAnalysis.modules
 
-            assertEquals("modules.hello1", api.resolveVisibleModulePath("hello1", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            assertTrue(api.isVisibleModule("hello1", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+            assertEquals("modules.hello1", modules.resolvePath("hello1", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+            assertTrue(modules.isVisible("hello1", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
             assertEquals(
                 listOf("greet"),
-                api.visibleModuleFunctions("hello1", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile).map { it.name },
+                modules.visibleFunctions("hello1", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile).map { it.name },
             )
         }
     }
@@ -150,10 +150,10 @@ class XMakeProjectSemanticsVisibleModuleTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         }.editor {
-            val api = project.xmakeApi
+            val modules = project.xmakeAnalysis.modules
 
-            assertEquals("hello3", api.resolveVisibleModulePath("hello3", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            assertTrue(api.isVisibleModule("hello3", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+            assertEquals("hello3", modules.resolvePath("hello3", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+            assertTrue(modules.isVisible("hello3", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
         }
     }
 
@@ -170,13 +170,22 @@ class XMakeProjectSemanticsVisibleModuleTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         }.editor {
-            val api = project.xmakeApi
+            val modules = project.xmakeAnalysis.modules
 
-            assertEquals("hello4", api.resolveVisibleModulePath("h", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            assertNull(api.resolveVisibleModulePath("hello4", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            assertFalse(api.isVisibleModule("hello4", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            assertTrue(api.visibleModuleFunctions("hello4", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile).isEmpty())
-            assertTrue(api.visibleChildModulesForReceiver("hello4", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile).isEmpty())
+            assertEquals("hello4", modules.resolvePath("h", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+            assertNull(modules.resolvePath("hello4", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+            assertFalse(modules.isVisible("hello4", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
+            assertTrue(modules.visibleFunctions("hello4", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile).isEmpty())
+            val context = ApiLookupView.SCRIPT_GLOBAL_ROOT
+            val direct = modules.completionMembers("hello4", context, xmakeFile)
+            assertTrue(direct.children.isEmpty())
+            assertTrue(direct.functions.isEmpty())
+
+            // The inferred receiver carries the canonical path even though only h is bound.
+            val inferred = modules.completionMembers("hello4", context, xmakeFile, hasUnknownMembers = true)
+            assertEquals(listOf("greet"), inferred.functions.map { it.name })
+            assertEquals(inferred.functions, modules.receiverFunctions("hello4", context, xmakeFile))
+            assertEquals(inferred.functions, modules.completionMembers("h", context, xmakeFile).functions)
         }
     }
 }

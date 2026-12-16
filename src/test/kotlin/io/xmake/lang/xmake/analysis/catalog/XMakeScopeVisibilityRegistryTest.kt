@@ -3,7 +3,7 @@ package io.xmake.lang.xmake.analysis.catalog
 import io.xmake.lang.XMAKE_APIS_FIXTURE_V3_1_2_NAME
 import io.xmake.lang.XMAKE_SCOPE_VISIBILITY_FIXTURE_NAME
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.catalog.api.DescriptionApiRegistration
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier

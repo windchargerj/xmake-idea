@@ -1,15 +1,16 @@
 package io.xmake.lang.xmake.analysis.project
 
+import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.project.language.XMakeApis
 
-class XMakeProjectSemanticsApiCatalogTest : XMakeTestCase() {
+class ProjectApiCatalogTest : XMakeTestCase() {
 
     fun testFacadeLookupRefreshesAfterApiReload() {
-        val api = project.xmakeApi
+        val api = project.xmakeAnalysis.names
         val root = ApiLookupView.DESCRIPTION_GLOBAL_ROOT
         assertNotNull(api.findUnqualifiedApi("set_project", root))
         assertNull(api.findUnqualifiedApi("fresh_global", root))
@@ -22,7 +23,7 @@ class XMakeProjectSemanticsApiCatalogTest : XMakeTestCase() {
     }
 
     fun testApiDeclarationModelsRefreshAfterApiReload() {
-        val api = project.xmakeApi
+        val api = project.xmakeAnalysis.catalog
         assertTrue(api.apiDeclarationModels().any { it.fullName == "set_project" })
 
         publishXMakeApis(XMakeApis(
@@ -35,7 +36,7 @@ class XMakeProjectSemanticsApiCatalogTest : XMakeTestCase() {
     }
 
     fun testConfigurationItemsCarryTheirDomain() {
-        val api = project.xmakeApi
+        val api = project.xmakeAnalysis.catalog
 
         assertEquals(
             ConfigurationScopeKind.PACKAGE,
@@ -46,13 +47,13 @@ class XMakeProjectSemanticsApiCatalogTest : XMakeTestCase() {
 
     fun testDerivesReceiversFromScriptInstanceApiSurface() {
         val expected = setOf("target", "option", "rule", "package", "toolchain")
-        val semantics: XMakeProjectSemantics = project.xmakeApi
+        val semantics = project.xmakeAnalysis.catalog
 
         val actual = semantics.instanceTypes().map { it.value }.toSet()
 
         assertEquals(expected, actual)
     }
 
-    private fun XMakeProjectSemantics.modelByFullName(fullName: String): ApiModel =
+    private fun ProjectApiCatalog.modelByFullName(fullName: String): ApiModel =
         apiDeclarationModels().single { it.fullName == fullName }
 }

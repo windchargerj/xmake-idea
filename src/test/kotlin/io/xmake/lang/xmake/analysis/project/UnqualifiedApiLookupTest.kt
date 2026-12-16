@@ -1,12 +1,13 @@
 package io.xmake.lang.xmake.analysis.project
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 
-class XMakeProjectSemanticsUnqualifiedApiLookupTest : XMakeTestCase() {
+class UnqualifiedApiLookupTest : XMakeTestCase() {
 
     fun testBareScriptInstanceMethodIsNotResolvedAsUnqualifiedApi() {
-        val api = project.xmakeApi
+        val api = project.xmakeAnalysis.names
 
         assertNull(api.findUnqualifiedApi("name", ApiLookupView.SCRIPT_GLOBAL_ROOT))
     }
@@ -23,9 +24,13 @@ class XMakeProjectSemanticsUnqualifiedApiLookupTest : XMakeTestCase() {
             """.trimIndent()
         }.editor {
             val encodeIdentifier = identifiers("encode").first()
-            val api = project.xmakeApi
+            val api = project.xmakeAnalysis.names
 
-            assertNotNull(api.findUnqualifiedApi("encode", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile, encodeIdentifier))
+            val script = ApiLookupView.SCRIPT_GLOBAL_ROOT
+            val symbol = api.resolve("encode", script, xmakeFile, encodeIdentifier)
+            val inherited = api.findUnqualifiedApi("encode", script, xmakeFile, encodeIdentifier)
+            assertNotNull(inherited)
+            assertEquals(VisibleSymbol.InheritedApi("encode", requireNotNull(inherited)), symbol)
             assertNull(api.findUnqualifiedApi("encode", ApiLookupView.DESCRIPTION_GLOBAL_ROOT, xmakeFile, encodeIdentifier))
         }
     }
@@ -44,7 +49,7 @@ class XMakeProjectSemanticsUnqualifiedApiLookupTest : XMakeTestCase() {
             """.trimIndent()
         }.editor {
             val showLogoIdentifier = identifiers("show_logo").first()
-            val api = project.xmakeApi
+            val api = project.xmakeAnalysis.names
 
             assertNull(api.findUnqualifiedApi("show_logo", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile, showLogoIdentifier))
         }
@@ -62,7 +67,7 @@ class XMakeProjectSemanticsUnqualifiedApiLookupTest : XMakeTestCase() {
             """.trimIndent()
         }.editor {
             val showLogoIdentifier = identifiers("show_logo").first()
-            val api = project.xmakeApi
+            val api = project.xmakeAnalysis.names
 
             assertNull(api.findUnqualifiedApi("show_logo", ApiLookupView.SCRIPT_GLOBAL_ROOT))
             assertNull(api.findUnqualifiedApi("show_logo", ApiLookupView.SCRIPT_GLOBAL_ROOT, place = showLogoIdentifier))

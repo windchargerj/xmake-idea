@@ -7,7 +7,7 @@ import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.psi.util.CachedValue
 import com.intellij.psi.util.CachedValueProvider
 import com.intellij.psi.util.CachedValuesManager
-import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.catalog.api.XMakeInstallLayoutFact
 import java.io.File
 
@@ -33,7 +33,7 @@ internal class XMakeModuleSearchStrategy(
                 }
                 CachedValueProvider.Result.create(
                     roots,
-                    project.xmakeApi.apiModificationTracker,
+                    project.xmakeAnalysis.catalog.apiModificationTracker,
                     VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
                 )
             },

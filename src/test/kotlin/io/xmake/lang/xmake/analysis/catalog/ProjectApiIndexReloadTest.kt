@@ -2,7 +2,7 @@ package io.xmake.lang.xmake.analysis.catalog
 
 import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.context.xmakeScopes
+import io.xmake.lang.xmake.analysis.scopes.xmakeScopes
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
 import io.xmake.lang.xmake.catalog.XMakeCatalogListener

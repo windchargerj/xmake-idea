@@ -1,9 +1,8 @@
 package io.xmake.lang.xmake.analysis.catalog
 
-import com.intellij.openapi.components.Service
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.ModificationTracker
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
 import io.xmake.lang.xmake.analysis.types.XMakeType
@@ -17,11 +16,10 @@ import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
 
 /** The API index of one project, built from the catalog xmake answered. One instance per
- *  project, reached through `project.xmakeApi`; nothing builds a second.
+ *  project, reached through `project.xmakeAnalysis.catalog`; nothing builds a second.
  *  Every query reads the index as it stands at the moment of the call: a catalog answer that
  *  lands between two queries is seen by the second, and one call never mixes two answers. */
-@Service(Service.Level.PROJECT)
-class ProjectApiIndex(project: Project) : ProjectApiSemantics {
+internal class ProjectApiIndex(project: Project) : ProjectApiCatalog {
 
     private val tracker = ApiCatalogTracker(project)
 
@@ -63,7 +61,7 @@ class ProjectApiIndex(project: Project) : ProjectApiSemantics {
 
     override fun availableTopLevelCallables(context: ApiLookupView): List<ApiModel> = index().availableTopLevelCallables(context)
 
-    fun moduleFunctions(modulePath: String, context: ApiLookupView): List<ApiModel> =
+    override fun moduleFunctions(modulePath: String, context: ApiLookupView): List<ApiModel> =
         if (modulePath.isBlank()) emptyList() else index().moduleFunctions(ModulePath(modulePath), context)
 
     override fun instanceApis(instanceType: InstanceType, context: ApiLookupView): List<ApiModel> = index().instanceApis(instanceType, context)
@@ -86,7 +84,7 @@ class ProjectApiIndex(project: Project) : ProjectApiSemantics {
 
     override fun isBuiltinModulePath(modulePath: String, context: ApiLookupView): Boolean = index().isBuiltinModulePath(modulePath, context)
 
-    fun visibleChildModules(parentPath: String, context: ApiLookupView): List<String> = index().visibleChildModules(parentPath, context)
+    override fun visibleChildModules(parentPath: String, context: ApiLookupView): List<String> = index().visibleChildModules(parentPath, context)
 
     override fun extensionChildModules(parentPath: String): List<String> = index().extensionChildModules(parentPath)
 

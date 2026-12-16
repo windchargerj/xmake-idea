@@ -1,16 +1,15 @@
 package io.xmake.lang.xmake.analysis.catalog
 
 import com.intellij.openapi.util.ModificationTracker
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.script.instances.InstanceType
 
-/** What the project's API catalog answers. One instance per project: the [ProjectApiIndex],
- *  which reads the catalog xmake answered at the moment each query is asked. */
-internal interface ProjectApiSemantics {
+/** Queries the latest runtime catalog for this project. */
+internal interface ProjectApiCatalog {
     /** Changes whenever the catalog behind the answers changes. */
     val apiModificationTracker: ModificationTracker
 
@@ -39,6 +38,10 @@ internal interface ProjectApiSemantics {
 
     fun isBuiltinModulePath(modulePath: String, context: ApiLookupView): Boolean
 
+    fun moduleFunctions(modulePath: String, context: ApiLookupView): List<ApiModel>
+
+    fun visibleChildModules(parentPath: String, context: ApiLookupView): List<String>
+
     fun extensionChildModules(parentPath: String): List<String>
 
     fun hasExtensionModuleOrChildren(modulePath: String): Boolean
@@ -61,7 +64,7 @@ internal interface ProjectApiSemantics {
 }
 
 /** The project's API models together with the [modificationCount] of
- *  [ProjectApiSemantics.apiModificationTracker] they belong to. */
+ *  [ProjectApiCatalog.apiModificationTracker] they belong to. */
 data class ApiDeclarationSnapshot(
     val models: List<ApiModel>,
     val modificationCount: Long,

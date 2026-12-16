@@ -7,7 +7,7 @@ import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.project.xmakeApi
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.language.XMakeLanguage
 import io.xmake.project.language.XMakeApis
@@ -120,7 +120,7 @@ class XMakeApiDeclarationServiceReloadTest : XMakeTestCase() {
 
     fun testSyntheticDeclarationProjectsExpectedIdentifierForQualifiedAndInstanceApis() {
         val service = project.service<XMakeApiDeclarationService>()
-        val apis = project.xmakeApi.apiDeclarationModels()
+        val apis = project.xmakeAnalysis.catalog.apiDeclarationModels()
         val pathJoin = apis.first { it.fullName == "path.join" }
         val targetAdd = apis.first { it.fullName == "target:add" }
 
@@ -206,7 +206,7 @@ class XMakeApiDeclarationServiceReloadTest : XMakeTestCase() {
     }
 
     private fun apiModel(fullName: String): ApiModel =
-        project.xmakeApi.apiDeclarationModels().first { it.fullName == fullName }
+        project.xmakeAnalysis.catalog.apiDeclarationModels().first { it.fullName == fullName }
 
     private fun createSyntheticDeclaration(ownerProject: com.intellij.openapi.project.Project): XMakeSyntheticApiDeclaration {
         val file = PsiFileFactory.getInstance(ownerProject).createFileFromText(

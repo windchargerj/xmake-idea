@@ -88,8 +88,8 @@
         <projectService serviceInterface="io.xmake.lang.xmake.catalog.XMakeEngineListener"
                         serviceImplementation="io.xmake.lang.xmake.language.ProjectLuaDialectListener"/>
 
-        <projectService serviceInterface="io.xmake.lang.xmake.analysis.project.XMakeProjectSemantics"
-                        serviceImplementation="io.xmake.lang.intellij.project.XMakeApi"/>
+        <projectService serviceInterface="io.xmake.lang.xmake.analysis.project.XMakeProjectAnalysis"
+                        serviceImplementation="io.xmake.lang.intellij.project.XMakeAnalysisService"/>
 
         <fileType name="xmake.lua" language="xmake.lua" fieldName="INSTANCE"
                   fileNamesCaseInsensitive="xmake.lua"
