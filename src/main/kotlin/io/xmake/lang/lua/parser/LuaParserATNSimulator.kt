@@ -7,7 +7,6 @@ import org.antlr.v4.runtime.ParserRuleContext
 import org.antlr.v4.runtime.Token
 import org.antlr.v4.runtime.TokenStream
 import org.antlr.v4.runtime.atn.ATN
-import org.antlr.v4.runtime.atn.ATNState
 import org.antlr.v4.runtime.atn.DecisionState
 import org.antlr.v4.runtime.atn.ParserATNSimulator
 import org.antlr.v4.runtime.atn.PredictionContextCache
@@ -44,17 +43,16 @@ class LuaParserATNSimulator(
             input.LA(2) == LuaLexer.OP &&
             !startsAssignmentTargetStatement(input)
 
-    /** Whether the statement that starts `name(` is an assignment target, as in `f().x = 1`: its
-     *  call chain has a suffix that the `var` rule can name, so the normal prediction must decide. */
+    // Leave assignments such as `f().x, t[i] = a, b` to normal prediction.
     private fun startsAssignmentTargetStatement(input: TokenStream): Boolean {
         var index = skipBalanced(input, 2, "(", ")") ?: return false
         while (true) {
             index = skipVariableSuffixes(input, index) ?: return false
-            val token = input.LT(index) ?: return false
-            if (token.text != ",") {
-                return token.text == "="
+            when (input.LT(index)?.text) {
+                "=" -> return true
+                "," -> index = skipVariableStart(input, index + 1) ?: return false
+                else -> return false
             }
-            index = skipVariableStart(input, index + 1) ?: return false
         }
     }
 
@@ -71,22 +69,15 @@ class LuaParserATNSimulator(
         var index = start
         while (true) {
             val token = input.LT(index) ?: return null
-            when {
-                token.text == "." -> {
-                    val name = input.LT(index + 1) ?: return null
-                    if (name.type != LuaLexer.NAME) return null
-                    index += 2
+            index = when (token.text) {
+                ".", ":" -> {
+                    if (input.LT(index + 1)?.type != LuaLexer.NAME) return null
+                    if (token.text == ".") index + 2 else skipArgument(input, index + 2) ?: return null
                 }
-                token.text == "[" -> index = skipBalanced(input, index, "[", "]") ?: return null
-                token.text == "(" -> index = skipBalanced(input, index, "(", ")") ?: return null
-                token.text == "{" -> index = skipBalanced(input, index, "{", "}") ?: return null
-                token.text == ":" -> {
-                    val name = input.LT(index + 1) ?: return null
-                    if (name.type != LuaLexer.NAME) return null
-                    index = skipArgument(input, index + 2) ?: return null
-                }
-                token.type in STRING_TOKENS -> index += 1
-                else -> return index
+                "[" -> skipBalanced(input, index, "[", "]") ?: return null
+                "(" -> skipBalanced(input, index, "(", ")") ?: return null
+                "{" -> skipBalanced(input, index, "{", "}") ?: return null
+                else -> if (token.type in LUA_STRING_TOKENS) index + 1 else return index
             }
         }
     }
@@ -96,7 +87,7 @@ class LuaParserATNSimulator(
         return when {
             token.text == "(" -> skipBalanced(input, index, "(", ")")
             token.text == "{" -> skipBalanced(input, index, "{", "}")
-            token.type in STRING_TOKENS -> index + 1
+            token.type in LUA_STRING_TOKENS -> index + 1
             else -> null
         }
     }
@@ -118,15 +109,6 @@ class LuaParserATNSimulator(
     }
 
     companion object {
-        private val STRING_TOKENS = setOf(
-            LuaLexer.NORMALSTRING,
-            LuaLexer.CHARSTRING,
-            LuaLexer.LONGSTRING,
-            LuaLexer.UNTERMINATED_NORMALSTRING,
-            LuaLexer.UNTERMINATED_CHARSTRING,
-            LuaLexer.UNTERMINATED_LONGSTRING,
-        )
-
         internal data class RecoveryTarget(
             val statementDecision: Int,
             val functioncallStatementAlt: Int,
@@ -164,34 +146,15 @@ class LuaParserATNSimulator(
             ruleIndex: Int,
             visitedStates: MutableSet<Int>
         ): Boolean {
-            if (transition is RuleTransition) {
-                return transition.ruleIndex == ruleIndex
+            if (transition is RuleTransition) return transition.ruleIndex == ruleIndex
+            if (!transition.isEpsilon) return false
+
+            // Only epsilon transitions can precede the rule without consuming input.
+            val state = transition.target
+            if (!visitedStates.add(state.stateNumber)) return false
+            return (0 until state.numberOfTransitions).any { index ->
+                entersRule(state.transition(index), ruleIndex, visitedStates)
             }
-
-            if (!transition.isEpsilon) {
-                return false
-            }
-
-            return entersRuleFromState(transition.target, ruleIndex, visitedStates)
-        }
-
-        private fun entersRuleFromState(
-            state: ATNState,
-            ruleIndex: Int,
-            visitedStates: MutableSet<Int>
-        ): Boolean {
-            if (!visitedStates.add(state.stateNumber)) {
-                return false
-            }
-
-            for (transitionIndex in 0 until state.numberOfTransitions) {
-                val transition = state.transition(transitionIndex)
-                if (entersRule(transition, ruleIndex, visitedStates)) {
-                    return true
-                }
-            }
-
-            return false
         }
     }
 }

@@ -39,25 +39,11 @@ class LuaIncompleteMemberRecoveryTest {
             target_end()
         """.trimIndent()
 
-        val lexer = LuaLexer(CharStreams.fromString(source))
-        val parser = LuaParser(CommonTokenStream(lexer))
-        val errors = ErrorCollector()
-        parser.removeErrorListeners()
-        parser.addErrorListener(errors)
-        parser.interpreter = LuaParserATNSimulator(
-            parser,
-            parser.atn,
-            parser.interpreter.decisionToDFA,
-            parser.interpreter.sharedContextCache,
-        )
-        parser.errorHandler = LuaParserErrorStrategy()
-        parser.start_()
-
-        assertTrue(errors.errors.isNotEmpty())
-        assertTrue(
-            "Recovery must stop before callback end: ${errors.errors}",
-            errors.errors.none { it.contains("target_end") },
-        )
+        val result = parseWithRecovery(source)
+        assertEquals(listOf("4:13 expected '=' or call arguments"), result.errors)
+        val statements = result.tree.chunk().block().stat()
+        assertEquals(3, statements.size)
+        assertEquals("target_end()", statements.last().functioncall().text)
     }
 
     @Test
@@ -113,28 +99,28 @@ class LuaIncompleteMemberRecoveryTest {
             "index target" to "f()[1] = 1",
             "arguments and field" to "f(a).x = 1",
             "two targets" to "f().x, y = 1, 2",
+            "nested index and method" to "f(g(x)):get{1, 2}[keys[i]], t.y = 1, 2",
+            "string argument and field" to "f():get'key'.x = 1",
         ).forEach { (kind, source) ->
-            val errors = parseWithRecovery(source)
+            val (tree, errors) = parseWithRecovery(source)
             assertTrue("kind=$kind errors=$errors", errors.isEmpty())
+            val assignment = tree.chunk().block().stat().single()
+            assertEquals(kind, source.substringBefore(" =").replace(" ", ""), assignment.varlist().text)
         }
     }
 
     @Test
     fun `recovery still parses an incomplete parenthesized call`() {
-        val source = "plain("
-        val lexer = LuaLexer(CharStreams.fromString(source))
-        val parser = LuaParser(CommonTokenStream(lexer))
-        parser.interpreter = LuaParserATNSimulator(
-            parser,
-            parser.atn,
-            parser.interpreter.decisionToDFA,
-            parser.interpreter.sharedContextCache,
-        )
-        parser.errorHandler = LuaParserErrorStrategy()
-        assertTrue(parser.start_().toStringTree(parser).contains("(functioncall"))
+        val (tree, errors) = parseWithRecovery("plain(")
+        assertTrue(errors.isNotEmpty())
+        val call = tree.chunk().block().stat().single().functioncall()
+        assertEquals("plain", call.start.text)
+        assertEquals("(", call.args().single().start.text)
     }
 
-    private fun parseWithRecovery(source: String): List<String> {
+    private data class ParseResult(val tree: LuaParser.Start_Context, val errors: List<String>)
+
+    private fun parseWithRecovery(source: String): ParseResult {
         val lexer = LuaLexer(CharStreams.fromString(source))
         val parser = LuaParser(CommonTokenStream(lexer))
         val errors = ErrorCollector()
@@ -147,8 +133,7 @@ class LuaIncompleteMemberRecoveryTest {
             parser.interpreter.sharedContextCache,
         )
         parser.errorHandler = LuaParserErrorStrategy()
-        parser.start_()
-        return errors.errors
+        return ParseResult(parser.start_(), errors.errors)
     }
 
     @Test

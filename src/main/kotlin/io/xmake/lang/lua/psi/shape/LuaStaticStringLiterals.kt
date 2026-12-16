@@ -12,15 +12,11 @@ object LuaStaticStringLiterals {
     fun rawText(element: PsiElement): String? =
         element.staticLuaString()?.text
 
-    fun contentText(element: PsiElement): String? =
-        rawText(element)
-            ?.takeIf { it.length >= 2 }
-            ?.let { raw ->
-                raw.unquoteShortString()
-                    .takeIf { raw.isShortString() }
-                    ?: raw.exactLongBracketContentText()
-                    ?: raw
-            }
+    fun contentText(element: PsiElement): String? {
+        val raw = rawText(element) ?: return null
+        if (raw.length < 2) return null
+        return raw.shortStringContent() ?: raw.exactLongBracketContentText() ?: raw
+    }
 
     fun exactUnescapedStaticContentText(element: PsiElement): String? =
         rawText(element)?.let { raw ->
@@ -63,27 +59,15 @@ object LuaStaticStringLiterals {
             else -> null
         }
 
-    private fun String.unquoteShortString(): String =
-        when {
-            length >= 2 && startsWith("'") && endsWith("'") -> substring(1, length - 1)
-            length >= 2 && startsWith("\"") && endsWith("\"") -> substring(1, length - 1)
-            else -> this
-        }
-
-    private fun String.isShortString(): Boolean =
-        (startsWith("'") && endsWith("'")) || (startsWith("\"") && endsWith("\""))
-
-    private fun String.unescapedShortStringContent(): String? {
-        if (length < 2) {
-            return null
-        }
+    private fun String.shortStringContent(): String? {
+        if (length < 2) return null
         val quote = first()
-        if ((quote != '\'' && quote != '"') || last() != quote) {
-            return null
-        }
-        val content = substring(1, lastIndex)
-        return content.takeUnless { '\\' in it }
+        if ((quote != '\'' && quote != '"') || last() != quote) return null
+        return substring(1, lastIndex)
     }
+
+    private fun String.unescapedShortStringContent(): String? =
+        shortStringContent()?.takeUnless { '\\' in it }
 
     private fun exactShortStringContentRange(raw: String): TextRange? =
         raw.unescapedShortStringContent()?.let { TextRange(1, raw.length - 1) }

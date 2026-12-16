@@ -6,6 +6,7 @@ import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaString
+import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
 
 /**
  * The Lua surface every dialect of today shares, parsed as the newest Lua the plugin knows
@@ -169,19 +170,22 @@ class LuaGrammarSurfaceTest : XMakeTestCase() {
     fun testMethodCallChainsProjectFunctionCallNodes() {
         val file = configureXMakeLua("local r = a:b():c()")
         assertEquals(0, PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java).size)
-        assertTrue(PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java).isNotEmpty())
+        val chain = PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java).single()
+        assertEquals("a:b():c()", chain.text)
+        assertEquals("b", chain.calleeName)
     }
 
     fun testLongBracketFirstNewlineIsSkippedInContent() {
         val file = configureXMakeLua("local s = [[\nhello]]")
         assertEquals(0, PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java).size)
         val longString = requireNotNull(PsiTreeUtil.findChildrenOfType(file, LuaString::class.java).singleOrNull())
-        assertTrue("raw text=${longString.text}", longString.text.startsWith("[["))
+        assertEquals("[[\nhello]]", longString.text)
+        assertEquals("hello", LuaStaticStringLiterals.exactUnescapedStaticContentText(longString))
     }
 
     fun testIdentifierSurfaceSpellings() {
         val file = configureXMakeLua("local _x1 = 1\n_x1 = _x1 + __a_b_2\nprint(_ENV)")
         val identifiers = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java).map { it.text }
-        assertTrue(identifiers.containsAll(listOf("_x1", "__a_b_2", "_ENV")))
+        assertEquals(listOf("_x1", "_x1", "_x1", "__a_b_2", "print", "_ENV"), identifiers)
     }
 }

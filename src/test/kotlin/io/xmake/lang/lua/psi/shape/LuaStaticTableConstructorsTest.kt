@@ -18,6 +18,16 @@ class LuaStaticTableConstructorsTest : XMakeTestCase() {
         )
     }
 
+    fun testPositionalStringExpressionsExposePsiStringsWithoutRawNodeWalking() {
+        val table = requireNotNull(
+            LuaStaticTableConstructors.table(firstArgument("target({\"core\", \"demo\"})")),
+        )
+
+        val expressions = requireNotNull(LuaStaticTableConstructors.positionalStringExpressions(table))
+        assertEquals(listOf("\"core\"", "\"demo\""), expressions.map { it.text })
+        assertEquals(listOf("core", "demo"), LuaStaticTableConstructors.positionalStrings(table))
+    }
+
     fun testTableRejectsDynamicAndNestedTableShapes() {
         assertNull(LuaStaticTableConstructors.table(firstArgument("target(make_specs({\"core.base.json\"}))")))
         assertNull(LuaStaticTableConstructors.table(firstArgument("target(({\"core.base.json\"}).options)")))

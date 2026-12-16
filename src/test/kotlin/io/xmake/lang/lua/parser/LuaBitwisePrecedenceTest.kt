@@ -81,6 +81,22 @@ class LuaBitwisePrecedenceTest : XMakeTestCase() {
         )
     }
 
+    fun testUnaryAndBinaryTildeKeepDistinctPrecedence() {
+        assertOperatorSpans(
+            source = "local x = ~a ^ b ~ c & d | e",
+            operator = "~",
+            expected = listOf("~a ^ b", "~a ^ b ~ c & d"),
+        )
+    }
+
+    fun testConcatIsRightAssociativeInsideAShift() {
+        assertOperatorSpans(
+            source = "local x = a << b .. c .. d",
+            operator = "..",
+            expected = listOf("b .. c .. d", "c .. d"),
+        )
+    }
+
     fun testPowerRemainsRightAssociative() {
         assertOperatorSpans(
             source = "local x = 2 ^ 3 ^ 2",
@@ -127,6 +143,8 @@ class LuaBitwisePrecedenceTest : XMakeTestCase() {
     ) {
         val file = configureXMakeLua(source)
 
+        val errors = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java)
+        assertTrue("source=$source errors=${errors.map { it.errorDescription }}", errors.isEmpty())
         assertEquals(
             "source=$source operator=$operator",
             expected,

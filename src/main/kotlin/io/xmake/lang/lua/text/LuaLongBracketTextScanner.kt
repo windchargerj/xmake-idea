@@ -30,9 +30,7 @@ internal object LuaLongBracketTextScanner {
         return closerStart + bracket.closerLength
     }
 
-    /** Whether the text up to the caret sits where [insideLongString] answers yes: asked about
-     *  a long bracket a `[` opened, with the offset of its closer, null when it never closes.
-     *  An unclosed long comment answers with [onUnclosedLongComment]. */
+    /** A missing closer is reported as null. The caller decides whether strings or comments count. */
     fun isInsideLongBracket(
         text: CharSequence,
         caretOffset: Int,
@@ -52,32 +50,26 @@ internal object LuaLongBracketTextScanner {
                 }
 
                 current == '[' -> {
-                    val longString = parseLongBracketOpener(text, index, checkCanceled)
-                    index = if (longString != null) {
-                        val closerStart = findLongBracketCloser(text, longString, checkCanceled)
-                        if (insideLongString(closerStart)) {
-                            return true
-                        }
-                        if (closerStart == null) {
-                            return false
-                        }
-                        closerStart + longString.closerLength
-                    } else {
-                        index + 1
+                    val bracket = parseLongBracketOpener(text, index, checkCanceled)
+                    if (bracket == null) {
+                        index++
+                        continue
                     }
+                    val closer = findLongBracketCloser(text, bracket, checkCanceled)
+                    if (insideLongString(closer)) return true
+                    if (closer == null) return false
+                    index = closer + bracket.closerLength
                 }
 
                 LuaLexicalPrimitives.isLineCommentStart(text, index) -> {
-                    val longComment = parseLongCommentOpener(text, index, checkCanceled)
-                    index = if (longComment != null) {
-                        val closerStart = findLongBracketCloser(text, longComment, checkCanceled)
-                        if (closerStart == null || caretOffset <= closerStart) {
-                            return onUnclosedLongComment()
-                        }
-                        closerStart + longComment.closerLength
-                    } else {
-                        LuaLexicalPrimitives.indexOfNextLine(text, index + 2, checkCanceled)
+                    val comment = parseLongCommentOpener(text, index, checkCanceled)
+                    if (comment == null) {
+                        index = LuaLexicalPrimitives.indexOfNextLine(text, index + 2, checkCanceled)
+                        continue
                     }
+                    val closer = findLongBracketCloser(text, comment, checkCanceled)
+                    if (closer == null || caretOffset <= closer) return onUnclosedLongComment()
+                    index = closer + comment.closerLength
                 }
 
                 else -> index++

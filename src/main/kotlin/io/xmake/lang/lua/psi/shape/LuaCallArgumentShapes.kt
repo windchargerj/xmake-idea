@@ -32,31 +32,21 @@ object LuaCallArgumentShapes {
     fun argumentKind(call: LuaFunctionCall, index: Int): LuaCallArgumentKind? =
         call.arguments.getOrNull(index)?.toArgumentKind()
 
-    fun hasStableArgumentList(call: LuaFunctionCall): Boolean {
-        val args = PsiTreeUtil.findChildOfType(call, LuaArgs::class.java) ?: return false
-        var hasErrorElement = false
-        PsiTreeUtil.processElements(args) { element ->
-            ProgressManager.checkCanceled()
-            if (element is PsiErrorElement) {
-                hasErrorElement = true
-                false
-            } else {
-                true
-            }
-        }
-        if (hasErrorElement) {
-            return false
-        }
+    fun hasStableArgumentList(call: LuaFunctionCall): Boolean =
+        PsiTreeUtil.findChildOfType(call, LuaArgs::class.java)?.let(::hasStableArgumentList) ?: false
 
-        val firstLeaf = LuaPsiVisibleLeaves.firstWithin(args) ?: return false
-        if (firstLeaf.text != "(") {
-            return true
+    fun hasStableArgumentList(args: LuaArgs): Boolean {
+        val errorFree = PsiTreeUtil.processElements(args) { element ->
+            ProgressManager.checkCanceled()
+            element !is PsiErrorElement
         }
-        val lastLeaf = LuaPsiVisibleLeaves.lastWithin(args) ?: return false
-        if (lastLeaf.text != ")") {
-            return false
-        }
-        return LuaPsiVisibleLeaves.previousWithin(lastLeaf, args)?.text != ","
+        if (!errorFree) return false
+
+        val first = LuaPsiVisibleLeaves.firstWithin(args) ?: return false
+        if (first.text != "(") return true // Lua also accepts a single string or table without parentheses.
+
+        val last = LuaPsiVisibleLeaves.lastWithin(args) ?: return false
+        return last.text == ")" && LuaPsiVisibleLeaves.previousWithin(last, args)?.text != ","
     }
 
     private fun containsFunctionBody(argument: PsiElement): Boolean =
