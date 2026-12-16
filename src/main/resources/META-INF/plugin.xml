@@ -106,6 +106,10 @@
         <editorNotificationProvider implementation="io.xmake.project.language.NoXMakeSelectedNotificationProvider"/>
 
         <annotator language="xmake.lua" implementationClass="io.xmake.lang.xmake.ide.annotation.XMakeAnnotator"/>
+        <localInspection language="xmake.lua" shortName="XMakeWhitespaceConfigurationName"
+                         displayName="Blank configuration name" groupName="XMake"
+                         enabledByDefault="true" level="WEAK WARNING"
+                         implementationClass="io.xmake.lang.xmake.ide.inspection.XMakeWhitespaceConfigurationNameInspection"/>
 
         <completion.contributor language="xmake.lua" implementationClass="io.xmake.lang.xmake.ide.completion.XMakeCompletionContributor"/>
 
