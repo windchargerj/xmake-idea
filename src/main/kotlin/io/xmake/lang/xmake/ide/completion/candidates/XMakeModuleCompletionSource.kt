@@ -44,15 +44,15 @@ internal object XMakeModuleCompletionSource {
         }
         val members = functions.asMembers(project, modulePath)
         val children = api.visibleChildModulesForReceiver(modulePath, apiContext, file, place)
-        val visible = api.isVisibleModulePath(modulePath, apiContext, file, place)
-        val script = if (apiContext.isScript) apiContext else place?.let(LookupContext::at)
-
-        // Even an empty visible module shadows an extension with the same path.
-        if (visible || members.isNotEmpty() || children.isNotEmpty()) {
+        if (members.isNotEmpty() || children.isNotEmpty()) {
             return children.map { XMakeCompletionCandidate.Module(it, modulePath) } + members
         }
 
+        // Even an empty visible module shadows an extension with the same path.
+        if (api.isVisibleModulePath(modulePath, apiContext, file, place)) return emptyList()
+
         // An import alias may already have resolved to its canonical extension path.
+        val script = if (apiContext.isScript) apiContext else place?.let(LookupContext::at)
         if (script == null || !script.isScript || !api.isExtensionModulePath(modulePath)) return emptyList()
         val indexed = api.indexedModuleFunctions(modulePath, script).asMembers(project, modulePath)
         return api.extensionChildModules(modulePath).map { XMakeCompletionCandidate.Module(it, modulePath) } + indexed

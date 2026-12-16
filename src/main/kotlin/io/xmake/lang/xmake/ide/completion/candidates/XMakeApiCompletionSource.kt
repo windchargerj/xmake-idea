@@ -106,8 +106,8 @@ internal object XMakeApiCompletionSource {
 
     private fun List<ApiModel>.newCallables(seenNames: MutableSet<String>): List<XMakeCompletionCandidate> =
         mapNotNull { api ->
-            val entry = api.toApiCompletionEntry()
-            if (seenNames.add(entry.name)) XMakeCompletionCandidate.Api(entry) else null
+            if (!seenNames.add(api.name)) return@mapNotNull null
+            XMakeCompletionCandidate.Api(api.toApiCompletionEntry())
         }
 
     fun instanceCompletionView(context: ApiLookupView): ApiLookupView {

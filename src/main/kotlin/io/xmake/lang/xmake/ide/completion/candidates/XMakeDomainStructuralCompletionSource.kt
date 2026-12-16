@@ -1,7 +1,5 @@
 package io.xmake.lang.xmake.ide.completion.candidates
 
-import io.xmake.lang.xmake.analysis.lookup.projectScopeKinds
-
 import com.intellij.openapi.project.Project
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.project.xmakeApi
@@ -10,21 +8,20 @@ import io.xmake.lang.xmake.ide.completion.api.toApiCompletionEntry
 
 internal object XMakeDomainStructuralCompletionSource {
 
-    fun shouldIncludeSiblingStructuralEntries(
-        project: Project,
-        apiContext: ApiLookupView,
-        prefix: String
-    ): Boolean =
-        apiContext.isConfiguration &&
-            prefix.isNotBlank() &&
-            structuralEntryNames(project).any { entry -> entry.startsWith(prefix) }
-
     fun siblingStructuralEntryCompletions(
         project: Project,
-        seenNames: MutableSet<String>
+        apiContext: ApiLookupView,
+        prefix: String,
+        seenNames: MutableSet<String>,
     ): List<XMakeCompletionCandidate> {
+        if (!apiContext.isConfiguration || prefix.isBlank()) return emptyList()
+
         val api = project.xmakeApi
-        return structuralEntryNames(project).mapNotNull { entryName ->
+        val names = DescriptionScopeCallClassifier.structuralEntryNames(api.projectScopeKinds)
+        // A matching prefix enables the whole group. The lookup filters individual entries.
+        if (names.none { it.startsWith(prefix) }) return emptyList()
+
+        return names.mapNotNull { entryName ->
             if (!seenNames.add(entryName)) {
                 return@mapNotNull null
             }
@@ -34,9 +31,4 @@ internal object XMakeDomainStructuralCompletionSource {
                 ?.let(XMakeCompletionCandidate::Api)
         }
     }
-
-    /** The scopes a description opens by keyword in this project: the built-in ones and those
-     *  its xmake registered. */
-    private fun structuralEntryNames(project: Project): Set<String> =
-        DescriptionScopeCallClassifier.structuralEntryNames(project.xmakeApi.projectScopeKinds)
 }
