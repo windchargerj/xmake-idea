@@ -4,6 +4,7 @@ import io.xmake.lang.xmake.catalog.api.ApiAvailability
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
 import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
+import io.xmake.lang.xmake.catalog.api.XMakeApiName
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
@@ -24,137 +25,95 @@ internal object RuntimeApiModelProjection {
         script = scriptModels(catalog),
     )
 
-    private fun descriptionModels(catalog: XMakeApiCatalog): List<ApiModel> {
-        val registrations = DescriptionApiRegistrationProjection.Index(catalog)
-        return buildList {
-            addAll(globalInterfaceModels(catalog, registrations))
-            addAll(scopeApiModels(catalog, registrations))
-            addAll(builtinModuleApiModels(catalog))
+    private fun descriptionModels(catalog: XMakeApiCatalog): List<ApiModel> = buildList {
+        val registrations = DescriptionApiRegistrationProjection(catalog)
+        catalog.descriptionBuiltinApis.mapTo(this) { api ->
+            ApiModel(
+                fullName = api.value,
+                name = api.value,
+                type = ApiType.DescriptionApi.GlobalInterface,
+                availability = ApiAvailability.DESCRIPTION_ONLY,
+                registration = registrations.registrationFor(api),
+                xmakeApiType = registrations.exportedType(api),
+            )
+        }
+        addScopeApis(catalog, registrations)
+        addBuiltinModuleApis(catalog.descriptionBuiltinModuleApis, ApiAvailability.DESCRIPTION_AND_CONFIGURATION) {
+            ApiType.DescriptionApi.BuiltinModuleApi(it)
         }
     }
 
-    private fun globalInterfaceModels(
+    private fun MutableList<ApiModel>.addScopeApis(
         catalog: XMakeApiCatalog,
-        registrations: DescriptionApiRegistrationProjection.Index,
-    ): List<ApiModel> = catalog.descriptionBuiltinApis.map { apiName ->
-        ApiModel(
-            fullName = apiName.value,
-            name = apiName.value,
-            type = ApiType.DescriptionApi.GlobalInterface,
-            availability = ApiAvailability.DESCRIPTION_ONLY,
-            registration = registrations.registrationFor(apiName),
-            xmakeApiType = registrations.exportedType(apiName),
-        )
-    }
-
-    private fun scopeApiModels(
-        catalog: XMakeApiCatalog,
-        registrations: DescriptionApiRegistrationProjection.Index,
-    ): List<ApiModel> = buildList {
-        val seen = mutableSetOf<String>()
-
-        // Explicit exports win. Registrations only fill gaps in the exported scope APIs.
+        registrations: DescriptionApiRegistrationProjection,
+    ) {
+        val seen = mutableSetOf<XMakeApiName>()
         for (api in catalog.descriptionScopeApis) {
-            val fullName = api.value
-            val (scope, name) = fullName.splitByDot()
-            val domain = scope?.let(ConfigurationDomainType::forScopeKind) ?: continue
-            if (seen.add(fullName)) add(scopeApi(fullName, name, domain, registrations.exportedType(api)))
+            val model = api.scopeApi(registrations.exportedType(api)) ?: continue
+            if (seen.add(api)) add(model)
         }
 
-        val projectScopes = catalog.environment.projectScopeKinds.toSet()
+        // Only the first registration may fill a gap, and only for a known project or builtin scope.
+        val domains = ConfigurationDomainType.forScopeKinds(catalog.environment.projectScopeKinds).toSet()
         for ((api, _, apiType) in registrations.records) {
-            val fullName = api.value
-            val (scope, name) = fullName.splitByDot()
-            if (scope == null || name.isBlank()) continue
-            val domain = ConfigurationDomainType.forScopeKind(scope) ?: continue
-            if (domain is ConfigurationDomainType.Custom && domain.keyword !in projectScopes) continue
-            if (seen.add(fullName)) add(scopeApi(fullName, name, domain, apiType.ifEmpty { null }))
+            if (api in seen) continue
+            val model = api.scopeApi(apiType.ifEmpty { null }) ?: continue
+            if (model.name.isBlank() || model.configurationDomainType !in domains) continue
+            seen.add(api)
+            add(model)
         }
     }
 
-    private fun scopeApi(fullName: String, name: String, domain: ConfigurationDomainType, apiType: String?) =
-        ApiModel(
-            fullName = fullName,
+    private fun XMakeApiName.scopeApi(apiType: String?): ApiModel? {
+        val (scope, name) = value.splitByDot()
+        val domain = scope?.let(ConfigurationDomainType::forScopeKind) ?: return null
+        return ApiModel(
+            fullName = value,
             name = name,
             type = ApiType.DescriptionApi.ConfigurationItem(domain),
             availability = ApiAvailability.CONFIGURATION_ONLY,
             xmakeApiType = apiType,
         )
-
-    private fun builtinModuleApiModels(catalog: XMakeApiCatalog): List<ApiModel> =
-        catalog.descriptionBuiltinModuleApis.filterNot { it.value.isBlank() }.map { apiName ->
-            val fullName = apiName.value
-            val (modulePath, name) = fullName.splitByDot()
-            ApiModel(
-                fullName = fullName,
-                name = name,
-                type = ApiType.DescriptionApi.BuiltinModuleApi(ModulePath(modulePath ?: fullName)),
-                availability = ApiAvailability.DESCRIPTION_AND_CONFIGURATION,
-            )
-        }
-
-    private fun scriptModels(catalog: XMakeApiCatalog): List<ApiModel> = buildList {
-        addAll(scriptTopLevelApiModels(catalog))
-        addAll(scriptBuiltinModuleApiModels(catalog))
-        addAll(scriptExtensionModuleApiModels(catalog))
-        addAll(scriptCallableModuleApiModels(catalog))
-        addAll(scriptInstanceApiModels(catalog))
     }
 
-    private fun scriptTopLevelApiModels(catalog: XMakeApiCatalog): List<ApiModel> =
-        catalog.scriptBuiltinApis.map { apiName ->
-            ApiModel(
-                fullName = apiName.value,
-                name = apiName.value,
-                type = ApiType.ScriptApi.TopLevelApi,
-                availability = ApiAvailability.SCRIPT_ONLY,
-            )
+    private fun scriptModels(catalog: XMakeApiCatalog): List<ApiModel> = buildList {
+        catalog.scriptBuiltinApis.mapTo(this) { api ->
+            ApiModel(api.value, api.value, ApiType.ScriptApi.TopLevelApi, ApiAvailability.SCRIPT_ONLY)
         }
-
-    private fun scriptBuiltinModuleApiModels(catalog: XMakeApiCatalog): List<ApiModel> =
-        catalog.scriptBuiltinModuleApis.filterNot { it.value.isBlank() }.map { apiName ->
-            val fullName = apiName.value
-            val (modulePath, name) = fullName.splitByDot()
-            ApiModel(
-                fullName = fullName,
-                name = name,
-                type = ApiType.ScriptApi.BuiltinModuleApi(ModulePath(modulePath ?: fullName)),
-                availability = ApiAvailability.SCRIPT_ONLY,
-            )
+        addBuiltinModuleApis(catalog.scriptBuiltinModuleApis, ApiAvailability.SCRIPT_ONLY) {
+            ApiType.ScriptApi.BuiltinModuleApi(it)
         }
-
-    private fun scriptExtensionModuleApiModels(catalog: XMakeApiCatalog): List<ApiModel> =
-        catalog.scriptExtensionModuleApis.filterNot { it.value.isBlank() }.map { apiName ->
-            val fullName = apiName.value
+        for (api in catalog.scriptExtensionModuleApis) {
+            val fullName = api.value
+            if (fullName.isBlank()) continue
             val (modulePath, name) = fullName.splitByLastDot()
-            ApiModel(
-                fullName = fullName,
-                name = name,
-                type = ApiType.ScriptApi.ExtensionModuleApi(ModulePath(modulePath ?: fullName)),
-                availability = ApiAvailability.SCRIPT_ONLY,
-            )
+            val type = ApiType.ScriptApi.ExtensionModuleApi(ModulePath(modulePath ?: fullName))
+            add(ApiModel(fullName, name, type, ApiAvailability.SCRIPT_ONLY))
         }
-
-    private fun scriptCallableModuleApiModels(catalog: XMakeApiCatalog): List<ApiModel> =
-        catalog.scriptCallableModuleApis.filterNot { it.value.isBlank() }.map { apiName ->
-            val modulePath = apiName.value
-            ApiModel(
-                fullName = modulePath,
-                name = modulePath.substringAfterLast('.'),
-                type = ApiType.ScriptApi.CallableExtensionModule(ModulePath(modulePath)),
-                availability = ApiAvailability.SCRIPT_ONLY,
-            )
+        for (api in catalog.scriptCallableModuleApis) {
+            val modulePath = api.value
+            if (modulePath.isBlank()) continue
+            val type = ApiType.ScriptApi.CallableExtensionModule(ModulePath(modulePath))
+            add(ApiModel(modulePath, modulePath.substringAfterLast('.'), type, ApiAvailability.SCRIPT_ONLY))
         }
-
-    private fun scriptInstanceApiModels(catalog: XMakeApiCatalog): List<ApiModel> =
-        catalog.scriptInstanceApis.map { apiName ->
-            val fullName = apiName.value
+        for (api in catalog.scriptInstanceApis) {
+            val fullName = api.value
             val (instanceType, name) = fullName.splitByColon()
-            ApiModel(
-                fullName = fullName,
-                name = name,
-                type = ApiType.ScriptApi.InstanceApi(InstanceType(instanceType ?: fullName)),
-                availability = ApiAvailability.SCRIPT_ONLY,
-            )
+            val type = ApiType.ScriptApi.InstanceApi(InstanceType(instanceType ?: fullName))
+            add(ApiModel(fullName, name, type, ApiAvailability.SCRIPT_ONLY))
         }
+    }
+
+    private inline fun MutableList<ApiModel>.addBuiltinModuleApis(
+        apis: List<XMakeApiName>,
+        availability: ApiAvailability,
+        type: (ModulePath) -> ApiType,
+    ) {
+        for (api in apis) {
+            val fullName = api.value
+            if (fullName.isBlank()) continue
+            val (modulePath, name) = fullName.splitByDot()
+            add(ApiModel(fullName, name, type(ModulePath(modulePath ?: fullName)), availability))
+        }
+    }
 }

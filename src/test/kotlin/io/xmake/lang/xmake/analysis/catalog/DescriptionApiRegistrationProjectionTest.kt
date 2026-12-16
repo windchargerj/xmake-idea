@@ -30,7 +30,7 @@ class DescriptionApiRegistrationProjectionTest : TestCase() {
                 registration("set_project", "values"),
             ),
         )
-        val index = DescriptionApiRegistrationProjection.Index(catalog)
+        val index = DescriptionApiRegistrationProjection(catalog)
 
         assertRegistration(index, "includes", DescriptionApiRegistration.INTERPRETER_ROOT_CONTROL)
         assertRegistration(index, "print", DescriptionApiRegistration.INTERPRETER_BUILTIN_FUNCTION)
@@ -50,10 +50,44 @@ class DescriptionApiRegistrationProjectionTest : TestCase() {
                 registration("future", "future-type"),
             ),
         )
-        val index = DescriptionApiRegistrationProjection.Index(catalog)
+        val index = DescriptionApiRegistrationProjection(catalog)
 
         assertRegistration(index, "conflicted", DescriptionApiRegistration.UNKNOWN)
         assertRegistration(index, "future", DescriptionApiRegistration.UNKNOWN)
+    }
+
+    fun testProjectRegistrationWinsEvenWhenItsTypeIsAmbiguous() {
+        val catalog = catalog(
+            descriptionApis = listOf("override", "ambiguous"),
+            registrations = listOf(
+                registration("override", "function", "interpreter.builtin_modules"),
+                registration("override", "keyvalues"),
+                registration("ambiguous", "function", "interpreter.api_definitions"),
+                registration("ambiguous", "paths"),
+                registration("ambiguous", "values"),
+            ),
+        )
+        val index = DescriptionApiRegistrationProjection(catalog)
+
+        assertRegistration(index, "override", DescriptionApiRegistration.PROJECT_GENERATED)
+        assertRegistration(index, "ambiguous", DescriptionApiRegistration.UNKNOWN)
+        assertEquals("values", index.exportedType(XMakeApiName("ambiguous")))
+    }
+
+    fun testScriptBuiltinFallbackRequiresAnEntirelyMissingInterpreterRegistry() {
+        fun registrationOfPrint(vararg records: XMakeRuntimeApiRegistrationFact): DescriptionApiRegistration {
+            val catalog = catalog(
+                descriptionApis = listOf("print"),
+                scriptApis = listOf("print"),
+                registrations = records.toList(),
+            )
+            return DescriptionApiRegistrationProjection(catalog).registrationFor(XMakeApiName("print"))
+        }
+
+        val project = registration("set_project", "values")
+        val interpreter = registration("type", "function", "interpreter.builtin_modules")
+        assertEquals(DescriptionApiRegistration.INTERPRETER_BUILTIN_FUNCTION, registrationOfPrint(project))
+        assertEquals(DescriptionApiRegistration.INTERPRETER_ROOT_CONTROL, registrationOfPrint(project, interpreter))
     }
 
     private fun catalog(
@@ -81,7 +115,7 @@ class DescriptionApiRegistrationProjectionTest : TestCase() {
     )
 
     private fun assertRegistration(
-        index: DescriptionApiRegistrationProjection.Index,
+        index: DescriptionApiRegistrationProjection,
         name: String,
         expected: DescriptionApiRegistration,
     ) {
