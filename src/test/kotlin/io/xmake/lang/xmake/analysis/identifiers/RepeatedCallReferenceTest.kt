@@ -55,45 +55,42 @@ class RepeatedCallReferenceTest : XMakeTestCase() {
         """
     )
 
-    fun testRepeatedBuiltinStillNavigatesAndHighlightsAsAnApi() {
-        val scenario = code {
-            """
-            function use() set_ki<caret>nd("binary") end
-            use()
-            use()
-            """.trimIndent()
-        }
-        scenario.reference { resolvesTo("set_kind") }
-        scenario.highlighting {
+    fun testRepeatedBuiltinStillNavigatesAndHighlightsAsAnApi() = code {
+        """
+        function use() set_ki<caret>nd("binary") end
+        use()
+        use()
+        """
+    }.editor {
+        reference { resolvesTo("set_kind") }
+        highlighting {
             clean()
             caretHas(XMakeTextAttributes.XMAKE_LUA_DESCRIPTION_API_CALL)
         }
     }
 
-    fun testNewFunctionValuesOfTheSameLocalStillNavigateToItsDeclaration() {
-        val scenario = code {
-            """
-            local function helper() return 1 end
-            local function use() hel<caret>per() end
-            use()
-            helper = function() return 2 end
-            use()
-            """.trimIndent()
-        }
-        scenario.reference {
+    fun testNewFunctionValuesOfTheSameLocalStillNavigateToItsDeclaration() = code {
+        """
+        local function helper() return 1 end
+        local function use() hel<caret>per() end
+        use()
+        helper = function() return 2 end
+        use()
+        """
+    }.editor {
+        reference {
             val target = resolvesTo("helper").navigationElement
             assertEquals(target.containingFile.text.indexOf("helper"), target.textOffset)
         }
-        scenario.highlighting {
+        highlighting {
             clean()
             caretHas(XMakeTextAttributes.XMAKE_LUA_FUNCTION_CALL)
         }
     }
 
-    private fun checkAmbiguousCall(source: String) {
-        val scenario = code { source.trimIndent() }
-        scenario.reference { resolvesNothing() }
-        scenario.highlighting {
+    private fun checkAmbiguousCall(source: String) = code { source }.editor {
+        reference { resolvesNothing() }
+        highlighting {
             clean()
             caretDoesNotHave(
                 XMakeTextAttributes.XMAKE_LUA_DESCRIPTION_API_CALL,

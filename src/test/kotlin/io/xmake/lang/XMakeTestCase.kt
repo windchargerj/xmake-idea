@@ -230,7 +230,6 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
         return builder.scenario(
             source = builder.source(),
             fixture = myFixture,
-            declaration = ::findIdentifier,
             elementAtCaret = ::elementAtCaret,
         )
     }
@@ -254,12 +253,4 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
             ?: file.findElementAt((caretOffset - 1).coerceAtLeast(0))
             ?: error("No PSI element at caret")
     }
-
-    private fun findIdentifier(name: String): LuaIdentifier =
-        requireNotNull(
-            PsiTreeUtil.findChildrenOfType(myFixture.file, LuaIdentifier::class.java)
-                .firstOrNull { it.name == name || it.text == name }
-        ) {
-            "Expected identifier '$name' in test file"
-        }
 }

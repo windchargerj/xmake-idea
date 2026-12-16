@@ -22,6 +22,7 @@ import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.EditorTestUtil
 import com.intellij.testFramework.fixtures.CodeInsightTestFixture
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.xmake.ide.annotation.diagnostics.XMakeSemanticProblemGroup
 import io.xmake.lang.xmake.language.XMakeFile
 import org.junit.Assert.assertEquals
@@ -38,7 +39,6 @@ class IdeCodeBuilder {
     internal fun scenario(
         source: String,
         fixture: CodeInsightTestFixture,
-        declaration: (String) -> LuaIdentifier,
         elementAtCaret: () -> PsiElement,
     ): IdeCodeScenario =
         IdeCodeScenario(
@@ -46,7 +46,6 @@ class IdeCodeBuilder {
             sourcePath = sourcePath,
             source = source.trimIndent(),
             files = files.toList(),
-            declaration = declaration,
             elementAtCaret = elementAtCaret,
         )
 
@@ -147,7 +146,6 @@ class IdeCodeScenario internal constructor(
     private val sourcePath: String,
     private val source: String,
     private val files: List<IdeCodeFile>,
-    private val declaration: (String) -> LuaIdentifier,
     private val elementAtCaret: () -> PsiElement,
 ) {
     fun editor(assertions: ConfiguredCodeView.() -> Unit) {
@@ -186,25 +184,9 @@ class IdeCodeScenario internal constructor(
 
     internal fun importsAtCaret(): ImportLookupSubject = configure().importsAtCaret()
 
-    fun reference(assertions: ReferenceView.() -> Unit) {
-        configure()
-        val element = elementAtCaret()
-        val reference = fixture.file.findReferenceAt(fixture.caretOffset)
-            ?: fixture.file.findReferenceAt((fixture.caretOffset - 1).coerceAtLeast(0))
-            ?: element.reference
-            ?: error("No reference at caret")
-        ReferenceView(reference, declaration).assertions()
-    }
+    fun reference(assertions: ReferenceView.() -> Unit) = configure().reference(assertions)
 
-    fun highlighting(assertions: HighlightingView.() -> Unit) {
-        configure()
-        val view = HighlightingView(
-            documentText = fixture.editor.document.text,
-            caretOffset = fixture.caretOffset,
-            infos = fixture.doHighlighting(),
-        )
-        view.assertions()
-    }
+    fun highlighting(assertions: HighlightingView.() -> Unit) = configure().highlighting(assertions)
 
     fun formatting(assertions: EditorView.() -> Unit) {
         configure().format().assertions()
@@ -280,6 +262,26 @@ class ConfiguredCodeView internal constructor(
 
     fun importsAtCaret(): ImportLookupSubject =
         importsAt(position)
+
+    fun reference(assertions: ReferenceView.() -> Unit) {
+        val reference = file.findReferenceAt(caretOffset)
+            ?: file.findReferenceAt((caretOffset - 1).coerceAtLeast(0))
+            ?: position.reference
+            ?: error("No reference at caret offset $caretOffset")
+        val view = ReferenceView(reference) { name ->
+            identifiers(name).singleOrNull(LuaIdentifierRoles::isDeclarationName)
+                ?: error("Expected a single declaration of '$name' in ${file.name}")
+        }
+        view.assertions()
+    }
+
+    fun highlighting(assertions: HighlightingView.() -> Unit) {
+        HighlightingView(
+            documentText = editor.document.text,
+            caretOffset = caretOffset,
+            infos = fixture.doHighlighting(),
+        ).assertions()
+    }
 
     fun identifiers(text: String): List<LuaIdentifier> = identifiersMatching { it == text }
 
