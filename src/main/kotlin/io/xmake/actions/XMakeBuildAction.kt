@@ -16,7 +16,7 @@
  */
 package io.xmake.actions
 
-import com.intellij.openapi.application.EDT
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
 import com.intellij.task.ProjectTaskManager
@@ -28,8 +28,7 @@ import io.xmake.run.command.xmakeExecutor
 import io.xmake.run.target.activeOrSingleXMakeBuildProfile
 import io.xmake.run.target.notifyMissingBuildProfile
 import io.xmake.utils.notify
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 
 abstract class XMakeBuildAction : XMakeProjectAction() {
     final override fun execute(project: Project) {
@@ -43,6 +42,8 @@ abstract class XMakeBuildAction : XMakeProjectAction() {
         project.xmakeExecutor.submit {
             val task = try {
                 createTask(project, profile, project.xmakeCommands(profile))
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
                 project.notify(
                     "XMake build profile is invalid",
@@ -51,11 +52,10 @@ abstract class XMakeBuildAction : XMakeProjectAction() {
                 )
                 return@submit
             }
-            withContext(Dispatchers.EDT) {
-                if (!project.isDisposed) {
-                    ProjectTaskManager.getInstance(project).run(task)
-                }
-            }
+            // The platform runner submits its own operation to the same executor.
+            ApplicationManager.getApplication().invokeLater({
+                if (!project.isDisposed) ProjectTaskManager.getInstance(project).run(task)
+            }, project.disposed)
         }
     }
 

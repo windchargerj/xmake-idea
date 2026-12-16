@@ -37,7 +37,6 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -146,16 +145,15 @@ private suspend fun Project.updateProjectModel(commands: (XMakeCommandFactory) -
         return null
     }
     val factory = xmakeCommands(profile)
-    val task: Deferred<Unit> = xmakeExecutor.submit {
-        XMakeBuildTaskExecution.run(
-            this@updateProjectModel,
-            XMakeBuildTask(
-                presentableName = "Update the XMake project model for '${profile.name}'",
-                commands = commands(factory),
-            ),
+    // Staging the exporter writes a shared script. Release the lock before waiting for
+    // the project task runner, which acquires it for the configure and export together.
+    val task = xmakeExecutor.runExclusive {
+        XMakeBuildTask(
+            presentableName = "Update the XMake project model for '${profile.name}'",
+            commands = commands(factory),
         )
     }
-    task.await()
+    XMakeBuildTaskExecution.run(this, task)
 
     if (factory.toolkit.host.type != ToolkitHostType.SSH) {
         val model = readableModelPath(factory.toolkit.host, factory.modelOutputPath)

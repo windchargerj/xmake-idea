@@ -151,16 +151,14 @@ class XMakeCompileCommandsSynchronizer(
             return
         }
         notifiedNotUpdatedReason = null
-        project.xmakeExecutor.submit {
-            XMakeBuildTaskExecution.run(
-                project,
-                XMakeBuildTask(
-                    presentableName = "Update compile commands for '${profile.name}'",
-                    fetchOnSuccess = commands.compileCommandsGeneratedPath,
-                    commands = listOf(commands.createConfigure(), commands.createUpdateCompileCommands()),
-                ),
-            )
-        }.await()
+        XMakeBuildTaskExecution.run(
+            project,
+            XMakeBuildTask(
+                presentableName = "Update compile commands for '${profile.name}'",
+                fetchOnSuccess = commands.compileCommandsGeneratedPath,
+                commands = listOf(commands.createConfigure(), commands.createUpdateCompileCommands()),
+            ),
+        )
     }
 
     /** One balloon per stall streak: a successful refresh resets the memory. */

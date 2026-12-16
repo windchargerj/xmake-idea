@@ -20,6 +20,7 @@ import com.intellij.execution.ExecutionException
 import com.intellij.execution.process.AnsiEscapeDecoder
 import com.intellij.execution.process.KillableColoredProcessHandler
 import com.intellij.execution.process.KillableProcessHandler
+import com.intellij.execution.process.OSProcessHandler
 import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessHandler
 import com.intellij.execution.process.ProcessListener
@@ -28,14 +29,17 @@ import com.intellij.execution.process.ProcessOutputTypes
 import com.intellij.execution.process.ProcessTerminatedListener
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Key
+import com.intellij.util.io.awaitExit
 import io.xmake.shared.XMakeProblem
 import io.xmake.utils.SystemUtils.parseProblem
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Owns the OS process of one XMake command. Construction starts the process immediately
@@ -52,52 +56,22 @@ internal class XMakeCommandProcessHandler(
     private val stdErr = StringBuilder()
     private val stdOut = StringBuilder()
 
-    val processHandler: ProcessHandler = createProcessHandler()
-
     private val remotePathMapper = RemotePathMapper.forToolkit(command.toolkit, command.workingDirectory, project)
+    val processHandler: OSProcessHandler = createProcessHandler()
 
     suspend fun awaitSuccessfulCompletion() {
-        suspendCancellableCoroutine { continuation ->
-            val completed = AtomicBoolean()
-            val listener = object : ProcessListener {
-                override fun processTerminated(event: ProcessEvent) {
-                    processHandler.removeProcessListener(this)
-                    if (!completed.compareAndSet(false, true)) return
-
-                    if (event.exitCode == 0) {
-                        continuation.resume(Unit)
-                    } else {
-                        // xmake prints its version refusal to stdout, so both streams feed
-                        // the captured output.
-                        val output = listOf(stdErr.toString(), stdOut.toString())
-                            .map(String::trim).filter(String::isNotEmpty).joinToString("\n")
-                        continuation.resumeWithException(
-                            XMakeCommandException(
-                                event.exitCode,
-                                command.commandLine.commandLineString,
-                                output,
-                            ),
-                        )
-                    }
-                }
-            }
-            processHandler.addProcessListener(listener)
-            continuation.invokeOnCancellation {
-                processHandler.removeProcessListener(listener)
-                if (completed.compareAndSet(false, true)) terminateProcess()
-            }
-
-            try {
-                processHandler.startNotify()
-            } catch (error: Throwable) {
-                processHandler.removeProcessListener(listener)
-                terminateProcess()
-                if (completed.compareAndSet(false, true)) continuation.resumeWithException(error)
-            }
+        val exitCode = processHandler.awaitCommandExit {
+            // A failed startNotify or a stuck output reader may never deliver the exit event.
+            processHandler.process.destroyForcibly().awaitExit()
         }
+        if (exitCode == 0) return
+        // xmake prints its version refusal to stdout, so both streams feed the captured output.
+        val output = listOf(stdErr.toString(), stdOut.toString())
+            .map(String::trim).filter(String::isNotEmpty).joinToString("\n")
+        throw XMakeCommandException(exitCode, command.commandLine.commandLineString, output)
     }
 
-    private fun createProcessHandler(): ProcessHandler {
+    private fun createProcessHandler(): OSProcessHandler {
         val process = try {
             command.createProcess(project)
         } catch (error: Exception) {
@@ -147,12 +121,6 @@ internal class XMakeCommandProcessHandler(
         }
     }
 
-    private fun terminateProcess() {
-        // Graceful destroy; the setup-failure path uses destroyForcibly instead.
-        if (processHandler.isProcessTerminated || processHandler.isProcessTerminating) return
-        runCatching { processHandler.destroyProcess() }
-    }
-
     private fun parseProblems(output: CharSequence): List<XMakeProblem> {
         val path = try {
             Path.of(command.workingDirectory)
@@ -177,6 +145,43 @@ internal class XMakeCommandProcessHandler(
 
     private companion object {
         val LINE_BREAK_REGEX = Regex("\\r\\n|\\n|\\r")
+    }
+}
+
+/** A stop request is asynchronous. Keep the project lock until the handler reports exit. */
+internal suspend fun ProcessHandler.awaitCommandExit(forceStopAndWait: suspend () -> Unit): Int {
+    val exit = CompletableDeferred<Int>()
+    val listener = object : ProcessListener {
+        override fun processTerminated(event: ProcessEvent) {
+            exit.complete(event.exitCode)
+        }
+    }
+    addProcessListener(listener)
+    try {
+        try {
+            startNotify()
+        } catch (error: Throwable) {
+            // Notifications may never start, so we cannot wait for a termination event here.
+            withContext(NonCancellable) {
+                runCatching { forceStopAndWait() }.exceptionOrNull()?.let(error::addSuppressed)
+            }
+            throw error
+        }
+        try {
+            return exit.await()
+        } catch (cancelled: CancellationException) {
+            withContext(NonCancellable) {
+                if (!isProcessTerminated && !isProcessTerminating) {
+                    runCatching { destroyProcess() }.exceptionOrNull()?.let(cancelled::addSuppressed)
+                }
+                if (withTimeoutOrNull(2.seconds) { exit.await() } == null) {
+                    runCatching { forceStopAndWait() }.exceptionOrNull()?.let(cancelled::addSuppressed)
+                }
+            }
+            throw cancelled
+        }
+    } finally {
+        removeProcessListener(listener)
     }
 }
 

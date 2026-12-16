@@ -33,47 +33,78 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val Log = logger<XMakeExecutor>()
 
+/** One operation owns the project's configuration until all its commands have finished.
+ *  A nested submission would have to wait for its own caller to release the mutex. */
+internal class XMakeCommandQueue(
+    private val scope: CoroutineScope,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+) {
+    private val mutex = Mutex()
+    // submit is callable from non-suspending code. Follow the coroutine across thread switches.
+    private val insideOperation = ThreadLocal<Boolean>()
+
+    fun <T> submit(task: suspend () -> T): Deferred<T> = submitAfter({}, task)
+
+    fun <T> submitAfter(before: suspend () -> Unit, task: suspend () -> T): Deferred<T> {
+        checkOutsideOperation()
+        return scope.async {
+            before()
+            runExclusive(task)
+        }
+    }
+
+    suspend fun <T> runExclusive(task: suspend () -> T): T {
+        checkOutsideOperation()
+        return mutex.withLock {
+            withContext(dispatcher + insideOperation.asContextElement(true)) {
+                currentCoroutineContext().ensureActive()
+                task()
+            }
+        }
+    }
+
+    private fun checkOutsideOperation() {
+        check(insideOperation.get() != true) { "Cannot start another XMake operation inside a project operation" }
+    }
+}
+
+/** Run commands sequentially inside [submit], [submitAfter] or [runExclusive]. */
 @Service(Service.Level.PROJECT)
-/** The one xmake command runner of this project. Every public entry other than [submit],
- *  [submitAfter], and [runExclusive] assumes the caller is inside one of those three. */
 internal class XMakeExecutor(
     private val project: Project,
-    private val coroutineScope: CoroutineScope,
+    coroutineScope: CoroutineScope,
 ) {
-    private val lane = Dispatchers.Default.limitedParallelism(1)
+    private val queue = XMakeCommandQueue(coroutineScope)
 
     /** The configure runs this project answered lately, and what makes them stale. */
     private val recentConfigures = RecentConfigures(project, coroutineScope)
 
-    /** Keeps the commands in one submitted operation from interleaving with another operation. */
-    fun <T> submit(task: suspend () -> T): Deferred<T> =
-        coroutineScope.async { runExclusive(task) }
+    fun <T> submit(task: suspend () -> T): Deferred<T> = queue.submit(task)
 
     /**
-     * Runs [before] first (outside the exclusive section — typically another separately
-     * guarded operation, e.g. a [com.intellij.task.ProjectTaskManager] build, that must fully
-     * finish before [task] starts), then runs [task] without interleaving it with another
-     * XMake operation. The lane is entered with a plain dispatcher hop, so re-entering it
-     * from [before] is safe.
+     * [before] may itself submit and await a build through [com.intellij.task.ProjectTaskManager].
+     * Only acquire the project mutex for [task] once that build has finished.
      */
     fun <T> submitAfter(before: suspend () -> Unit, task: suspend () -> T): Deferred<T> =
-        coroutineScope.async {
-            before()
-            runExclusive(task)
-        }
+        queue.submitAfter(before, task)
 
     /** Runs a command operation without interleaving it with another XMake operation. */
-    suspend fun <T> runExclusive(task: suspend () -> T): T = withContext(lane) { task() }
+    suspend fun <T> runExclusive(task: suspend () -> T): T = queue.runExclusive(task)
 
     suspend fun execute(
         console: XMakeConsole,
@@ -156,6 +187,7 @@ internal class XMakeExecutor(
         reporting: RunReporting = RunReporting(),
         beforeStart: () -> Unit = {},
     ) {
+        currentCoroutineContext().ensureActive()
         if (project.isDisposed) {
             throw ExecutionException("Project was disposed before XMake could start")
         }
@@ -164,25 +196,21 @@ internal class XMakeExecutor(
         // offer no options of their own. Every entry point (build, run, debug, model,
         // compile database) therefore configures first, and a configure that just succeeded
         // for the same inputs has nothing new to do.
+        val generation = recentConfigures.generation
         if (command.isConfigure && recentConfigures.justSucceeded(command)) {
             Log.info("Skipped a repeated xmake configure (the same configure just succeeded)")
             return
         }
 
         beforeStart()
-        try {
-            withTimeout(timeout) {
-                XMakeCommandProcessHandler(
-                    project, command, reporting.options, reporting.onTextAvailable, reporting.onProblems,
-                ).awaitSuccessfulCompletion()
-            }
-        } catch (error: TimeoutCancellationException) {
-            throw ProcessTimeoutException(
-                "XMake command did not finish within $timeout: ${command.commandLine.commandLineString}",
-                error,
-            )
-        }
-        if (command.isConfigure) recentConfigures.record(command)
+        withTimeoutOrNull(timeout) {
+            XMakeCommandProcessHandler(
+                project, command, reporting.options, reporting.onTextAvailable, reporting.onProblems,
+            ).awaitSuccessfulCompletion()
+        } ?: throw ProcessTimeoutException(
+            "XMake command did not finish within $timeout: ${command.commandLine.commandLineString}",
+        )
+        if (command.isConfigure) recentConfigures.record(command, generation)
     }
 
     private companion object {

@@ -28,8 +28,6 @@ import io.xmake.utils.info.XMakeInfo
 import io.xmake.utils.info.XMakePlatforms
 import io.xmake.utils.info.XMakeToolchains
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 internal data class XMakeBuildOptions(
@@ -49,18 +47,12 @@ internal suspend fun Project.queryXMakeBuildOptions(
 ): XMakeBuildOptions = try {
     withContext(Dispatchers.IO) {
         withProfileCommands(profile, toolkit) {
-            coroutineScope {
-                val architectures = async { listing("architectures", XMakeInfo::parseArchitectures) }
-                val buildModes = async { listing("buildmodes", XMakeInfo::parseBuildModes) }
-                val platforms = async { listing("platforms", XMakeInfo::parsePlatforms) }
-                val toolchains = async { listing("toolchains", XMakeInfo::parseToolchains) }
-                XMakeBuildOptions(
-                    architectures = architectures.await()?.toSortedMap() ?: emptyMap(),
-                    buildModes = buildModes.await()?.distinct()?.sorted() ?: emptyList(),
-                    platforms = platforms.await()?.distinct()?.sorted() ?: emptyList(),
-                    toolchains = toolchains.await()?.toSortedMap() ?: emptyMap(),
-                )
-            }
+            XMakeBuildOptions(
+                architectures = listing("architectures", XMakeInfo::parseArchitectures)?.toSortedMap() ?: emptyMap(),
+                buildModes = listing("buildmodes", XMakeInfo::parseBuildModes)?.distinct()?.sorted() ?: emptyList(),
+                platforms = listing("platforms", XMakeInfo::parsePlatforms)?.distinct()?.sorted() ?: emptyList(),
+                toolchains = listing("toolchains", XMakeInfo::parseToolchains)?.toSortedMap() ?: emptyMap(),
+            )
         }
     }
 } catch (error: XMakeVersionRefusalException) {
