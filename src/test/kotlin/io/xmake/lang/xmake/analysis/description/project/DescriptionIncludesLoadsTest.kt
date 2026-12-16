@@ -4,8 +4,11 @@ import com.intellij.openapi.progress.EmptyProgressIndicator
 import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.util.Computable
+import com.intellij.openapi.vfs.VFileProperty
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.testFramework.LightVirtualFile
 import com.intellij.util.concurrency.AppExecutorUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
@@ -127,6 +130,46 @@ class DescriptionIncludesLoadsTest : XMakeTestCase() {
             IncludeFilePattern.UnknownReason.READ_LIMIT_EXCEEDED,
             (result as IncludeFilePattern.Result.Unknown).reason,
         )
+    }
+
+    fun testRecursiveWildcardSkipsCircularLinksButFollowsOtherDirectoryLinks() {
+        val match = LightVirtualFile("nested.lua")
+        fun link(name: String, circular: Boolean) = object : LightVirtualFile(name) {
+            override fun isDirectory() = true
+            override fun `is`(property: VFileProperty) = property == VFileProperty.SYMLINK
+            override fun isRecursiveOrCircularSymlink() = circular
+            override fun getChildren(): Array<VirtualFile> {
+                check(!circular) { "A circular link must never be expanded" }
+                return arrayOf(match)
+            }
+        }
+        val root = object : LightVirtualFile("root") {
+            override fun isDirectory() = true
+            override fun getChildren(): Array<VirtualFile> = arrayOf(link("loop", true), link("vendor", false))
+        }
+
+        val result = IncludeFilePattern.filesIn(project, root, "**/*.lua", maxReadEntries = 3)
+        assertEquals(IncludeFilePattern.Result.Matched(listOf(match)), result)
+    }
+
+    fun testWildcardChecksCancellationWhileScanningFilesInOneDirectory() {
+        val indicator = EmptyProgressIndicator()
+        val root = object : LightVirtualFile("root") {
+            override fun isDirectory() = true
+            override fun getChildren(): Array<VirtualFile> {
+                indicator.cancel()
+                return arrayOf(LightVirtualFile("match.lua"))
+            }
+        }
+        try {
+            ProgressManager.getInstance().runProcess(
+                Computable { IncludeFilePattern.filesIn(project, root, "*.lua") },
+                indicator,
+            )
+            fail("Cancellation after listing the directory must stop the wildcard search")
+        } catch (_: ProcessCanceledException) {
+            // Expected even if there are no subdirectories.
+        }
     }
 
     fun testAPatternReachingItsOwnFileLeavesThatFileOut() {

@@ -2,7 +2,9 @@ package io.xmake.lang.xmake.analysis.description.project
 
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.vfs.VirtualFileVisitor
 import io.xmake.lang.xmake.analysis.modules.ModuleFileFinder
 import io.xmake.lang.xmake.analysis.modules.XMakeModuleSearchEnvironment
 import io.xmake.shared.XMAKE_LUA_FILE_NAME
@@ -131,51 +133,30 @@ internal object IncludeFilePattern {
         if (root?.isValid != true || !root.isDirectory) {
             return Result.NoMatch(NoMatchReason.MISSING_DIRECTORY)
         }
-        val directoryDepth = if ("**" in pattern) Int.MAX_VALUE else pattern.substring(firstWildcard).count { it == '/' }
+        val fileDepth = if ("**" in pattern) Int.MAX_VALUE else 1 + pattern.substring(firstWildcard).count { it == '/' }
         val covers = Regex(
             pattern.translated(),
             if (base.fileSystem.isCaseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE),
         )
-        val found = PatternSearch(covers, directoryDepth, root, rootPath, maxReadEntries).files()
-            ?: return Result.Unknown(UnknownReason.READ_LIMIT_EXCEEDED)
-        return if (found.isEmpty()) Result.NoMatch(NoMatchReason.NO_FILES) else Result.Matched(found)
-    }
-
-    /** The directory walk of one wildcard pattern: it reads the directories its wildcards can
-     *  reach, keeps the files the pattern covers, and follows at most [maxReadEntries]
-     *  entries. */
-    private class PatternSearch(
-        private val covers: Regex,
-        private val directoryDepth: Int,
-        private val root: VirtualFile,
-        private val rootPath: String,
-        private val maxReadEntries: Int,
-    ) {
-        private var entriesRead = 0
-        private val found = mutableListOf<VirtualFile>()
-
-        /** The files the pattern covers, sorted by path; null when the read limit is passed. */
-        fun files(): List<VirtualFile>? =
-            if (collect(root, rootPath, 0)) found.sortedBy { it.path } else null
-
-        /** Returns false when the read limit is passed. */
-        private fun collect(directory: VirtualFile, directoryPath: String, depth: Int): Boolean {
-            ProgressManager.checkCanceled()
-            val children = directory.children
-            entriesRead += children.size
-            if (entriesRead > maxReadEntries) return false
-            children.forEach { child ->
-                val path = if (directoryPath.isEmpty()) child.name else "$directoryPath/${child.name}"
-                if (child.isDirectory) {
-                    if (depth < directoryDepth && !collect(child, path, depth + 1)) {
-                        return false
-                    }
-                } else if (covers.matches(path)) {
-                    found += child
+        val found = mutableListOf<VirtualFile>()
+        var entriesRead = 0
+        // The VFS visitor checks cancellation per entry and follows only non-circular links.
+        val visitor = object : VirtualFileVisitor<String>(SKIP_ROOT, limit(fileDepth)) {
+            override fun visitFileEx(file: VirtualFile): VirtualFileVisitor.Result {
+                if (++entriesRead > maxReadEntries) return skipTo(root)
+                val parent = currentValue ?: rootPath
+                val path = if (parent.isEmpty()) file.name else "$parent/${file.name}"
+                if (file.isDirectory) {
+                    setValueForChildren(path)
+                    return CONTINUE
                 }
+                if (covers.matches(path)) found += file
+                return SKIP_CHILDREN
             }
-            return true
         }
+        VfsUtilCore.visitChildrenRecursively(root, visitor)
+        if (entriesRead > maxReadEntries) return Result.Unknown(UnknownReason.READ_LIMIT_EXCEEDED)
+        return if (found.isEmpty()) Result.NoMatch(NoMatchReason.NO_FILES) else Result.Matched(found.sortedBy { it.path })
     }
 
     /** xmake's `path.pattern`: `**` is `.*`, `*` is one name, and every other character is
