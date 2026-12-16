@@ -91,6 +91,62 @@ class LocalModuleExportsAssemblerTest : XMakeTestCase() {
         assertLocalFunctionExport(result, "core.imported", "export")
     }
 
+    fun testCorePipeLoadsOnlyTheReturnedTableFromTheInstallation() {
+        installPipeModule()
+        val module = requireNotNull(
+            ImportModuleFileResolver.resolveModuleFile("core.base.pipe", LocalModuleSearch(null), project)
+        )
+        assertEquals(ModuleFileSource.XMAKE, module.source)
+        assertEquals(ModuleSearchRootSource.XMAKE_CORE_IMPORT_MODULES, module.searchRootSource)
+        val exported = LuaModuleExports(project).extract(module, "core.base.pipe")
+        val names = setOf("open", "openpair", "EV_READ", "EV_WRITE", "EV_CONN")
+        assertEquals(names, exported.memberDeclarations.map { it.name }.toSet())
+        assertEquals(names, exported.apis.map { it.name }.toSet())
+        for (member in exported.memberDeclarations) {
+            val target = requireNotNull(member.resolveDeclarationElement())
+            assertEquals(module.file, target.containingFile.virtualFile)
+            assertEquals(member.name, member.declarationText)
+        }
+    }
+
+    fun testCorePipeCompletionExcludesInstanceMethodsWithoutAnIndexedApi() {
+        publishXMakeApis(recordedApis { apis ->
+            apis.copy(scriptExtensionModuleApis = apis.scriptExtensionModuleApis.filterNot { it.startsWith("core.base.pipe.") })
+        })
+        installPipeModule()
+        code {
+            targetHook("test", body = """
+                import("core.base.pipe")
+                pipe.<caret>
+            """.trimIndent())
+        }.completion {
+            shows("open", "openpair", "EV_READ")
+            hides("connect", "wait", "read", "write", "close")
+        }
+    }
+
+    // Reduced from Xmake's core/base/pipe.lua. The instance table is used to wrap opened pipes.
+    private fun installPipeModule() {
+        publishInstallation(
+            "core/sandbox/modules/import/core/base/pipe.lua" to """
+                local pipe = require("base/pipe")
+                local sandbox_core_base_pipe = sandbox_core_base_pipe or {}
+                local sandbox_core_base_pipe_instance = sandbox_core_base_pipe_instance or {}
+                sandbox_core_base_pipe.EV_READ = pipe.EV_READ
+                sandbox_core_base_pipe.EV_WRITE = pipe.EV_WRITE
+                sandbox_core_base_pipe.EV_CONN = pipe.EV_CONN
+                function sandbox_core_base_pipe_instance.wait(file) return file:_wait() end
+                function sandbox_core_base_pipe_instance.connect(file) end
+                function sandbox_core_base_pipe_instance.read(file) end
+                function sandbox_core_base_pipe_instance.write(file) end
+                function sandbox_core_base_pipe_instance.close(file) end
+                function sandbox_core_base_pipe.open(name) return pipe.open(name) end
+                function sandbox_core_base_pipe.openpair() return pipe.openpair() end
+                return sandbox_core_base_pipe
+            """.trimIndent()
+        )
+    }
+
     fun testOtherRootsReadSandboxedPublicFunctionsOnly() {
         val file = moduleWithBothExportForms()
 

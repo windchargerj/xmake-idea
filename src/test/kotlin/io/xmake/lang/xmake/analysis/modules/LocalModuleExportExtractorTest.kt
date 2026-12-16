@@ -185,6 +185,7 @@ class LocalModuleExportExtractorTest : XMakeTestCase() {
 
             function unrelated_public()
             end
+            return core_base_json
             """.trimIndent()
         )
 
@@ -209,6 +210,7 @@ class LocalModuleExportExtractorTest : XMakeTestCase() {
 
             function unrelated_public()
             end
+            return core_base_json
             """.trimIndent()
         )
 
@@ -224,6 +226,7 @@ class LocalModuleExportExtractorTest : XMakeTestCase() {
             local core_base_json = {}
             function core_base_json.loadfile(filepath)
             end
+            return core_base_json
             """.trimIndent()
 
         assertEquals(
@@ -245,6 +248,7 @@ class LocalModuleExportExtractorTest : XMakeTestCase() {
             end
             function m.public_api()
             end
+            return m
             """.trimIndent()
         )
 
@@ -252,6 +256,24 @@ class LocalModuleExportExtractorTest : XMakeTestCase() {
             listOf("public_api"),
             LocalModuleExportExtractor.extractReturnedTableFacts(file).map { it.name },
         )
+    }
+
+    fun testChangingOnlyTheReturnSwitchesTheExportedTableInTheEditor() {
+        val script = """
+            local a, b = {}, {}
+            function a.first() return b end
+            function b.second() return a end
+        """.trimIndent()
+        val file = configureEditableModule("$script\nreturn a")
+        assertEquals("first", LocalModuleExportExtractor.extractReturnedTableFacts(file).single().name)
+
+        replaceEditableModuleText("$script\nreturn (b); -- selected")
+        val member = LocalModuleExportExtractor.extractReturnedTableFacts(myFixture.file).single()
+        assertEquals("second", member.name)
+        assertEquals("second", member.resolveDeclarationElement()?.text)
+
+        replaceEditableModuleText(script)
+        assertEmpty(LocalModuleExportExtractor.extractReturnedTableFacts(myFixture.file))
     }
 
     fun testTextOverloadsReturnDetachedDeclarations() {

@@ -2,11 +2,9 @@ package io.xmake.lang.xmake.analysis.modules
 
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.project.Project
-import com.intellij.psi.PsiManager
 import io.xmake.lang.xmake.catalog.api.ApiAvailability
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
-import io.xmake.lang.xmake.language.XMakeFile
 import io.xmake.lang.xmake.script.modules.ImportedObjectKind
 import io.xmake.lang.xmake.script.modules.ModulePath
 
@@ -25,17 +23,12 @@ internal class LuaModuleExports(private val project: Project) : LuaModuleReader 
         }
 
     // Only core imports keep the returned table. Xmake's sandbox exports new public functions.
-    private fun exportedMembers(module: ResolvedModuleFile): List<PsiModuleExport> {
-        val file = module.file
-        val psi = PsiManager.getInstance(project).findFile(file) as? XMakeFile
-        return if (module.searchRootSource == ModuleSearchRootSource.XMAKE_CORE_IMPORT_MODULES) {
-            psi?.let(LocalModuleExportExtractor::extractReturnedTableFacts)
-                ?: LocalModuleExportExtractor.extractReturnedTableFacts(project, file)
+    private fun exportedMembers(module: ResolvedModuleFile): List<PsiModuleExport> =
+        if (module.searchRootSource == ModuleSearchRootSource.XMAKE_CORE_IMPORT_MODULES) {
+            LocalModuleExportExtractor.extractReturnedTableFacts(project, module.file)
         } else {
-            psi?.let(LocalModuleExportExtractor::extractTopLevelPublicFunctionFacts)
-                ?: LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, file)
+            LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, module.file)
         }
-    }
 
     private fun createLocalApiModel(modulePath: String, declaration: PsiModuleExport): ApiModel =
         ApiModel(
