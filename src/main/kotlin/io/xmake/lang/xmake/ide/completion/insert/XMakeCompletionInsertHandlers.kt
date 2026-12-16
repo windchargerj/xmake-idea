@@ -43,7 +43,7 @@ object XMakeCompletionInsertHandlers {
                 document.insertString(argumentsStart, "()")
             }
             context.setAddCompletionChar(false)
-            context.setTailOffset(argumentsStart + 1)
+            context.tailOffset = argumentsStart + 1
             context.editor.caretModel.moveToOffset(argumentsStart + 1)
         } else {
             ParenthesesInsertHandler.getInstance(true).handleInsert(context, item)
@@ -67,7 +67,7 @@ object XMakeCompletionInsertHandlers {
 
     private fun InsertionContext.replaceArgument(text: String, end: Int) {
         document.replaceString(startOffset, end, text)
-        setTailOffset(startOffset + text.length)
+        tailOffset = startOffset + text.length
         editor.caretModel.moveToOffset(tailOffset)
     }
 
@@ -83,7 +83,7 @@ object XMakeCompletionInsertHandlers {
         if (document.charsSequence.getOrNull(next) != '=') {
             val valueOffset = context.tailOffset + " = ".length
             document.insertString(context.tailOffset, " = ")
-            context.setTailOffset(valueOffset)
+            context.tailOffset = valueOffset
         }
         context.editor.caretModel.moveToOffset(context.tailOffset)
     }

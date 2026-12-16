@@ -9,26 +9,30 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaFunctionCall
 
+private const val UNNAMED_VARARG = "..."
+
 /** The parameter each argument of an API call is passed to, `set_kind(kind: "binary")`.
  *  The hint text is the bare parameter name: the platform's default presentation adds the
  *  colon, so returning `kind:` here would render as a double colon. */
 class XMakeParameterNameHintsProvider : InlayParameterHintsProvider {
 
     override fun getParameterHints(element: PsiElement, file: PsiFile): List<InlayInfo> {
-        val call = element as? LuaFunctionCall ?: return emptyList()
-        val argumentList = call.firstArgumentList ?: return emptyList()
-        val arguments = argumentList.arguments
+        val argumentList = (element as? LuaFunctionCall)?.firstArgumentList ?: return emptyList()
         val signature = CallParameters.resolve(argumentList) ?: return emptyList()
-        val parameters = signature.parameters.map { it.name }
-        return (signature.firstValueIndex until arguments.size)
-            .filter { it < parameters.size && parameters[it] != REST }
-            .filterNot { readsAsParameter(arguments[it], parameters[it]) }
-            .map { InlayInfo(parameters[it], arguments[it].textRange.startOffset) }
+        val arguments = argumentList.arguments
+        val count = minOf(arguments.size, signature.parameters.size)
+        return buildList {
+            for (index in signature.firstValueIndex until count) {
+                val name = signature.parameters[index].name
+                val argument = arguments[index]
+                if (name == UNNAMED_VARARG || readsAsParameter(argument, name)) continue
+                add(InlayInfo(name, argument.textRange.startOffset))
+            }
+        }
     }
 
     override fun getHintInfo(element: PsiElement, file: PsiFile): HintInfo? {
-        val call = element as? LuaFunctionCall ?: return null
-        val argumentList = call.firstArgumentList ?: return null
+        val argumentList = (element as? LuaFunctionCall)?.firstArgumentList ?: return null
         val signature = CallParameters.resolve(argumentList) ?: return null
         if (signature.parameters.isEmpty()) return null
         return HintInfo.MethodInfo(signature.name, signature.parameters.map { it.name })
@@ -40,7 +44,4 @@ class XMakeParameterNameHintsProvider : InlayParameterHintsProvider {
      *  parameter's own name says it without a hint. */
     private fun readsAsParameter(argument: PsiElement, parameter: String): Boolean =
         argument.text == parameter || PsiTreeUtil.findChildOfType(argument, LuaFunctionBody::class.java) != null
-
-    /** What xmake names the rest of a call's arguments; it says nothing worth drawing. */
-    private val REST = "..."
 }

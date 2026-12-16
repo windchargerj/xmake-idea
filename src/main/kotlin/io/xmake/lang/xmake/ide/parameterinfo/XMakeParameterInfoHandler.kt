@@ -46,8 +46,8 @@ class XMakeParameterInfoHandler : ParameterInfoHandler<LuaFunctionCall, String> 
     }
 
     override fun updateUI(parameter: String, context: ParameterInfoUIContext) {
-        context.setupUIComponentPresentation(parameter, 0, parameter.length, false, false, false, context.getDefaultParameterColor())
-        context.setUIComponentEnabled(true)
+        context.setupUIComponentPresentation(parameter, 0, parameter.length, false, false, false, context.defaultParameterColor)
+        context.isUIComponentEnabled = true
     }
 
     private fun callAt(file: PsiFile, offset: Int): LuaFunctionCall? =
