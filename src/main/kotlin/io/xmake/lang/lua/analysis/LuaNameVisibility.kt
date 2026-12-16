@@ -2,7 +2,6 @@ package io.xmake.lang.lua.analysis
 
 import com.intellij.openapi.util.Key
 import com.intellij.psi.PsiElement
-import com.intellij.psi.ResolveState
 import com.intellij.psi.scope.PsiScopeProcessor
 import com.intellij.psi.util.CachedValue
 import com.intellij.psi.util.CachedValueProvider
@@ -59,13 +58,9 @@ internal object LuaNameVisibility {
     ): List<LuaIdentifier> {
         // The scope walk visits the innermost, most recent declaration first.
         val visible = linkedMapOf<String, LuaIdentifier>()
-        val collect = object : PsiScopeProcessor {
-            override fun execute(element: PsiElement, state: ResolveState): Boolean {
-                if (element is LuaIdentifier) {
-                    visible.putIfAbsent(element.name, element)
-                }
-                return true
-            }
+        val collect = PsiScopeProcessor { element, _ ->
+            if (element is LuaIdentifier) visible.putIfAbsent(element.name, element)
+            true
         }
         LuaLexicalNameResolver.processVisibleLexicalDeclarations(place, collect, beforeOffset = beforeOffset)
         if (environment != null) {

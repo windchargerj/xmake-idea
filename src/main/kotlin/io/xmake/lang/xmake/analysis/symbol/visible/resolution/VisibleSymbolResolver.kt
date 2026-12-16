@@ -2,14 +2,15 @@ package io.xmake.lang.xmake.analysis.symbol.visible.resolution
 
 import com.intellij.psi.PsiElement
 import io.xmake.lang.lua.analysis.LuaEnvironment
+import io.xmake.lang.lua.analysis.LuaLabelVisibility
+import io.xmake.lang.lua.analysis.LuaNameVisibility
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.analysis.description.project.DescriptionFiles
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
-import io.xmake.lang.xmake.analysis.symbol.visible.lua.LuaVisibleSymbolResolution
-import io.xmake.lang.xmake.analysis.symbol.visible.lua.LuaVisibleSymbolResolver
-import io.xmake.lang.xmake.analysis.symbol.visible.xmake.XMakeVisibleOverlaySymbolResolver
+import io.xmake.lang.xmake.analysis.symbol.visible.xmake.XMakeVisibleSymbolResolver
 import io.xmake.lang.xmake.language.XMakeFile
 
 internal val ApiLookupView.luaEnvironment: LuaEnvironment?
@@ -23,12 +24,14 @@ internal object VisibleSymbolResolver {
         element: LuaIdentifier,
         context: ApiLookupView = LookupContext.forIdentifier(element)
     ): VisibleSymbol? {
-        val lua = LuaVisibleSymbolResolver.resolve(element, environment = context.luaEnvironment)
-        return when (lua) {
-            is LuaVisibleSymbolResolution.Resolved -> lua.symbol
-            LuaVisibleSymbolResolution.Consumed -> null
-            LuaVisibleSymbolResolution.NotApplicable -> XMakeVisibleOverlaySymbolResolver.resolve(element, context)
+        val declaration = when {
+            LuaIdentifierRoles.isGotoLabelReference(element) ->
+                LuaLabelVisibility.resolveLabelReference(element) ?: return null
+            LuaIdentifierRoles.isLabel(element) -> element
+            else -> LuaNameVisibility.resolveBinding(element, context.luaEnvironment)
+                ?: return XMakeVisibleSymbolResolver.resolve(element, context)
         }
+        return VisibleSymbol.LuaBinding(declaration, inferredType = null)
     }
 
     fun find(
@@ -37,16 +40,13 @@ internal object VisibleSymbolResolver {
         beforeOffset: Int = place.textOffset,
         context: ApiLookupView
     ): VisibleSymbol? {
-        LuaVisibleSymbolResolver.find(
-            place,
-            name,
-            beforeOffset,
-            environment = context.luaEnvironment,
-        )?.let { return it }
+        LuaNameVisibility.findBinding(place, name, beforeOffset, context.luaEnvironment)?.let { declaration ->
+            return VisibleSymbol.LuaBinding(declaration, inferredType = null)
+        }
         val file = place.containingFile as? XMakeFile
         val lookupPlace = file?.let { lookupPlace(it, place, beforeOffset) } ?: place
 
-        return XMakeVisibleOverlaySymbolResolver.find(name, context, lookupPlace)
+        return XMakeVisibleSymbolResolver.find(name, context, lookupPlace)
     }
 
     private fun lookupPlace(file: XMakeFile, fallback: PsiElement, beforeOffset: Int): PsiElement {

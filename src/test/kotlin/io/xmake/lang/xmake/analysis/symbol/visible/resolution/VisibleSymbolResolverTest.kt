@@ -5,7 +5,7 @@ import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.context.LookupContext
 import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
-import io.xmake.lang.xmake.analysis.symbol.visible.xmake.XMakeVisibleOverlaySymbolResolver
+import io.xmake.lang.xmake.analysis.symbol.visible.xmake.XMakeVisibleSymbolResolver
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.script.modules.ModulePath
 
@@ -98,7 +98,7 @@ class VisibleSymbolResolverTest : XMakeTestCase() {
         assertEquals("encode", resolved?.name)
     }
 
-    fun testInheritedApiHasSyntheticDeclarationWithoutPhysicalElement() {
+    fun testInheritedApiHasImportBindingWithoutPhysicalDeclaration() {
         val identifier = checkedIdentifierAtCaret(
             """
             target("demo")
@@ -113,11 +113,11 @@ class VisibleSymbolResolverTest : XMakeTestCase() {
 
         val context = ApiLookupView.SCRIPT_GLOBAL_ROOT
 
-        assertTrue(XMakeVisibleOverlaySymbolResolver.hasSyntheticDeclaration(identifier, context))
-        assertNull(XMakeVisibleOverlaySymbolResolver.resolveSyntheticDeclarationElement(identifier, context))
+        assertTrue(XMakeVisibleSymbolResolver.hasImportBinding(identifier, context))
+        assertNull(XMakeVisibleSymbolResolver.findImportDeclaration(identifier, context))
     }
 
-    fun testBuiltinModuleDoesNotCountAsSyntheticDeclaration() {
+    fun testBuiltinModuleHasNoImportBinding() {
         val identifier = checkedIdentifierAtCaret(
             """
             local copy = pa<caret>th
@@ -126,8 +126,8 @@ class VisibleSymbolResolverTest : XMakeTestCase() {
         )
         val context = ApiLookupView.DESCRIPTION_GLOBAL_ROOT
 
-        assertFalse(XMakeVisibleOverlaySymbolResolver.hasSyntheticDeclaration(identifier, context))
-        assertNull(XMakeVisibleOverlaySymbolResolver.resolveSyntheticDeclarationElement(identifier, context))
+        assertFalse(XMakeVisibleSymbolResolver.hasImportBinding(identifier, context))
+        assertNull(XMakeVisibleSymbolResolver.findImportDeclaration(identifier, context))
     }
 
     fun testHookParameterDoesNotLeakToFollowingTopLevelTargetCall() {
@@ -150,7 +150,7 @@ class VisibleSymbolResolverTest : XMakeTestCase() {
         assertEquals("target", resolved?.api?.name)
     }
 
-    fun testUnresolvedGotoLabelDoesNotFallThroughToXmakeOverlay() {
+    fun testUnresolvedGotoLabelDoesNotResolveToBuiltinApi() {
         val identifier = checkedIdentifierAtCaret(
             """
             goto tar<caret>get

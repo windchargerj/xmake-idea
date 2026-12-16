@@ -6,19 +6,19 @@ import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.ExecutionScope
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
 import io.xmake.lang.xmake.analysis.symbol.visible.resolution.VisibleSymbolResolver
 import io.xmake.lang.xmake.language.XMakeFile
 import java.util.concurrent.TimeUnit
 
-class XMakeVisibleOverlaySymbolResolverTest : XMakeTestCase() {
+class XMakeVisibleSymbolResolverTest : XMakeTestCase() {
 
     fun testImportedSymbolCarriesDetachedBindingLocation() {
         val identifier = importedModuleIdentifier()
 
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            val resolved = XMakeVisibleOverlaySymbolResolver.resolve(
+            val resolved = XMakeVisibleSymbolResolver.resolve(
                 identifier,
                 ApiLookupView.SCRIPT_GLOBAL_ROOT,
             ) as? VisibleSymbol.ImportedModule
@@ -34,7 +34,7 @@ class XMakeVisibleOverlaySymbolResolverTest : XMakeTestCase() {
         val identifier = importedModuleIdentifier()
 
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            val declaration = XMakeVisibleOverlaySymbolResolver.resolveSyntheticDeclarationElement(
+            val declaration = XMakeVisibleSymbolResolver.findImportDeclaration(
                 identifier,
                 ApiLookupView.SCRIPT_GLOBAL_ROOT,
             )
@@ -62,7 +62,7 @@ class XMakeVisibleOverlaySymbolResolverTest : XMakeTestCase() {
             assertTrue(
                 VisibleSymbolResolver.resolve(
                     identifier,
-                    ApiLookupView.configuration(ConfigurationDomainType.TARGET),
+                    ApiLookupView.configuration(ConfigurationScopeKind.TARGET),
                 ) is VisibleSymbol.LuaBinding,
             )
             assertNull(VisibleSymbolResolver.resolve(identifier, ApiLookupView.SCRIPT_GLOBAL_ROOT))
@@ -70,20 +70,21 @@ class XMakeVisibleOverlaySymbolResolverTest : XMakeTestCase() {
     }
 
     fun testLookupViewKeepsDomainAndConfigurationBoundaries() {
-        val configuration = ApiLookupView.configuration(ConfigurationDomainType.TARGET)
+        val configuration = ApiLookupView.configuration(ConfigurationScopeKind.TARGET)
         assertTrue(configuration.primary.isConfiguration)
-        assertEquals(ConfigurationDomainType.TARGET, configuration.primary.configurationType)
-        val unknownKind = ApiLookupView.configuration(ConfigurationDomainType.UNKNOWN)
+        assertEquals(ConfigurationScopeKind.TARGET, configuration.primary.configurationScopeKind)
+        val unknownKind = ApiLookupView.configuration(ConfigurationScopeKind.UNKNOWN)
         assertTrue(unknownKind.primary is ExecutionScope.Configuration)
-        assertNull(unknownKind.primary.configurationType)
+        assertNull(unknownKind.primary.configurationScopeKind)
         assertFalse(ApiLookupView.SCRIPT_GLOBAL_ROOT.includesEnvironmentBindings)
     }
-    fun testSyntheticBindingQueryRequiresCallerReadAccess() {
+
+    fun testImportBindingQueryRequiresCallerReadAccess() {
         val identifier = importedModuleIdentifier()
 
         val failure = ApplicationManager.getApplication().executeOnPooledThread<Throwable?> {
             runCatching {
-                XMakeVisibleOverlaySymbolResolver.find(
+                XMakeVisibleSymbolResolver.find(
                     name = "json",
                     context = ApiLookupView.SCRIPT_GLOBAL_ROOT,
                     lookupPlace = identifier,
@@ -91,7 +92,7 @@ class XMakeVisibleOverlaySymbolResolverTest : XMakeTestCase() {
             }.exceptionOrNull()
         }.get(30, TimeUnit.SECONDS)
 
-        assertTrue("synthetic binding query must require caller read access", failure is AssertionError)
+        assertTrue("import binding query must require caller read access", failure is AssertionError)
     }
 
     private fun importedModuleIdentifier(): LuaIdentifier =

@@ -4,7 +4,7 @@ import io.xmake.lang.XMakeTestCase
 
 class IdentifierReferenceQueryTest : XMakeTestCase() {
 
-    fun testReferenceProjectionKeepsParameterDeclarationOutOfReferenceCandidates() {
+    fun testParameterDeclarationIsNotAReferenceCandidate() {
         val identifier = identifierAtCaret(
             """
             local function greet(na<caret>me)
@@ -13,38 +13,32 @@ class IdentifierReferenceQueryTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val semantics = IdentifierReferenceQuery.semantics(identifier)
-
-        assertFalse(semantics.isReferenceCandidate)
+        assertFalse(IdentifierReferenceQuery.isReferenceCandidate(identifier))
     }
 
-    fun testReferenceProjectionKeepsResolvedBuiltinModuleFunctionAsReferenceCandidate() {
+    fun testResolvedBuiltinModuleFunctionIsAReferenceCandidate() {
         val identifier = identifierAtCaret(
             """
             local joined = path.jo<caret>in("src", "main.c")
             """.trimIndent()
         )
 
-        val semantics = IdentifierReferenceQuery.semantics(identifier)
-
-        assertTrue(semantics.isReferenceCandidate)
-        assertNotNull(semantics.target)
+        assertTrue(IdentifierReferenceQuery.isReferenceCandidate(identifier))
+        assertNotNull(IdentifierReferenceQuery.resolve(identifier))
     }
 
-    fun testReferenceProjectionKeepsUnresolvedFunctionReferenceAsReferenceCandidate() {
+    fun testUnresolvedFunctionIsAReferenceCandidate() {
         val identifier = identifierAtCaret(
             """
             missing_<caret>api()
             """.trimIndent()
         )
 
-        val semantics = IdentifierReferenceQuery.semantics(identifier)
-
-        assertTrue(semantics.isReferenceCandidate)
-        assertNull(semantics.target)
+        assertTrue(IdentifierReferenceQuery.isReferenceCandidate(identifier))
+        assertNull(IdentifierReferenceQuery.resolve(identifier))
     }
 
-    fun testReferenceProjectionRejectsEditorRecoveryCallHeads() {
+    fun testEditorRecoveryCallHeadIsNotAReferenceCandidate() {
         val identifier = identifierAtCaret(
             """
             local function greet()
@@ -53,8 +47,6 @@ class IdentifierReferenceQueryTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val semantics = IdentifierReferenceQuery.semantics(identifier)
-
-        assertFalse(semantics.isReferenceCandidate)
+        assertFalse(IdentifierReferenceQuery.isReferenceCandidate(identifier))
     }
 }

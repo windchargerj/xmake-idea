@@ -149,7 +149,7 @@ class IdentifierClassificationAnalyzerTest : XMakeTestCase() {
 
         assertNull(IdentifierFacts.forElement(identifier).classificationKind)
         assertEquals(CallSource.EDITOR_RECOVERY, CallClassifier.classify(identifier)?.source)
-        assertFalse(IdentifierReferenceQuery.semantics(identifier).isReferenceCandidate)
+        assertFalse(IdentifierReferenceQuery.isReferenceCandidate(identifier))
     }
 
     fun testDoesNotClassifyFunctionReferenceAsDeclaration() {

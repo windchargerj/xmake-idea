@@ -53,9 +53,8 @@ class IdentifierApiResolutionTest : XMakeTestCase() {
         )
 
         assertNoApiResolution(identifier)
-        val referenceSemantics = IdentifierReferenceQuery.semantics(identifier)
-        assertNull(referenceSemantics.target)
-        assertFalse(referenceSemantics.isReferenceCandidate)
+        assertNull(IdentifierReferenceQuery.resolve(identifier))
+        assertFalse(IdentifierReferenceQuery.isReferenceCandidate(identifier))
     }
 
     fun testLocalShadowedImportedModuleDoesNotResolveImportedModuleMember() {
@@ -72,9 +71,8 @@ class IdentifierApiResolutionTest : XMakeTestCase() {
         )
 
         assertNoApiResolution(identifier)
-        val referenceSemantics = IdentifierReferenceQuery.semantics(identifier)
-        assertNull(referenceSemantics.target)
-        assertFalse(referenceSemantics.isReferenceCandidate)
+        assertNull(IdentifierReferenceQuery.resolve(identifier))
+        assertFalse(IdentifierReferenceQuery.isReferenceCandidate(identifier))
     }
 
     fun testResolvesLocalImportCaptureModuleDeclaration() {

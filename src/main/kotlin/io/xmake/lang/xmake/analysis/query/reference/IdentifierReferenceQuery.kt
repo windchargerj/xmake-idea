@@ -9,24 +9,15 @@ import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
 import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierApiResolver
 import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
-import io.xmake.lang.xmake.analysis.symbol.visible.xmake.XMakeVisibleOverlaySymbolResolver
-
-/** What one identifier's reference answers: the declaration it resolves to, if any, and whether
- *  the platform may treat the identifier as a renameable reference candidate. */
-internal data class IdentifierReferenceSemantics(
-    val target: ReferenceTarget?,
-    val isReferenceCandidate: Boolean
-)
+import io.xmake.lang.xmake.analysis.symbol.visible.xmake.XMakeVisibleSymbolResolver
 
 internal object IdentifierReferenceQuery {
 
     @RequiresReadLock
-    fun semantics(element: LuaIdentifier): IdentifierReferenceSemantics {
+    fun isReferenceCandidate(element: LuaIdentifier): Boolean {
         val facts = IdentifierFacts.forElement(element)
-        return IdentifierReferenceSemantics(
-            target = resolve(element),
-            isReferenceCandidate = facts.isReferenceCandidate
-        )
+        if (facts.call?.isFromStablePsi == false) return false
+        return facts.classificationKind?.isReferenceCandidate ?: (facts.nameIssue != null)
     }
 
     @RequiresReadLock
@@ -41,7 +32,7 @@ internal object IdentifierReferenceQuery {
                 return ReferenceTarget.Declaration(target)
             }
             is VisibleSymbol.ImportedModule ->
-                XMakeVisibleOverlaySymbolResolver.resolveSyntheticDeclarationElement(element, context)?.let {
+                XMakeVisibleSymbolResolver.findImportDeclaration(element, context)?.let {
                     return ReferenceTarget.Declaration(it)
                 }
             else -> Unit
@@ -64,10 +55,3 @@ internal object IdentifierReferenceQuery {
         return LookupContext.forIdentifier(element)
     }
 }
-
-private val IdentifierFacts.isReferenceCandidate: Boolean
-    get() = when {
-        call?.isFromStablePsi == false -> false
-        classificationKind != null -> classificationKind.isReferenceCandidate
-        else -> nameIssue != null
-    }

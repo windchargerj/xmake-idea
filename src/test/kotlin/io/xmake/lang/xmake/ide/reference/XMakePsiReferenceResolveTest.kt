@@ -26,11 +26,17 @@ class XMakePsiReferenceResolveTest : XMakeTestCase() {
         assertRequiresReadAccess { IdentifierReferenceQuery.resolve(identifier) }
     }
 
-    fun testReferenceProjectionOverloadRequiresCallerReadAccess() {
+    fun testReferenceCandidateCheckRequiresCallerReadAccess() {
         val identifier = identifierAtCaret("local value = 1\nlocal copy = val<caret>ue")
-        val semantics = IdentifierReferenceQuery.semantics(identifier)
-        assertNotNull(ReferenceDeclarationResolver.resolve(identifier, semantics))
-        assertRequiresReadAccess { ReferenceDeclarationResolver.resolve(identifier, semantics) }
+        assertFalse(IdentifierReferenceQuery.isReferenceCandidate(identifier))
+        assertRequiresReadAccess { IdentifierReferenceQuery.isReferenceCandidate(identifier) }
+    }
+
+    fun testDeclarationLookupFromTargetRequiresCallerReadAccess() {
+        val identifier = identifierAtCaret("local value = 1\nlocal copy = val<caret>ue")
+        val target = IdentifierReferenceQuery.resolve(identifier)
+        assertNotNull(ReferenceDeclarationResolver.resolve(identifier, target))
+        assertRequiresReadAccess { ReferenceDeclarationResolver.resolve(identifier, target) }
     }
 
     private fun assertRequiresReadAccess(action: () -> Unit) {
@@ -45,14 +51,14 @@ class XMakePsiReferenceResolveTest : XMakeTestCase() {
         )
     }
 
-    fun testReferenceProjectionRejectsIdentifierInvalidatedByReparse() {
+    fun testDeclarationLookupRejectsIdentifierInvalidatedByReparse() {
         val identifier = identifierAtCaret("local value = 1\nlocal copy = val<caret>ue")
-        val semantics = IdentifierReferenceQuery.semantics(identifier)
+        val target = requireNotNull(IdentifierReferenceQuery.resolve(identifier))
 
         myFixture.configureByText("xmake.lua", "local replacement = 2")
 
         assertFalse(identifier.isValid)
-        assertNull(ReferenceDeclarationResolver.resolve(identifier, semantics))
+        assertNull(ReferenceDeclarationResolver.resolve(identifier, target))
     }
 
     fun testLocalVariableReferenceResolvesToDeclaration() = code {

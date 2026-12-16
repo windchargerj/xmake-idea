@@ -9,14 +9,13 @@ import io.xmake.lang.lua.analysis.LuaNameVisibility.isSymbolDeclaration
 import io.xmake.lang.lua.psi.LuaDeclarationOwners
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.query.reference.ReferenceTarget
-import io.xmake.lang.xmake.analysis.query.reference.IdentifierReferenceSemantics
 import io.xmake.lang.xmake.ide.navigation.XMakeApiDeclarationService
 import io.xmake.lang.xmake.ide.navigation.XMakeSyntheticApiDeclaration
 
 internal object ReferenceDeclarationResolver {
 
     @RequiresReadLock
-    fun resolve(identifier: LuaIdentifier, referenceSemantics: IdentifierReferenceSemantics): PsiElement? {
+    fun resolve(identifier: LuaIdentifier, target: ReferenceTarget?): PsiElement? {
         ApplicationManager.getApplication().assertReadAccessAllowed()
         if (!identifier.isValid) return null
         val project = identifier.project
@@ -28,29 +27,14 @@ internal object ReferenceDeclarationResolver {
             return LuaDeclarationOwners.physical(identifier).validFor(project)
         }
 
-        if (
-            !referenceSemantics.isReferenceCandidate &&
-            referenceSemantics.target == null
-        ) {
-            return null
-        }
-
-        return resolveDeclaration(identifier, referenceSemantics.target)
-            .validFor(project)
-    }
-
-    private fun resolveDeclaration(
-        identifier: LuaIdentifier,
-        resolution: ReferenceTarget?
-    ): PsiElement? {
-        return when (resolution) {
-            is ReferenceTarget.Declaration -> declarationTarget(resolution.element)
+        val declaration = when (target) {
+            is ReferenceTarget.Declaration -> declarationTarget(target.element)
             is ReferenceTarget.Api ->
-                resolution.importedDeclaration?.let(::declarationTarget)
-                    ?: identifier.project.service<XMakeApiDeclarationService>().syntheticDeclaration(resolution.api)
-
-            null -> null
+                target.importedDeclaration?.let(::declarationTarget)
+                    ?: project.service<XMakeApiDeclarationService>().syntheticDeclaration(target.api)
+            null -> return null
         }
+        return declaration.validFor(project)
     }
 
     private fun declarationTarget(element: PsiElement): PsiElement =

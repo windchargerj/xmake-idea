@@ -27,17 +27,11 @@ internal class XMakePsiReference(
     }
 
     override fun handleElementRename(newElementName: String): PsiElement {
-        val referenceSemantics = IdentifierReferenceQuery.semantics(identifier)
-        val resolvedDeclaration = ReferenceDeclarationResolver.resolve(identifier, referenceSemantics)
-        return when {
-            resolvedDeclaration != null && !ReferenceDeclarationResolver.isSyntheticApiDeclaration(resolvedDeclaration) ->
-                identifier.setName(newElementName)
-
-            resolvedDeclaration == null && referenceSemantics.isReferenceCandidate ->
-                identifier.setName(newElementName)
-
-            else -> identifier
+        val canRename = when (val declaration = resolve()) {
+            null -> IdentifierReferenceQuery.isReferenceCandidate(identifier)
+            else -> !ReferenceDeclarationResolver.isSyntheticApiDeclaration(declaration)
         }
+        return if (canRename) identifier.setName(newElementName) else identifier
     }
 
     override fun bindToElement(element: PsiElement): PsiElement {
@@ -51,7 +45,7 @@ internal class XMakePsiReference(
     }
 
     override fun resolve(): PsiElement? {
-        val referenceSemantics = IdentifierReferenceQuery.semantics(identifier)
-        return ReferenceDeclarationResolver.resolve(identifier, referenceSemantics)
+        val target = IdentifierReferenceQuery.resolve(identifier)
+        return ReferenceDeclarationResolver.resolve(identifier, target)
     }
 }

@@ -13,7 +13,7 @@ import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.language.XMakeFile
 import io.xmake.lang.xmake.script.modules.ModulePath
 
-internal object XMakeVisibleOverlaySymbolResolver {
+internal object XMakeVisibleSymbolResolver {
 
     fun resolve(
         element: LuaIdentifier,
@@ -30,12 +30,19 @@ internal object XMakeVisibleOverlaySymbolResolver {
     ): VisibleSymbol? {
         val api = lookupPlace.project.xmakeApi
         val file = lookupPlace.containingFile as? XMakeFile
-        return syntheticVisibleSymbol(api, file, lookupPlace, name, context)
-            ?: resolveBuiltinSymbol(api, name, context, file, lookupPlace)
+        findImportedSymbol(api, file, lookupPlace, name, context)?.let { return it }
+
+        val path = api.resolveVisibleModulePath(name, context, file, lookupPlace)
+        if (path != null && (api.isBuiltinModulePath(path, context) || api.isExtensionModulePath(path))) {
+            val modulePath = ModulePath(path)
+            return VisibleSymbol.BuiltinModule(modulePath, XMakeType.Module(modulePath))
+        }
+
+        return api.findUnqualifiedApi(name, context, file, lookupPlace)?.let(VisibleSymbol::BuiltinApi)
     }
 
     @RequiresReadLock
-    fun resolveSyntheticDeclarationElement(
+    fun findImportDeclaration(
         element: LuaIdentifier,
         context: ApiLookupView
     ): PsiElement? {
@@ -49,14 +56,12 @@ internal object XMakeVisibleOverlaySymbolResolver {
         return project.xmakeApi.findReceiverBindingDeclarationElement(file, element.name, element)
     }
 
-    fun hasSyntheticDeclaration(
+    fun hasImportBinding(
         element: LuaIdentifier,
         context: ApiLookupView
     ): Boolean {
-        if (LuaIdentifierRoles.isMemberName(element) || LuaIdentifierRoles.isTableKey(element)) {
-            return false
-        }
-        return syntheticVisibleSymbol(
+        if (LuaIdentifierRoles.isMemberName(element) || LuaIdentifierRoles.isTableKey(element)) return false
+        return findImportedSymbol(
             api = element.project.xmakeApi,
             file = element.containingFile as? XMakeFile,
             place = element,
@@ -66,10 +71,10 @@ internal object XMakeVisibleOverlaySymbolResolver {
     }
 
     /** Imports and inherited APIs introduce script names without explicit Lua declarations. */
-    private fun syntheticVisibleSymbol(
+    private fun findImportedSymbol(
         api: XMakeProjectSemantics,
         file: XMakeFile?,
-        place: PsiElement?,
+        place: PsiElement,
         name: String,
         context: ApiLookupView
     ): VisibleSymbol? {
@@ -86,25 +91,5 @@ internal object XMakeVisibleOverlaySymbolResolver {
         }
 
         return api.findInheritedApi(file, name, place)?.let { VisibleSymbol.InheritedApi(name, it) }
-    }
-
-    private fun resolveBuiltinSymbol(
-        projectSemantics: XMakeProjectSemantics,
-        name: String,
-        context: ApiLookupView,
-        file: XMakeFile?,
-        place: PsiElement?
-    ): VisibleSymbol? {
-        projectSemantics.resolveVisibleModulePath(name, context, file, place)
-            ?.takeIf { projectSemantics.isBuiltinModulePath(it, context) || projectSemantics.isExtensionModulePath(it) }
-            ?.let { modulePath ->
-                val modulePathValue = ModulePath(modulePath)
-                return VisibleSymbol.BuiltinModule(
-                    modulePath = modulePathValue,
-                    inferredType = XMakeType.Module(modulePathValue)
-                )
-            }
-
-        return projectSemantics.findUnqualifiedApi(name, context, file, place)?.let(VisibleSymbol::BuiltinApi)
     }
 }
