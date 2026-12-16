@@ -3,6 +3,7 @@ package io.xmake.lang.xmake.analysis.scopes
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaStatement
+import io.xmake.lang.xmake.analysis.calls.ConfigurationEntryCallParser
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall

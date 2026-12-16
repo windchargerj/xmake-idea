@@ -7,11 +7,13 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.analysis.LuaLiteralBranches
 import io.xmake.lang.lua.psi.LuaBlock
 import io.xmake.lang.lua.psi.LuaFunctionBody
+import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentKind
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
-import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
+import io.xmake.lang.xmake.analysis.calls.ConfigurationEntryCallParser
+import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
 import io.xmake.lang.xmake.analysis.location.semanticFileIdentity
 import io.xmake.lang.xmake.analysis.scopes.ScopeRegions.Cursor
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
@@ -21,20 +23,26 @@ import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 internal class XMakePsiDomainInterpreter private constructor(
     private val file: PsiFile,
     private val scopeKinds: Collection<String>,
+    private val bindings: DescriptionBindings,
 ) {
     companion object {
-        fun interpret(file: PsiFile, scopeKinds: Collection<String> = emptyList()): PsiScopeSnapshot =
-            XMakePsiDomainInterpreter(file, scopeKinds).build()
+        fun interpret(
+            file: PsiFile,
+            scopeKinds: Collection<String> = emptyList(),
+            bindings: DescriptionBindings = file.descriptionBindings(),
+        ): PsiScopeSnapshot = collectRegions(file, scopeKinds, bindings).snapshot
+
+        fun collectRegions(file: PsiFile, scopeKinds: Collection<String>, bindings: DescriptionBindings): ScopeRegions =
+            XMakePsiDomainInterpreter(file, scopeKinds, bindings).build()
     }
 
-    private val regions = ScopeRegions(file.semanticFileIdentity(), file.textLength)
-    private val localFunctions = mutableListOf<LuaFunctionBody>()
+    private val regions = ScopeRegions(file.semanticFileIdentity(), file.textLength, scopeKinds, bindings)
 
-    private fun build(): PsiScopeSnapshot {
+    private fun build(): ScopeRegions {
         val cursor = regions.Cursor()
         PsiTreeUtil.findChildOfType(file, LuaBlock::class.java)?.let { cursor.visitChildren(it) }
         cursor.finish(file.textLength)
-        return regions.snapshot(localFunctions, scopeKinds)
+        return regions
     }
 
     private enum class WalkMode { DESCRIPTION, CALLBACKS_ONLY, SCRIPT }
@@ -65,8 +73,8 @@ internal class XMakePsiDomainInterpreter private constructor(
 
                 val outcomes = buildList {
                     if (branches.canSkipAll) add(flow)
-                    for (branch in branches.branches) {
-                        if (branch.verdict == LuaLiteralBranches.Verdict.MAYBE) add(visitPossibleBranch(branch.block))
+                    for ((_, block, verdict) in branches.branches) {
+                        if (verdict == LuaLiteralBranches.Verdict.MAYBE) add(visitPossibleBranch(block))
                     }
                 }
                 moveTo(flow.join(outcomes), statement.textRange.endOffset)
@@ -83,8 +91,19 @@ internal class XMakePsiDomainInterpreter private constructor(
     }
 
     private fun Cursor.visitDescriptionStatement(statement: LuaStatement) {
-        val call = statement.call?.takeIf { it.isXMakeCallCandidate() }
-        val callee = call?.calledFunction ?: return visitChildren(statement)
+        val call = statement.call?.takeIf(bindings::canBeBuiltin) ?: return visitChildren(statement)
+        if (!bindings.isMixed(call)) return visitBuiltin(statement, call)
+
+        // The same statement can open a scope on one load and be ordinary Lua on another.
+        val branch = regions.Cursor(flow, conditional = true)
+        branch.visitBuiltin(statement, call)
+        val joined = flow.join(listOf(flow, branch.flow))
+        branch.finish(statement.textRange.endOffset)
+        moveTo(joined, statement.textRange.endOffset)
+    }
+
+    private fun Cursor.visitBuiltin(statement: LuaStatement, call: LuaFunctionCall) {
+        val callee = call.calledFunction ?: return visitChildren(statement)
         val range = statement.textRange
         when (val scope = DescriptionScopeCallClassifier.classify(callee.name, scopeKinds)) {
             is DescriptionScopeCall.ConfigurationEntry -> {
@@ -94,7 +113,9 @@ internal class XMakePsiDomainInterpreter private constructor(
 
                 moveTo(flow.configure(entry, range.startOffset), range.startOffset)
                 visitChildren(statement)
-                if (entry.closesScopeOnReturn) moveTo(flow.clearConfiguration(), range.endOffset)
+                if (entry.closesScopeOnReturn || call in bindings.namedCallbacks) {
+                    moveTo(flow.clearConfiguration(), range.endOffset)
+                }
             }
 
             is DescriptionScopeCall.ConfigurationEnd -> {
@@ -107,7 +128,8 @@ internal class XMakePsiDomainInterpreter private constructor(
             DescriptionScopeCall.NamespaceEntry -> {
                 val name = DomainRegionCalls.declaredName(call)
                 moveTo(flow.enterNamespace(name, range.startOffset), range.startOffset)
-                val hasBody = LuaCallArgumentShapes.argumentKind(call, 1) == LuaCallArgumentKind.FUNCTION
+                val hasBody = call in bindings.namedCallbacks ||
+                    LuaCallArgumentShapes.argumentKind(call, 1) == LuaCallArgumentKind.FUNCTION
                 visitChildren(statement)
                 if (hasBody) moveTo(flow.leaveNamespace(opening = range.startOffset), range.endOffset)
             }
@@ -132,7 +154,7 @@ internal class XMakePsiDomainInterpreter private constructor(
         // Inside a hook, even a call spelled target(...) is ordinary Lua.
         if (mode == WalkMode.SCRIPT) return visitLocalFunction(body, block, WalkMode.CALLBACKS_ONLY)
 
-        when (val role = XMakeCallbackRoles.of(body, scopeKinds)) {
+        when (val role = XMakeCallbackRoles.of(body, scopeKinds, bindings)) {
             is XMakeCallbackRole.DescriptionBody -> visitChildren(block, mode)
             is XMakeCallbackRole.ScriptHook -> {
                 regions.script(body.textRange, block, flow.scriptView())
@@ -146,8 +168,7 @@ internal class XMakePsiDomainInterpreter private constructor(
     }
 
     private fun Cursor.visitLocalFunction(body: LuaFunctionBody, block: LuaBlock, mode: WalkMode) {
-        regions.script(body.textRange, block)
-        localFunctions += body
+        regions.localFunction(body, block)
         // Keep the definition's namespace. Call sites supply the function's configuration later.
         val local = regions.Cursor(flow.enterFunction(), conditional)
         local.visitChildren(block, mode)

@@ -43,7 +43,8 @@ internal object DomainRegionCalls {
         val keyword = closingKeyword(region) ?: return null
         val leaf = file.findElementAt(end - 1) ?: return null
         val call = PsiTreeUtil.getParentOfType(leaf, LuaFunctionCall::class.java, false) ?: return null
-        return call.takeIf { it.textRange.endOffset == end && it.calleeName == keyword }
+        if (call.textRange.endOffset != end || call.calleeName != keyword) return null
+        return call.takeIf { file.scopeRegions().bindings.isUnshadowedCandidate(it) }
     }
 
     /** The name the opening call gives the scope, `core` for `target("core")`; null where the

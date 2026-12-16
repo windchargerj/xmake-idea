@@ -17,10 +17,10 @@ import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentKind
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
+import io.xmake.lang.xmake.analysis.calls.ConfigurationEntryCallParser
+import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
 import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
-import io.xmake.lang.xmake.analysis.scopes.ConfigurationEntryCallParser
-import io.xmake.lang.xmake.analysis.scopes.domainState
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 
@@ -31,22 +31,27 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
     private val loads = mutableListOf<DescriptionLoadEvent>()
     private val moduleDirectoryAdditions = mutableListOf<ModuleDirectoryAddition>()
     private val globalWrites = mutableListOf<LuaIdentifier>()
-    private val environment = LuaEnvironment { _, _ -> globalWrites.asReversed().asSequence() }
+    private val reads = mutableMapOf<PsiElement, Int>()
+    private val environment = LuaEnvironment { place, _ ->
+        // A function can read a global written after its definition. Keep the first observed
+        // environment for navigation, just as for multiple loads of the same file.
+        reads.putIfAbsent(place, globalWrites.size)
+        globalWrites.asReversed().asSequence()
+    }
     private val globalFunctions = mutableMapOf<LuaIdentifier, FunctionValue>()
-    private val shadowedCalls = mutableSetOf<LuaFunctionCall>()
 
     fun build(rootSource: VirtualFile): DescriptionModel {
-        loadFile(rootSource, namespacePath = emptyList())
+        loadFile(rootSource, includedBy = null)
         return DescriptionModel(
             files = files.values.toList(),
             loads = loads.toList(),
             globalWrites = globalWrites.toList(),
-            shadowedCalls = shadowedCalls.toSet(),
+            reads = reads,
             moduleDirectoryAdditions = moduleDirectoryAdditions.toList(),
         )
     }
 
-    private fun loadFile(source: VirtualFile, namespacePath: List<String>?) {
+    private fun loadFile(source: VirtualFile, includedBy: DescriptionInclude?) {
         ProgressManager.checkCanceled()
         if (!source.isValid) return
         val file = files.getOrPut(source) {
@@ -54,7 +59,7 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
         }
 
         val skippedByCycle = !activeFiles.add(source)
-        val execution = LoadExecution(file, namespacePath, skippedByCycle)
+        val execution = LoadExecution(file, includedBy, skippedByCycle)
         loads += execution.load
 
         // A cycle still records the include. A later sibling can expand the same file again.
@@ -94,9 +99,13 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
 
     private inner class LoadExecution(
         private val file: DescriptionSource,
-        private val namespacePath: List<String>?,
+        includedBy: DescriptionInclude?,
         skippedByCycle: Boolean,
     ) {
+        private val shadowed = mutableSetOf<LuaFunctionCall>()
+        private val callers = mutableMapOf<LuaFunctionBody, MutableSet<LuaFunctionCall>>()
+        private val namedCallbacks = mutableMapOf<LuaFunctionCall, LuaIdentifier>()
+        private val builtinCalls = mutableSetOf<LuaFunctionCall>()
         private val builtinCallsInPreorder = mutableListOf<LuaFunctionCall>()
         private val timeline = mutableListOf<GlobalWriteCheckpoint>()
         private val activeFunctions = mutableSetOf<LuaFunctionBody>()
@@ -104,7 +113,8 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
 
         // Register the load before its children. Publish the trace only after all loads return.
         val load = DescriptionLoadEvent(
-            file, namespacePath, skippedByCycle, builtinCallsInPreorder, globalWrites.size, timeline,
+            file, includedBy, DescriptionBindings(builtinCalls, shadowed, callers, namedCallbacks),
+            skippedByCycle, builtinCallsInPreorder, globalWrites.size, timeline,
         )
 
         fun run() {
@@ -168,10 +178,11 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
             val binding = LuaNameVisibility.resolveBinding(identifier, environment)
             if (binding != null) {
                 // Even an unknown or non-callable value hides the builtin.
-                shadowedCalls += call
+                shadowed += call
                 return functionValue(binding)
             }
             if (!call.isXMakeCallCandidate()) return null
+            builtinCalls += call
             builtinCallsInPreorder += call
             return Builtin(identifier.name)
         }
@@ -186,7 +197,7 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
 
             walkChildren(call, scope)
             when (target) {
-                is FunctionValue -> target.owner.invoke(target.body, scope.atCall(call))
+                is FunctionValue -> target.owner.invoke(target.body, scope.atCall(call), call)
                 is Builtin -> when (target.name) {
                     in IncludeCall.names -> executeInclude(call, scope)
                     "add_moduledirs", "add_toolchaindirs" ->
@@ -198,10 +209,9 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
 
         private fun executeInclude(call: LuaFunctionCall, scope: WriteScope) {
             val paths = IncludePathResolver.resolveBuiltin(call, file.virtualFile) ?: return
-            val local = call.domainState().primaryScope.root.localNamespacePath()
-            val namespace = if (namespacePath == null || local == null) null else namespacePath + local
+            val include = DescriptionInclude(load, call)
             for (path in paths) {
-                for (source in path.files) loadFile(source, namespace)
+                for (source in path.files) loadFile(source, include)
             }
             // All writes from the included files become visible together in the caller.
             scope.record(call, globalWrites.size)
@@ -225,7 +235,7 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
             val inlineBody = if (LuaCallArgumentShapes.argumentKind(call, 1) == LuaCallArgumentKind.FUNCTION) {
                 PsiTreeUtil.findChildOfType(argument, LuaFunctionBody::class.java)
             } else null
-            val callback = namedCallback(argument)
+            val callback = namedCallback(call, argument)
             for (index in 1 until arguments.size) walk(arguments[index], scope)
 
             when {
@@ -233,18 +243,21 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
                     invoke(inlineBody, scope.insideCallback(inlineBody, globalWrites.size))
                     scope.record(call, globalWrites.size)
                 }
-                callback != null -> callback.owner.invoke(callback.body, scope.atCall(call))
+                callback != null -> callback.owner.invoke(callback.body, scope.atCall(call), call)
             }
         }
 
-        private fun namedCallback(argument: PsiElement): FunctionValue? {
+        private fun namedCallback(call: LuaFunctionCall, argument: PsiElement): FunctionValue? {
             val name = LuaPsiVisibleLeaves.firstWithin(argument) as? LuaIdentifier ?: return null
             if (!LuaPsiVisibleLeaves.isOnlyWithin(argument, name)) return null
             val binding = LuaNameVisibility.resolveBinding(name, environment) ?: return null
-            return functionValue(binding)
+            val value = functionValue(binding) ?: return null
+            namedCallbacks[call] = name
+            return value
         }
 
-        private fun invoke(body: LuaFunctionBody, scope: WriteScope) {
+        private fun invoke(body: LuaFunctionBody, scope: WriteScope, caller: LuaFunctionCall? = null) {
+            if (caller != null) callers.getOrPut(body) { mutableSetOf() } += caller
             if (!activeFunctions.add(body)) return
             try {
                 val block = PsiTreeUtil.getChildOfType(body, LuaBlock::class.java) ?: return

@@ -14,8 +14,8 @@ internal object DescriptionGlobals {
     fun writesBefore(place: PsiElement, offset: Int): Sequence<LuaIdentifier> {
         val model = DescriptionModel.forPlace(place) ?: return LuaNameVisibility.environmentWritesBefore(place, offset)
         val source = place.storedFileOrNull()?.virtualFile
-        val writes = model.globalWritesBefore(source, offset)
-        if (model.files.any { it.virtualFile == source }) return writes
+        val writes = model.globalWritesAt(place, offset)
+        if (model.hasLoaded(source)) return writes
 
         // A file outside the load graph has no project checkpoint for its own edits.
         return LuaNameVisibility.environmentWritesBefore(place, offset) + writes

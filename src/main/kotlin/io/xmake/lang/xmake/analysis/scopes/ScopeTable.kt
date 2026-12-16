@@ -2,7 +2,7 @@ package io.xmake.lang.xmake.analysis.scopes
 
 import com.intellij.psi.PsiElement
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
+import io.xmake.lang.xmake.analysis.calls.ConfigurationEntryCallParser
 import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.XMakeConfigurationEntryCall
@@ -24,9 +24,9 @@ data class ScopeTable(
         private fun resolve(element: PsiElement, keyCompletionOffset: Int?): ScopeTable? {
             val fields = TableFields.around(element) ?: return null
             val argument = fields.callArgument() ?: return null
-            if (argument.position != 1 || !argument.call.isXMakeCallCandidate()) {
-                return null
-            }
+            if (argument.position != 1) return null
+            val bindings = element.containingFile?.descriptionBindings() ?: return null
+            if (!bindings.isUnshadowedCandidate(argument.call)) return null
             val calleeName = argument.call.calleeName ?: return null
             val entry = ConfigurationEntryCallParser.parse(
                 calleeName,

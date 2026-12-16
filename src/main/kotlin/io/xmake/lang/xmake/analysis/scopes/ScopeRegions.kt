@@ -3,6 +3,7 @@ package io.xmake.lang.xmake.analysis.scopes
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiElement
 import io.xmake.lang.lua.psi.LuaFunctionBody
+import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.scopes.model.DomainEvidenceSource
 import io.xmake.lang.xmake.analysis.scopes.model.DomainRegion
@@ -13,11 +14,21 @@ import io.xmake.lang.xmake.language.source.TextSpan
 
 /** Collect ranges separately from the control flow. Sibling branches share the output, never
  *  the open ranges. The enclosing walk already covers their unchanged prefix. */
-internal class ScopeRegions(private val fileIdentity: FileIdentity, private val fileLength: Int) {
+internal class ScopeRegions(
+    private val fileIdentity: FileIdentity,
+    private val fileLength: Int,
+    scopeKinds: Collection<String>,
+    val bindings: DescriptionBindings,
+) {
     private val regions = mutableListOf<DomainRegion>()
     private val callerDependent = mutableMapOf<DomainRegion, DescriptionScopeFlow>()
     private val issues = mutableListOf<DescriptionScopeIssue>()
     private val scripts = mutableListOf<PsiScriptContextRegion>()
+
+    private val functions = mutableListOf<LuaFunctionBody>()
+    val callingScopes = LocalFunctionCallingScopes(
+        functions, regions, callerDependent, fileIdentity, scopeKinds, fileLength, bindings,
+    )
 
     init {
         add(0, fileLength, ApiLookupView.DESCRIPTION_GLOBAL_ROOT)
@@ -74,16 +85,18 @@ internal class ScopeRegions(private val fileIdentity: FileIdentity, private val 
     ): DomainRegion =
         DomainRegion(fileIdentity.toSemanticLocation(start, end), view, evidence).also { regions += it }
 
-    fun script(range: TextRange, block: PsiElement, view: ApiLookupView? = null) {
-        scripts += PsiScriptContextRegion.from(range, block)
-        if (view != null) add(range.startOffset, range.endOffset, view)
+    fun localFunction(body: LuaFunctionBody, block: PsiElement) {
+        functions += body
+        scripts += PsiScriptContextRegion.from(body.textRange, block)
     }
 
-    fun snapshot(functions: List<LuaFunctionBody>, scopeKinds: Collection<String>): PsiScopeSnapshot {
-        // Local functions may depend on callers near the end of the file.
-        val resolved = LocalFunctionCallingScopes(
-            functions, regions, callerDependent, fileIdentity, scopeKinds, fileLength
-        ).resolveRegions()
+    fun script(range: TextRange, block: PsiElement, view: ApiLookupView) {
+        scripts += PsiScriptContextRegion.from(range, block)
+        add(range.startOffset, range.endOffset, view)
+    }
+
+    val snapshot: PsiScopeSnapshot by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val resolved = callingScopes.resolveRegions()
         val sortedScripts = scripts.sortedBy { it.range.startOffset }
         val scope = FileScope(
             fileIdentity = fileIdentity,
@@ -91,7 +104,7 @@ internal class ScopeRegions(private val fileIdentity: FileIdentity, private val 
             scriptSearchRootRanges = sortedScripts.map { TextSpan(it.range.startOffset, it.range.endOffset) },
             issues = issues.sortedBy { it.location?.rangeStartOffset ?: 0 }
         )
-        return PsiScopeSnapshot(scope, sortedScripts)
+        PsiScopeSnapshot(scope, sortedScripts)
     }
 }
 

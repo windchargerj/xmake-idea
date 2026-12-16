@@ -4,6 +4,7 @@ import com.intellij.openapi.util.Key
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.util.CachedValue
 import com.intellij.psi.util.CachedValueProvider
@@ -11,6 +12,7 @@ import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.PsiModificationTracker
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
 import io.xmake.lang.xmake.analysis.description.ownership.DescriptionProjects
 import io.xmake.lang.xmake.analysis.location.storedFileOrNull
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
@@ -21,9 +23,18 @@ internal class DescriptionModel(
     val files: List<DescriptionSource>,
     val loads: List<DescriptionLoadEvent>,
     private val globalWrites: List<LuaIdentifier>,
-    private val shadowedCalls: Set<LuaFunctionCall>,
+    private val reads: Map<PsiElement, Int>,
     moduleDirectoryAdditions: List<ModuleDirectoryAddition>,
 ) {
+    private val loadsBySource = loads.filterNot { it.skippedByCycle }.groupBy { it.virtualFile }
+    private val bindingsByFile = loadsBySource.values.associate { visits ->
+        visits.first().file.psi to DescriptionBindings.merge(visits.map { it.bindings })
+    }
+
+    fun bindingsFor(file: PsiFile): DescriptionBindings = bindingsByFile[file] ?: DescriptionBindings.EMPTY
+
+    fun hasLoaded(source: VirtualFile?): Boolean = source in loadsBySource
+
     val declarations: ProjectDeclarationIndex by lazy(LazyThreadSafetyMode.PUBLICATION) {
         DeclarationIndexer.build(loads)
     }
@@ -33,26 +44,31 @@ internal class DescriptionModel(
         moduleDirectoryAdditions.flatMap { it.directories() }.asReversed().distinct()
     }
 
+    /** For a callee or a named callback, the environment at evaluation beats its source offset. */
+    fun globalWritesAt(place: PsiElement, offset: Int): Sequence<LuaIdentifier> {
+        if (offset == place.textOffset) reads[place]?.let { return writesThrough(it) }
+        return globalWritesBefore(place.storedFileOrNull()?.virtualFile, offset)
+    }
+
     /** All loads share one environment. The most recent completed write comes first. */
     fun globalWritesBefore(placeSource: VirtualFile?, offset: Int): Sequence<LuaIdentifier> {
         // Only loads that entered the file can reach an editor position. Use the earliest
         // such occurrence even when it made no calls or writes of its own.
-        val reached = loads.asSequence()
-            .filter { it.virtualFile == placeSource && !it.skippedByCycle }
-            .minOfOrNull { it.writeCountAt(offset) }
+        val reached = loadsBySource[placeSource]?.minOfOrNull { it.writeCountAt(offset) }
             ?: globalWrites.size
 
-        return globalWrites.subList(0, reached).asReversed().asSequence()
+        return writesThrough(reached)
     }
+
+    private fun writesThrough(count: Int): Sequence<LuaIdentifier> =
+        globalWrites.subList(0, count).asReversed().asSequence()
 
     companion object {
         private val KEY = Key.create<CachedValue<DescriptionModel>>("xmake.description.project")
 
         /** A repeated call site remains a builtin candidate if any load used it as one. */
-        fun isAlwaysShadowed(call: LuaFunctionCall): Boolean {
-            val model = forPlace(call) ?: return false
-            return call in model.shadowedCalls && model.loads.none { call in it.builtinCallsInPreorder }
-        }
+        fun isAlwaysShadowed(call: LuaFunctionCall): Boolean =
+            (forPlace(call)?.bindingsFor(call.containingFile) ?: DescriptionBindings.EMPTY).isShadowed(call)
 
         fun forPlace(place: PsiElement): DescriptionModel? {
             val file = place.storedFileOrNull() ?: return null
@@ -84,11 +100,14 @@ internal data class GlobalWriteCheckpoint(
     fun appliesAt(offset: Int): Boolean = visibleFrom <= offset && (visibleUntil == null || offset < visibleUntil)
 }
 
+/** The parent occurrence, not just the parent file, determines the inherited namespace. */
+internal class DescriptionInclude(val parent: DescriptionLoadEvent, val call: LuaFunctionCall)
+
 /** One load, including a skipped cycle. Loading the same source again creates a new occurrence. */
 internal class DescriptionLoadEvent(
     val file: DescriptionSource,
-    /** A dynamic namespace on the include path makes the inherited namespace unknown. */
-    val namespacePath: List<String>?,
+    val includedBy: DescriptionInclude?,
+    val bindings: DescriptionBindings,
     /** A recursive include records the edge without entering the file again. */
     val skippedByCycle: Boolean,
     /** Declaration indexing visits a call before its arguments and callbacks within this load. */

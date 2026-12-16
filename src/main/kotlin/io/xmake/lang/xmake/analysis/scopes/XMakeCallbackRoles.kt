@@ -2,14 +2,14 @@ package io.xmake.lang.xmake.analysis.scopes
 
 import com.intellij.openapi.project.Project
 import com.intellij.psi.util.PsiTreeUtil
-import io.xmake.lang.lua.analysis.LuaNameVisibility
 import io.xmake.lang.lua.analysis.calls.LuaCallbackContextResolver
 import io.xmake.lang.lua.analysis.calls.isDirectGlobalCall
 import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.lua.psi.shape.argumentCall
-import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
+import io.xmake.lang.xmake.analysis.calls.ConfigurationEntryCallParser
+import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
 import io.xmake.lang.xmake.analysis.lookup.CrossDomainVisibleInterfaces
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
@@ -40,15 +40,19 @@ internal sealed interface XMakeCallbackRole {
 
 internal object XMakeCallbackRoles {
 
-    fun of(functionBody: LuaFunctionBody, scopeKinds: Collection<String>): XMakeCallbackRole {
+    fun of(
+        functionBody: LuaFunctionBody,
+        scopeKinds: Collection<String>,
+        bindings: DescriptionBindings = functionBody.containingFile.descriptionBindings(),
+    ): XMakeCallbackRole {
         val directCall = functionBody.argumentCall()
         if (directCall != null) {
-            directRole(directCall, functionBody, scopeKinds)?.let { return it }
+            directRole(directCall, functionBody, scopeKinds, bindings)?.let { return it }
         }
-        tableHookRole(functionBody, scopeKinds)?.let { return it }
+        tableHookRole(functionBody, scopeKinds, bindings)?.let { return it }
         if (directCall == null) {
             val recovered = recoveredDirectCall(functionBody)
-            if (recovered != null) directRole(recovered, functionBody, scopeKinds)?.let { return it }
+            if (recovered != null) directRole(recovered, functionBody, scopeKinds, bindings)?.let { return it }
         }
         return XMakeCallbackRole.PlainFunction(directCall)
     }
@@ -73,8 +77,9 @@ internal object XMakeCallbackRoles {
         call: LuaFunctionCall,
         functionBody: LuaFunctionBody,
         scopeKinds: Collection<String>,
+        bindings: DescriptionBindings,
     ): XMakeCallbackRole? {
-        if (!call.isXMakeCallCandidate()) return null
+        if (!bindings.isUnshadowedCandidate(call)) return null
         val callee = call.calleeName ?: return null
         val scopeCall = DescriptionScopeCallClassifier.classify(callee, scopeKinds)
         if (scopeCall is DescriptionScopeCall.ConfigurationEntry || scopeCall == DescriptionScopeCall.NamespaceEntry) {
@@ -105,6 +110,7 @@ internal object XMakeCallbackRoles {
     private fun tableHookRole(
         functionBody: LuaFunctionBody,
         scopeKinds: Collection<String>,
+        bindings: DescriptionBindings,
     ): XMakeCallbackRole? {
         val fields = TableFields.around(functionBody) ?: return null
         val field = fields.holding(functionBody) ?: return null
@@ -113,7 +119,7 @@ internal object XMakeCallbackRoles {
         val argument = fields.callArgument() ?: return null
         if (argument.position != 1) return null
         val call = argument.call
-        if (!call.isXMakeCallCandidate()) return null
+        if (!bindings.isUnshadowedCandidate(call)) return null
         val callee = call.calleeName ?: return null
         val entry = ConfigurationEntryCallParser.parse(callee, call, scopeKinds) ?: return null
         if (!entry.opensScope || entry.bodyShape != XMakeConfigurationEntryCall.BodyShape.TABLE) return null
@@ -152,9 +158,9 @@ internal object XMakeCallbackRoles {
             .mapTo(linkedSetOf()) { it.name }
 }
 
+/** The caller has already checked that this call can only refer to a builtin. */
 internal fun LuaFunctionCall.registersScript(): Boolean {
     val callee = calledFunction ?: return false
     return !LuaIdentifierRoles.isMemberName(callee) &&
-        isScriptRegistration(callee.name) &&
-        LuaNameVisibility.resolveBinding(callee) == null
+        isScriptRegistration(callee.name)
 }

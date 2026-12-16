@@ -245,6 +245,42 @@ class DescriptionCallDispatchTest : XMakeTestCase() {
         assertEquals(listOf("first"), XMakeDeclarations.declarationSites(file).map { it.key.name })
     }
 
+    fun testNestedSameNameReplacesTheCapturedLocalOnlyAfterTheFirstCall() {
+        val file = configureXMakeLua(
+            """
+            local function build()
+                first = 1
+                function build() second = 2 end
+            end
+            build()
+            build()
+            local a, b = first, second
+            """.trimIndent(),
+        )
+        assertReadsWrite(file, "first")
+        assertReadsWrite(file, "second")
+        val (declaration, _, first, second) = identifiers(file, "build")
+        assertEquals(ReferenceTarget.Declaration(declaration), IdentifierReferenceQuery.resolve(first))
+        assertEquals(ReferenceTarget.Declaration(declaration), IdentifierReferenceQuery.resolve(second))
+    }
+
+    fun testFunctionAssignmentsKeepTheirSlotsAndIgnoreMemberTargets() {
+        val file = configureXMakeLua(
+            """
+            local obj = {}
+            local left, right = function() unused = 1 end, function() chosen = 1 end
+            obj.slot, last = function() member = 1 end, (function() grouped = 1 end)
+            right()
+            last()
+            local a, b, c, d = unused, chosen, member, grouped
+            """.trimIndent(),
+        )
+        assertReadsWrite(file, "chosen")
+        assertReadsWrite(file, "grouped")
+        assertNull(IdentifierReferenceQuery.resolve(identifiers(file, "unused").last()))
+        assertNull(IdentifierReferenceQuery.resolve(identifiers(file, "member").last()))
+    }
+
     private fun assertReadsWrite(file: PsiFile, name: String) {
         val (write, read) = identifiers(file, name)
         assertEquals(name, ReferenceTarget.Declaration(write), IdentifierReferenceQuery.resolve(read))

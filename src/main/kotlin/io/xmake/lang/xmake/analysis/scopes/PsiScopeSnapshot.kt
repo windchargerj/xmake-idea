@@ -9,6 +9,8 @@ import com.intellij.psi.SmartPointerManager
 import com.intellij.psi.SmartPsiElementPointer
 import com.intellij.psi.util.CachedValueProvider
 import com.intellij.psi.util.CachedValuesManager
+import com.intellij.psi.util.PsiModificationTracker
+import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
 import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.scopes.model.DomainRegion
@@ -27,16 +29,30 @@ internal class PsiScopeSnapshot(
 internal fun <T> PsiElement.withScopeSnapshot(query: (PsiFile, PsiScopeSnapshot) -> T): T =
     ReadAction.computeBlocking<T, RuntimeException> {
         val file = this as? PsiFile ?: containingFile ?: error("Element has no containing file")
-        val snapshot = CachedValuesManager.getCachedValue(file) {
-            CachedValueProvider.Result.create(
-                XMakePsiDomainInterpreter.interpret(file, projectScopeKinds(file)),
-                file,
-                VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
-                file.project.xmakeAnalysis.catalog.apiModificationTracker,
-            )
-        }
-        query(file, snapshot)
+        query(file, file.scopeRegions().snapshot)
     }
+
+// Cache only the structural pass here. Following a caller must never ask for its resolved snapshot.
+internal fun PsiFile.scopeRegions(): ScopeRegions =
+    CachedValuesManager.getCachedValue(this) {
+        CachedValueProvider.Result.create(
+            XMakePsiDomainInterpreter.collectRegions(this, projectScopeKinds(this), descriptionBindings()),
+            this,
+            PsiModificationTracker.MODIFICATION_COUNT,
+            VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
+            project.xmakeAnalysis.catalog.apiModificationTracker,
+        )
+    }
+
+internal fun PsiFile.descriptionBindings(): DescriptionBindings =
+    if (virtualFile == null) DescriptionBindings.EMPTY else project.xmakeAnalysis.descriptionBindings(this)
+
+/** A declaration belongs to one load. The editor projection combines all visits to this PSI. */
+internal fun PsiFile.scopesFor(bindings: DescriptionBindings): FileScope {
+    val shared = scopeRegions()
+    if (shared.bindings == bindings) return shared.snapshot.fileScope
+    return XMakePsiDomainInterpreter.interpret(this, projectScopeKinds(this), bindings).fileScope
+}
 
 /** All execution regions and diagnostics in this file, independent of a query position. */
 internal fun PsiFile.xmakeScopes(): FileScope =

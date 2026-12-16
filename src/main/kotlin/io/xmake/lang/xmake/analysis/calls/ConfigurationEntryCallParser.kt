@@ -1,4 +1,4 @@
-package io.xmake.lang.xmake.analysis.scopes
+package io.xmake.lang.xmake.analysis.calls
 
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentKind
