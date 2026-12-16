@@ -11,13 +11,13 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
+import com.intellij.testFramework.TrustedProjectsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.XMAKE_APIS_FIXTURE_V3_1_2_NAME
 import io.xmake.lang.xmake.catalog.CatalogRevision
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
-import io.xmake.lang.xmake.catalog.XMakeCatalogListener
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.lang.xmake.catalog.XMakeEngineListener
 import io.xmake.lang.xmake.catalog.api.XMakeApiName
@@ -103,12 +103,21 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         }
     }
 
+    private fun withInitiallyUntrustedProject(test: () -> Unit) {
+        val wasTrusted = TrustedProjects.isProjectTrusted(project)
+        TrustedProjectsTestUtil.withTrustedProjectsCheckEnabled {
+            try {
+                TrustedProjects.setProjectTrusted(project, false)
+                assertFalse(TrustedProjects.isProjectTrusted(project))
+                test()
+            } finally {
+                TrustedProjects.setProjectTrusted(project, wasTrusted)
+            }
+        }
+    }
+
     fun testAnUntrustedProjectDoesNotQueueADumpUntilTrusted() {
-        val property = TrustedProjects.TRUST_HEADLESS_DISABLED_PROPERTY
-        val previous = System.setProperty(property, "false")
-        try {
-            TrustedProjects.setProjectTrusted(project, false)
-            assertFalse(TrustedProjects.isProjectTrusted(project))
+        withInitiallyUntrustedProject {
             val requests = source.refreshesAskedForCount
 
             installProjectCatalog()
@@ -119,9 +128,6 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
 
             TrustedProjects.setProjectTrusted(project, true)
             assertEquals(requests + 1, source.refreshesAskedForCount)
-        } finally {
-            if (previous == null) System.clearProperty(property) else System.setProperty(property, previous)
-            TrustedProjects.setProjectTrusted(project, true)
         }
     }
 
@@ -129,10 +135,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
      *  no attempt is recorded. Trusted, the refresh runs and stops where this project has no
      *  xmake selected, which is that failure and no dump either. */
     fun testAnUntrustedProjectRunsNoDumpAndTrustStartsTheRefresh() {
-        val property = TrustedProjects.TRUST_HEADLESS_DISABLED_PROPERTY
-        val previous = System.setProperty(property, "false")
-        try {
-            TrustedProjects.setProjectTrusted(project, false)
+        withInitiallyUntrustedProject {
             assertTrue(source.apiCatalog() is CatalogSnapshot.Unavailable)
             source.requestRefresh()
             PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
@@ -154,9 +157,6 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
                 source.lastRefreshResult(),
             )
             assertEquals(0, source.dumpsRunCount)
-        } finally {
-            if (previous == null) System.clearProperty(property) else System.setProperty(property, previous)
-            TrustedProjects.setProjectTrusted(project, true)
         }
     }
 
@@ -436,7 +436,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
 
     fun testAsksAgainOnEveryChange() {
         // The test framework keeps the project, and with it its services, between the tests of a class.
-        io.xmake.project.XMakeSettings.getInstance(project).catalogRefreshTrigger(XMakeCatalogRefreshTrigger.EVERY_CHANGE)
+        XMakeSettings.getInstance(project).catalogRefreshTrigger(XMakeCatalogRefreshTrigger.EVERY_CHANGE)
 
         XMakeInfoChange.entries.forEach { change ->
             project.messageBus.syncPublisher(XMakeInfoManager.TOPIC).cachesChanged(change)
@@ -457,7 +457,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
     }
 
     fun testAsksAgainWithoutFollowingAnXmakeLuaChangeWhenToldSo() {
-        io.xmake.project.XMakeSettings.getInstance(project).catalogRefreshTrigger(XMakeCatalogRefreshTrigger.EXCEPT_SCRIPT_CHANGES)
+        XMakeSettings.getInstance(project).catalogRefreshTrigger(XMakeCatalogRefreshTrigger.EXCEPT_SCRIPT_CHANGES)
 
         project.messageBus.syncPublisher(XMakeInfoManager.TOPIC).cachesChanged(XMakeInfoChange.PROJECT_SCRIPT)
 
@@ -516,7 +516,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         runs.addConfiguration(settings)
         try {
             runs.selectedConfiguration = settings
-            targets.setActiveTarget(XMakeBuildProfileExecutionTarget(project, first))
+            targets.activeTarget = XMakeBuildProfileExecutionTarget(project, first)
             assertEquals(first, project.xmakeProfileSelection.profile)
             source.requestRefresh()
             awaitRefreshSettled()
@@ -530,7 +530,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
             val late = source.nextApiGeneration()
             val requests = source.refreshesAskedForCount
 
-            targets.setActiveTarget(XMakeBuildProfileExecutionTarget(project, edited))
+            targets.activeTarget = XMakeBuildProfileExecutionTarget(project, edited)
             assertEquals(edited, project.xmakeProfileSelection.profile)
             assertTrue(source.refreshesAskedForCount > requests)
             assertTrue(source.apiCatalog() is CatalogSnapshot.Unavailable)
@@ -550,7 +550,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         } finally {
             runs.selectedConfiguration = original
             runs.removeConfiguration(settings)
-            targets.setActiveTarget(originalTarget)
+            targets.activeTarget = originalTarget
         }
     }
 
@@ -599,7 +599,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         assertFalse(local.copy(selection = selected).allowHostFallback)
         val ssh = Toolkit(host = ToolkitHost(ToolkitHostType.SSH, "dev@host:22"), path = "/bin/xmake")
         val remote = XMakeCommandEnvironment(ssh, "/remote/\u0000", "/config")
-            .runtimeContext(selected, RemotePathMapper { null })
+            .runtimeContext(selected) { null }
         assertNull(remote.localProjectDirectory)
         assertFalse(remote.allowHostFallback)
     }
@@ -795,7 +795,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
      *  nothing is told to no one. */
     fun testAnotherCatalogAnswerIsToldThroughThePort() {
         var told = 0
-        source.addCatalogListener(XMakeCatalogListener { told++ })
+        source.addCatalogListener { told++ }
 
         assertTrue(source.recordApiSuccess(source.nextApiGeneration(), XMakeApis(xmakeVersion = "xmake v3.1.2+")))
         assertEquals(1, told)
