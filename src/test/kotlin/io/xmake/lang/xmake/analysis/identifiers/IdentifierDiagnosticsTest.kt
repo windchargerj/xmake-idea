@@ -4,9 +4,9 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.analysis.validation.IdentifierValidationIssue
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.names.classification.NameResolutionIssue
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticKind
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticSeverity
+import io.xmake.lang.xmake.analysis.names.classification.NameResolutionIssue
 
 class IdentifierDiagnosticsTest : XMakeTestCase() {
 
@@ -21,11 +21,11 @@ class IdentifierDiagnosticsTest : XMakeTestCase() {
             fallback.containingFile,
             LuaIdentifier::class.java
         ).first { it.name == "source" }
+        val facts = IdentifierFacts.forElement(fallback)
+        assertEquals(NameResolutionIssue.UNRESOLVED_VARIABLE, facts.nameIssue)
         val diagnostic = IdentifierDiagnostics.diagnostics(
             fallback,
-            identifierFacts(
-                nameIssue = NameResolutionIssue.UNRESOLVED_VARIABLE
-            ),
+            facts,
             IdentifierValidationIssue(
                 message = "Invalid source usage",
                 availableScopes = emptyList(),
@@ -43,7 +43,7 @@ class IdentifierDiagnosticsTest : XMakeTestCase() {
         val fallback = identifierAtCaret("local copy = val<caret>ue")
         val diagnostic = IdentifierDiagnostics.diagnostics(
             fallback,
-            identifierFacts(),
+            IdentifierFacts.forElement(fallback),
             IdentifierValidationIssue(
                 message = "Invalid value",
                 availableScopes = emptyList()
@@ -61,7 +61,7 @@ class IdentifierDiagnosticsTest : XMakeTestCase() {
 
         val diagnostic = IdentifierDiagnostics.diagnostics(
             fallback,
-            identifierFacts(),
+            IdentifierFacts.forElement(fallback),
             IdentifierValidationIssue(
                 message = "Invalid stale source",
                 availableScopes = emptyList(),
@@ -81,14 +81,14 @@ class IdentifierDiagnosticsTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        assertTrue(IdentifierDiagnostics.diagnostics(element, identifierFacts(), null).isEmpty())
+        assertTrue(IdentifierDiagnostics.diagnostics(element, IdentifierFacts.forElement(element), null).isEmpty())
     }
 
     fun testUnresolvedVariableMapsExactKindAndMessage() {
         val element = identifierAtCaret("local copy = val<caret>ue")
         val diagnostic = IdentifierDiagnostics.diagnostics(
             element,
-            identifierFacts(nameIssue = NameResolutionIssue.UNRESOLVED_VARIABLE),
+            IdentifierFacts.forElement(element),
             null
         ).single()
 
@@ -100,20 +100,11 @@ class IdentifierDiagnosticsTest : XMakeTestCase() {
         val element = identifierAtCaret("set_miss<caret>ing()")
         val diagnostic = IdentifierDiagnostics.diagnostics(
             element,
-            identifierFacts(nameIssue = NameResolutionIssue.UNRESOLVED_FUNCTION),
+            IdentifierFacts.forElement(element),
             null
         ).single()
 
         assertEquals(XMakeDiagnosticKind.UNRESOLVED_FUNCTION, diagnostic.kind)
         assertEquals("Unresolved function 'set_missing'", diagnostic.message)
     }
-
-    private fun identifierFacts(
-        nameIssue: NameResolutionIssue? = null
-    ): IdentifierFacts =
-        IdentifierFacts(
-            classificationKind = null,
-            nameIssue = nameIssue,
-            call = null
-        )
 }

@@ -6,17 +6,18 @@ import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.xmake.lang.lua.analysis.validation.IdentifierValidationIssue
 import io.xmake.lang.lua.analysis.validation.LuaLabelValidation
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.lua.psi.LuaIdentifierRoles
-import io.xmake.lang.xmake.analysis.names.classification.CallClassification
+import io.xmake.lang.xmake.analysis.names.classification.IdentifierKind
+import io.xmake.lang.xmake.analysis.names.classification.LuaIdentifierKind
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 
-/** Where the checks on one identifier are chosen: Lua's own rule for a label and for the name
- *  after `goto`, xmake's for a function call and for the key of a scope table. */
+/** Reuse the role and call context chosen during classification. */
 internal object IdentifierValidation {
 
     @RequiresReadLock
     fun validate(
         element: LuaIdentifier,
-        call: CallClassification?
+        classificationKind: IdentifierKind?,
+        plainApiCallContext: ApiLookupView?,
     ): IdentifierValidationIssue? {
         ApplicationManager.getApplication().assertReadAccessAllowed()
         ProgressManager.checkCanceled()
@@ -28,11 +29,10 @@ internal object IdentifierValidation {
         val file = element.containingFile ?: return null
         if (!file.isValid || file.project !== project) return null
 
-        return when {
-            LuaIdentifierRoles.isGotoLabelReference(element) || LuaIdentifierRoles.isLabel(element) ->
-                LuaLabelValidation.validate(element)
-            LuaIdentifierRoles.isFunctionCall(element) -> XMakeApiCallValidation.validate(element, call)
-            else -> XMakeApiCallValidation.validateScopeTableKey(element)
+        return when (classificationKind) {
+            LuaIdentifierKind.LABEL -> LuaLabelValidation.validate(element)
+            LuaIdentifierKind.TABLE_KEY -> XMakeApiCallValidation.validateScopeTableKey(element)
+            else -> plainApiCallContext?.let { XMakeApiCallValidation.validate(element, it) }
         }
     }
 }

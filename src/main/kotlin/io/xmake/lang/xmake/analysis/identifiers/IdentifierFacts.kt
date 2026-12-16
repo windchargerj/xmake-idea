@@ -9,22 +9,26 @@ import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.PsiModificationTracker
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.names.classification.CallClassification
+import io.xmake.lang.xmake.analysis.names.classification.IdentifierClassification
 import io.xmake.lang.xmake.analysis.names.classification.IdentifierKind
 import io.xmake.lang.xmake.analysis.names.classification.NameResolutionIssue
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 
 internal data class IdentifierFacts(
-    val classificationKind: IdentifierKind?,
-    /** A reportable name lookup failure. Null also covers insufficient information. */
-    val nameIssue: NameResolutionIssue? = null,
-    val call: CallClassification? = null
+    private val classification: IdentifierClassification?,
+    /** Only unshadowed plain calls need API validation. The scope value retains no PSI. */
+    val plainApiCallContext: ApiLookupView? = null,
 ) {
-    init {
-        check(nameIssue == null || classificationKind == null) {
-            "IdentifierFacts requires classificationKind to be null when a name issue is reported: " +
-                "nameIssue=$nameIssue, classificationKind=$classificationKind"
+    val call: CallClassification? get() = classification as? CallClassification
+    val nameIssue: NameResolutionIssue? get() = classification as? NameResolutionIssue
+
+    val classificationKind: IdentifierKind?
+        get() = when (classification) {
+            is IdentifierKind -> classification
+            is CallClassification -> classification.kind.takeIf { classification.isFromStablePsi }
+            is NameResolutionIssue, null -> null
         }
-    }
 
     companion object {
         private val CACHE_KEY = Key.create<CachedValue<IdentifierFacts>>("xmake.identifier.facts")

@@ -3,18 +3,10 @@ package io.xmake.lang.xmake.analysis.validation.identifier
 import io.xmake.lang.lua.analysis.validation.IdentifierValidationIssue
 import io.xmake.lang.lua.analysis.validation.IdentifierValidationSeverity
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.xmake.analysis.lookup.ApiContextualAvailability
 import io.xmake.lang.xmake.analysis.lookup.ApiContextualAvailability.Availability
-import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
-import io.xmake.lang.xmake.analysis.names.VisibleSymbolResolver
-import io.xmake.lang.xmake.analysis.names.classification.CallClassification
-import io.xmake.lang.xmake.analysis.names.classification.IdentifierKind
-import io.xmake.lang.xmake.analysis.names.classification.LuaIdentifierKind
-import io.xmake.lang.xmake.analysis.names.classification.XMakeCallKind
 import io.xmake.lang.xmake.analysis.names.isUnqualifiedApi
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
-import io.xmake.lang.xmake.analysis.scopes.LookupContext
 import io.xmake.lang.xmake.analysis.scopes.ScopeTable
 import io.xmake.lang.xmake.analysis.scopes.domainState
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
@@ -27,34 +19,10 @@ import io.xmake.lang.xmake.language.XMakeFile
 
 internal object XMakeApiCallValidation {
 
-    fun validate(
-        element: LuaIdentifier,
-        call: CallClassification?
-    ): IdentifierValidationIssue? {
-        if (call?.isFromStablePsi == true && call.kind in callsOutsidePlainApiLookup) return null
+    fun validate(element: LuaIdentifier, context: ApiLookupView): IdentifierValidationIssue? {
         if (element.containingFile?.let(::shouldSkipDescriptionChecks) == true) return null
-
-        val context = LookupContext.forIdentifier(element)
-        if (LuaIdentifierRoles.isMemberName(element) || hasNonApiBinding(element, context)) return null
-
         return scopeStructureIssue(element) ?: apiAvailabilityIssue(element, context)
     }
-
-    // An overlay FUNCTION_CALL may still name a restricted API.
-    private val callsOutsidePlainApiLookup = setOf<IdentifierKind>(
-        LuaIdentifierKind.FUNCTION_CALL,
-        XMakeCallKind.MODULE_CALL,
-        XMakeCallKind.INSTANCE_METHOD
-    )
-
-    private fun hasNonApiBinding(
-        element: LuaIdentifier,
-        apiContext: ApiLookupView,
-    ): Boolean =
-        when (VisibleSymbolResolver.resolve(element, apiContext)) {
-            null, is VisibleSymbol.BuiltinApi -> false
-            else -> true
-        }
 
     private fun scopeStructureIssue(element: LuaIdentifier): IdentifierValidationIssue? {
         val issue = element.domainState().issues
@@ -85,9 +53,10 @@ internal object XMakeApiCallValidation {
             )
         }
 
-        val file = element.containingFile as? XMakeFile
-        if (file != null && api.imports.isImportedReceiver(file, name, element)) return null
         if (apiModels.isEmpty()) return null
+        // Script lookup already considered receiver bindings. Other callers can share an imported name.
+        val file = element.containingFile as? XMakeFile
+        if (!apiContext.hasScriptScope && file != null && api.imports.isImportedReceiver(file, name, element)) return null
         if (apiModels.any { ApiContextualAvailability.availabilityOf(it, apiContext) == Availability.UNKNOWN }) return null
 
         // A global with unknown registration may still be available through the interpreter.

@@ -13,8 +13,8 @@ import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaStatement
-import io.xmake.lang.xmake.analysis.names.classification.IdentifierKind
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnostic
+import io.xmake.lang.xmake.analysis.names.classification.IdentifierKind
 import io.xmake.lang.xmake.analysis.validation.identifier.IdentifierValidation
 
 /** The editor-facing semantics of one identifier, computed once for both its diagnostics and
@@ -40,18 +40,18 @@ internal object IdentifierSemanticQuery {
         if (!file.isValid || file.project !== project) return null
 
         val facts = IdentifierFacts.forElement(element)
-        val validationIssue = IdentifierValidation.validate(element, facts.call)
+        val validationIssue = IdentifierValidation.validate(element, facts.classificationKind, facts.plainApiCallContext)
+        if (validationIssue == null && facts.nameIssue == null) {
+            return IdentifierSemanticView(emptyList(), facts.classificationKind)
+        }
+
         val syntaxErrors = syntaxErrorsOf(file)
         val diagnostics = when {
             syntaxErrors.hasRecoveryBefore(element.textRange.startOffset) -> emptyList()
             validationIssue == null && element.isInStatementWithSyntaxError(syntaxErrors) -> emptyList()
             else -> IdentifierDiagnostics.diagnostics(element, facts, validationIssue)
         }
-
-        return IdentifierSemanticView(
-            diagnostics = diagnostics,
-            classification = facts.classificationKind.takeIf { validationIssue == null },
-        )
+        return IdentifierSemanticView(diagnostics, classification = null)
     }
 
     // The annotator visits every identifier. Scan the file once per PSI revision.

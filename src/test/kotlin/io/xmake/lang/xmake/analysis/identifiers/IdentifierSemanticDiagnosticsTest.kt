@@ -6,7 +6,6 @@ import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnostic
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticKind
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticSeverity
-import io.xmake.lang.xmake.analysis.validation.identifier.IdentifierValidation
 import java.util.concurrent.TimeUnit
 
 class IdentifierSemanticDiagnosticsTest : XMakeTestCase() {
@@ -147,11 +146,11 @@ class IdentifierSemanticDiagnosticsTest : XMakeTestCase() {
         assertTrue(diagnosticsOf(labelIdentifier).isEmpty())
     }
 
-    fun testValidationAnalyzerAndDiagnosticQueryRequireCallerReadAccess() {
+    fun testReferenceAndSemanticQueriesRequireCallerReadAccess() {
         val identifier = identifierAtCaret("set_<caret>project(\"demo\")")
 
-        val analyzerFailure = AppExecutorUtil.getAppExecutorService().submit<Any> {
-            runCatching { IdentifierValidation.validate(identifier, null) }.exceptionOrNull()
+        val referenceFailure = AppExecutorUtil.getAppExecutorService().submit<Any> {
+            runCatching { IdentifierReferenceQuery.resolve(identifier) }.exceptionOrNull()
                 ?: "no failure"
         }.get(30, TimeUnit.SECONDS)
         val queryFailure = AppExecutorUtil.getAppExecutorService().submit<Any> {
@@ -159,16 +158,18 @@ class IdentifierSemanticDiagnosticsTest : XMakeTestCase() {
                 ?: "no failure"
         }.get(30, TimeUnit.SECONDS)
 
-        assertTrue(analyzerFailure.toString(), analyzerFailure is AssertionError)
+        assertTrue(referenceFailure.toString(), referenceFailure is AssertionError)
         assertTrue(queryFailure.toString(), queryFailure is AssertionError)
     }
 
-    fun testInvalidatedIdentifierProducesNoValidationOrDiagnostics() {
+    fun testInvalidatedIdentifierHasNoReferenceOrSemanticView() {
         val identifier = identifierAtCaret("set_<caret>project(\"demo\")")
+        assertNotNull(IdentifierSemanticQuery.view(identifier))
+        assertNotNull(IdentifierReferenceQuery.resolve(identifier))
         configureXMakeLua("target(\"demo\")")
 
         assertFalse(identifier.isValid)
-        assertNull(IdentifierValidation.validate(identifier, null))
+        assertNull(IdentifierReferenceQuery.resolve(identifier))
         assertNull(IdentifierSemanticQuery.view(identifier))
     }
 }
