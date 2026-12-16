@@ -16,56 +16,62 @@
  */
 package io.xmake.utils
 
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 /** The trigger of one request lane that answers the newest request only: the requests
- *  conflate in a channel, so a burst of them becomes one answer of the last one, and a
+ *  conflate, so a burst of them becomes one answer of the last one, and a
  *  request made while an answer runs is answered next, once that answer ends.
  *  [debounce] holds every answer back until [debounce] has passed without a new request. */
-@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+@OptIn(FlowPreview::class)
 internal class LatestRequests<K : Any>(
     scope: CoroutineScope,
     debounce: Duration = Duration.ZERO,
     private val answer: suspend (K) -> Unit,
 ) : (K) -> Unit {
-    private val requests = Channel<K>(Channel.CONFLATED)
-    private val outstanding = AtomicBoolean()
+    // Two requests with the same key (including Unit) are still distinct refreshes.
+    private class Request<K>(val key: K)
+
+    private val latest = MutableStateFlow<Request<K>?>(null)
 
     private val lane = scope.launch {
-        val arrivals = requests.consumeAsFlow()
+        val arrivals = latest.filterNotNull()
         (if (debounce > Duration.ZERO) arrivals.debounce(debounce) else arrivals).collect { request ->
             try {
-                answer(request)
+                answer(request.key)
+            } catch (cancelled: CancellationException) {
+                // An aborted command must not disable future refreshes.
+                if (!currentCoroutineContext().isActive) throw cancelled
             } finally {
-                // A request that came in meanwhile waits in the channel: the flag stays up for it.
-                outstanding.set(false)
-                if (!requests.isEmpty) outstanding.set(true)
+                // A newer request may already be waiting inside debounce.
+                latest.compareAndSet(request, null)
             }
         }
-    }
+    }.also { job -> job.invokeOnCompletion { latest.value = null } }
 
     /** Asks for [request]; the newest one wins. */
     override fun invoke(request: K) {
-        requests.trySend(request)
-        outstanding.set(true)
+        latest.value = Request(request)
+        if (!lane.isActive) latest.value = null
     }
 
     /** Whether a request was asked for and is not answered yet. */
     val isOutstanding: Boolean
-        get() = outstanding.get()
+        get() = latest.value != null
 
     /** Ends the lane; a request arriving afterwards answers nothing. */
     fun cancel() {
-        requests.close()
         lane.cancel()
     }
 }

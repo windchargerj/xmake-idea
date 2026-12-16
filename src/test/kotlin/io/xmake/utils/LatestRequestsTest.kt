@@ -23,6 +23,44 @@ class LatestRequestsTest : TestCase() {
     /** A lane scope of the test's own; each test ends by cancelling its lane. */
     private val laneScope = CoroutineScope(Job() + Dispatchers.Default)
 
+    fun testAnImmediateAnswerAndALateRequestAfterDisposalLeaveNothingPending() {
+        val answers = mutableListOf<Int>()
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        try {
+            val lane = scope.runLatestAfterCurrent<Int> { answers += it }
+            lane(1)
+            assertFalse(lane.isOutstanding)
+            lane.cancel()
+            lane(2)
+            assertFalse(lane.isOutstanding)
+            assertEquals(listOf(1), answers)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    fun testAnAbortedRefreshDoesNotDropTheNextRequestForTheSameKey() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val abort = CompletableDeferred<Unit>()
+        val retried = CompletableDeferred<Unit>()
+        val lane = laneScope.runLatestAfterCurrent<Unit> {
+            if (started.complete(Unit)) {
+                abort.await()
+                throw CancellationException("command aborted")
+            }
+            retried.complete(Unit)
+        }
+        try {
+            lane(Unit)
+            withTimeout(5_000) { started.await() }
+            lane(Unit)
+            abort.complete(Unit)
+            withTimeout(5_000) { retried.await() }
+        } finally {
+            lane.cancel()
+        }
+    }
+
     fun testABurstDuringOneAnswerBecomesOneFurtherAnswer() {
         runBlocking {
             val firstEntered = CompletableDeferred<Unit>()
@@ -70,6 +108,7 @@ class LatestRequestsTest : TestCase() {
             gates[0].complete(Unit)
 
             assertNull("the next answer started before the debounce passed", withTimeoutOrNull(150) { entered.receive() })
+            assertTrue("the next request is still debouncing", lane.isOutstanding)
             assertEquals(2, withTimeout(5_000) { entered.receive() })
             gates[1].complete(Unit)
             lane.cancel()
