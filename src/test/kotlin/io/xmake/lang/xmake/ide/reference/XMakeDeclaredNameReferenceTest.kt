@@ -5,6 +5,7 @@ import com.intellij.psi.PsiReference
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
+import io.xmake.lang.lua.psi.LuaString
 
 /** A string that names something the project declares, `add_deps("core")`, refers to the call
  *  that declares it. */
@@ -115,6 +116,31 @@ class XMakeDeclaredNameReferenceTest : XMakeTestCase() {
         )
 
         assertEquals("\"fast\"", declaration(reference)?.text)
+    }
+
+    fun testArrayDependenciesResolveInTheActiveConfigurationEvenWithTheSameName() = code {
+        """
+        target("core")
+        option("core")
+        option("feature")
+            add_deps({"core"})
+        target("app")
+            add_deps("other", {"core", ["label"] = "core"}, {configs = {"core"}})
+            add_options({"core"})
+        """
+    }.editor {
+        val names = PsiTreeUtil.findChildrenOfType(file, LuaString::class.java)
+            .filter { it.text == "\"core\"" }
+            .sortedBy { it.textOffset }
+        val (target, option) = names
+        val (optionDep, targetDep, label, config, addedOption) = names.drop(2).map {
+            file.findReferenceAt(it.textOffset + 1)
+        }
+        assertSame(option, optionDep?.resolve())
+        assertSame(target, targetDep?.resolve())
+        assertNull(label)
+        assertNull(config)
+        assertSame(option, addedOption?.resolve())
     }
 
     fun testAnOptionARuleAndAPackageNameReferToTheirDeclarations() {

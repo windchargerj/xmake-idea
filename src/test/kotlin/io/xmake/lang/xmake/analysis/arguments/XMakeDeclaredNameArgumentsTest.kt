@@ -1,40 +1,34 @@
 package io.xmake.lang.xmake.analysis.arguments
 
-import io.xmake.lang.xmake.description.scope.XMakeDeclaredNameArguments
-
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class XMakeDeclaredNameArgumentsTest {
 
     @Test
-    fun requireConfsNamesPackagesOnlyAtTheFirstTopLevelPosition() {
-        assertEquals("package", XMakeDeclaredNameArguments.entryKeywordOf("add_requireconfs", null))
-        assertTrue(XMakeDeclaredNameArguments.isTopLevelNameAt("add_requireconfs", 0))
-        assertFalse(XMakeDeclaredNameArguments.isTopLevelNameAt("add_requireconfs", 1))
-        assertEquals(ArgumentRole.NONE, ArgumentRoles.roleAt("add_requireconfs", 1))
+    fun fixedNameApisKeepTheirKindAcrossAllArguments() {
+        val roles = mapOf(
+            "add_options" to ArgumentRole.OPTION_NAME,
+            "set_options" to ArgumentRole.OPTION_NAME,
+            "add_rules" to ArgumentRole.RULE_NAME,
+            "set_rules" to ArgumentRole.RULE_NAME,
+            "add_packages" to ArgumentRole.PACKAGE_NAME,
+            "add_requires" to ArgumentRole.PACKAGE_NAME,
+            "add_requireconfs" to ArgumentRole.PACKAGE_NAME,
+        )
+        for ((api, role) in roles) {
+            for (position in 0..2) {
+                assertEquals("$api at $position", role, ArgumentRoles.roleAt(api, position, "target"))
+            }
+        }
     }
 
     @Test
-    fun requireConfsAcceptsNamesFromTheFirstArray() {
-        assertTrue(XMakeDeclaredNameArguments.isArrayNameAt("add_requireconfs", 0))
-        assertFalse(XMakeDeclaredNameArguments.isArrayNameAt("add_requireconfs", 1))
-    }
-
-    @Test
-    fun requiresNamesEveryVariadicPositionDirectlyOrInsideAnArray() {
-        assertTrue(XMakeDeclaredNameArguments.isTopLevelNameAt("add_requires", 2))
-        assertTrue(XMakeDeclaredNameArguments.isArrayNameAt("add_requires", 0))
-    }
-
-    @Test
-    fun depsFollowTheScopeTheyAreWrittenIn() {
-        assertEquals("option", XMakeDeclaredNameArguments.entryKeywordOf("add_deps", "option"))
-        assertNull(XMakeDeclaredNameArguments.entryKeywordOf("add_deps", null))
-        assertNull(XMakeDeclaredNameArguments.entryKeywordOf("set_kind", null))
-        assertFalse(XMakeDeclaredNameArguments.apis.contains("set_kind"))
+    fun laterDependenciesStillUseTheEnclosingKind() {
+        assertEquals(ArgumentRole.TARGET_NAME, ArgumentRoles.roleAt("add_deps", 1, "target"))
+        assertEquals(ArgumentRole.OPTION_NAME, ArgumentRoles.roleAt("add_deps", 1, "option"))
+        assertEquals(ArgumentRole.RULE_NAME, ArgumentRoles.roleAt("add_deps", 1, "rule"))
+        assertEquals(ArgumentRole.PACKAGE_NAME, ArgumentRoles.roleAt("add_deps", 1, "package"))
+        assertEquals(ArgumentRole.NONE, ArgumentRoles.roleAt("add_deps", 1))
     }
 }

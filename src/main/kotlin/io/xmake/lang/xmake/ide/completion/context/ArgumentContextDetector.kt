@@ -12,11 +12,13 @@ import io.xmake.lang.xmake.analysis.arguments.ArgumentRole
 import io.xmake.lang.xmake.analysis.arguments.ArgumentRoles
 import io.xmake.lang.xmake.analysis.arguments.firstInvocation
 import io.xmake.lang.xmake.analysis.arguments.resolveArgumentCallForCompletion
+import io.xmake.lang.xmake.analysis.calls.declaredNameValues
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.scopes.ScopeTable
 import io.xmake.lang.xmake.analysis.scopes.TableFields
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.description.scope.ScopeTableKeys
+import io.xmake.lang.xmake.description.scope.XMakeDeclaredNameArguments
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
 import io.xmake.lang.xmake.ide.completion.site.CompletionSite
 
@@ -35,13 +37,22 @@ internal class ArgumentContextDetector(private val site: CompletionSite) {
         ) ?: return null
         val fields = TableFields.around(leaf)
         val table = fields?.callArgument()
+        // In a mixed table, only the positional strings are names.
+        if (fields != null && token?.literal == true && args.calledFunction?.name in XMakeDeclaredNameArguments.apis) {
+            val call = args.resolveArgumentCallForCompletion { site.completionView } ?: return null
+            if (args.declaredNameValues().any { it.textRange == token.node.textRange }) {
+                return argumentValue(call, token, args.ordinalAt(token.node, offset))
+            }
+            if (table?.args !== args) return null
+            return optionTableContext(fields, call, token, arrayValue = null)
+        }
+
         if (fields != null && table != null && table.args === args) {
             if (table.position == 1 && args.firstInvocation != null) {
                 val scope = ScopeTable.forCompletion(leaf, offset)
                 if (scope != null) return scopeTableContext(scope, token)
             }
 
-            // A table without keyed fields can be an array of values or an options table.
             val call = args.resolveArgumentCallForCompletion { site.completionView } ?: return null
             val arrayValue = if (token != null && fields.keyedFields.isEmpty()) {
                 argumentValue(call, token, table.position)

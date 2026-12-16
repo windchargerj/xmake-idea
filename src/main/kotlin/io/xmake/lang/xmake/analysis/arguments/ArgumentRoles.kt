@@ -77,11 +77,8 @@ object ArgumentRoles {
 
     /** The enclosing scope determines which declarations add_deps can reference. */
     fun roleAt(calleeName: String, ordinal: Int, scopeName: String? = null): ArgumentRole {
-        val entryKeyword = XMakeDeclaredNameArguments.entryKeywordOf(calleeName, scopeName)
-        if (entryKeyword != null) {
-            val isNameSlot = XMakeDeclaredNameArguments.isTopLevelNameAt(calleeName, ordinal) ||
-                XMakeDeclaredNameArguments.isArrayNameAt(calleeName, ordinal)
-            if (isNameSlot) return ArgumentRole.forDeclaration(entryKeyword) ?: ArgumentRole.NONE
+        XMakeDeclaredNameArguments.entryKeywordOf(calleeName, scopeName)?.let { kind ->
+            return ArgumentRole.forDeclaration(kind) ?: ArgumentRole.NONE
         }
         val rule = propertyOf(calleeName)?.let(propertyRules::get)
         if (rule != null) return rule.roleAt(ordinal)

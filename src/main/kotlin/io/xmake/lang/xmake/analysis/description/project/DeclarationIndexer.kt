@@ -8,8 +8,8 @@ import io.xmake.lang.lua.psi.LuaBlock
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaString
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
-import io.xmake.lang.lua.psi.shape.LuaStaticTableConstructors
 import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
+import io.xmake.lang.xmake.analysis.calls.declaredNameValues
 import io.xmake.lang.xmake.analysis.description.project.ProjectDeclarationIndex.ReferenceOccurrence
 import io.xmake.lang.xmake.analysis.description.project.ProjectDeclarationIndex.ScopedReference
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationKey
@@ -52,7 +52,7 @@ internal object DeclarationIndexer {
                 }
                 in referenceApis -> {
                     val view = scopes.viewAt(occurrence)
-                    for (string in referenceStringsOf(call, api)) {
+                    for (string in referenceStringsOf(call)) {
                         val lookups = view?.let { referenceLookups(api, string, it) }.orEmpty()
                         references += PendingReference(load, string, lookups)
                     }
@@ -144,7 +144,7 @@ internal object DeclarationIndexer {
     internal fun localLookupsFor(string: LuaString): List<NameLookup>? {
         val call = PsiTreeUtil.getParentOfType(string, LuaFunctionCall::class.java, false) ?: return null
         val api = call.calleeName ?: return null
-        if (api !in referenceApis || referenceStringsOf(call, api).none { it === string }) return null
+        if (api !in referenceApis || referenceStringsOf(call).none { it === string }) return null
         if (call.isUnreachable() || !DescriptionModel.mayCallXMakeBuiltin(call)) return null
         return referenceLookups(api, string, LookupContext.at(call)).ifEmpty { null }
     }
@@ -184,20 +184,6 @@ internal object DeclarationIndexer {
         }
     }
 
-    private fun referenceStringsOf(call: LuaFunctionCall, api: String): List<LuaString> = buildList {
-        for ((index, argument) in call.arguments.withIndex()) {
-            if (!XMakeDeclaredNameArguments.isTopLevelNameAt(api, index) &&
-                !XMakeDeclaredNameArguments.isArrayNameAt(api, index)
-            ) continue
-
-            val direct = exactUnescapedString(argument)
-            if (direct != null) {
-                add(direct)
-                continue
-            }
-            // Only positional strings name objects. Keyed fields hold configuration.
-            val table = LuaStaticTableConstructors.table(argument) ?: continue
-            addAll(LuaStaticTableConstructors.positionalStringExpressions(table).orEmpty())
-        }
-    }
+    private fun referenceStringsOf(call: LuaFunctionCall): List<LuaString> =
+        call.firstArgumentList?.declaredNameValues().orEmpty().mapNotNull(::exactUnescapedString)
 }

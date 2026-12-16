@@ -260,6 +260,48 @@ class XMakeDeclaredNameRenameTest : XMakeTestCase() {
         }
     }
 
+    fun testRenamingAnOptionDependencyInAnArrayLeavesTargetAndOptionDataAlone() = code {
+        """
+        target("core")
+        option("core")
+        option("feature")
+            add_deps({"co<caret>re"}, {note = "core"})
+        target("app")
+            add_deps({"core"})
+            add_options("other", {"core"})
+        """
+    }.editor {
+        renameAtCaret("base").documentIs(
+            """
+            target("core")
+            option("base")
+            option("feature")
+                add_deps({"base"}, {note = "core"})
+            target("app")
+                add_deps({"core"})
+                add_options("other", {"base"})
+            """
+        )
+    }
+
+    fun testRenamingALaterRequireConfChangesThePackageAndLeavesItsConfigAlone() = code {
+        """
+        package("codec")
+        package_end()
+        add_requires({"codec"})
+        add_requireconfs("other", {"co<caret>dec"}, {configs = {label = "codec"}})
+        """
+    }.editor {
+        renameAtCaret("decoder").documentIs(
+            """
+            package("decoder")
+            package_end()
+            add_requires({"decoder"})
+            add_requireconfs("other", {"decoder"}, {configs = {label = "codec"}})
+            """
+        )
+    }
+
     fun testTheQuotesANameIsWrittenInStayAsTheyAre() {
         val scenario = code {
             file("sub/xmake.lua", "target('core') target_end()")

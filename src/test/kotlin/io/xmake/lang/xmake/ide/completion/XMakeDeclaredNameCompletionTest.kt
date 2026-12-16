@@ -159,6 +159,42 @@ class XMakeDeclaredNameCompletionTest : XMakeTestCase() {
         }
     }
 
+    fun testPositionalOptionDependenciesCompleteEvenBesideKeyedFields() = code {
+        """
+        target("fast_target")
+        option("fast_debug")
+        option("fast_release")
+        option("feature")
+            add_deps("other", {"fast_<caret>", note = "fast_debug"})
+        """
+    }.completion {
+        shows("fast_debug", "fast_release")
+        hides("fast_target")
+    }
+
+    fun testAStringKeyedOptionDoesNotOfferDependencyNames() = code {
+        """
+        target("fast_debug")
+        target("fast_release")
+        target("app")
+            add_deps("other", {["note"] = "fast_<caret>"})
+        """
+    }.completion {
+        hides("fast_debug", "fast_release")
+    }
+
+    fun testRequireConfsCompletesPackagesAfterTheFirstArgument() = code {
+        """
+        package("local_png")
+        package_end()
+        package("local_zip")
+        package_end()
+        add_requireconfs("first", {"local_<caret>"}, {configs = {shared = true}})
+        """
+    }.completion {
+        shows("local_png", "local_zip")
+    }
+
     fun testHelperUsesTheCallingOptionsDependencies() {
         code {
             """

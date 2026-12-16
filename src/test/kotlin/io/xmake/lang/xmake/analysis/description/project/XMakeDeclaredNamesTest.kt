@@ -182,33 +182,45 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
         assertUnresolved(mixed[1])
     }
 
-    fun testOtherNameApisAcceptArrayTablesAndRequireConfsUsesOnlyItsFirstPosition() {
+    fun testRequireConfsNamesPackagesInEveryArgumentButNotInTheTrailingOptions() {
         val file = configureXMakeLua(
             """
-            option("fast")
-            option_end()
             package("pkg")
             package_end()
             package("other")
             package_end()
-            target("app")
-                add_options({"fast"})
-                add_requireconfs("pkg", "other")
-            target_end()
-            """.trimIndent(),
+            package("extra")
+            package_end()
+            add_requireconfs("pkg", "other", {"extra"}, {configs = {label = "pkg"}})
+            """.trimIndent()
         )
+        val names = stringsWithin(callNamed(file, "add_requireconfs").single())
+        assertEquals(4, names.size)
+        for ((string, name) in names.zip(listOf("pkg", "other", "extra"))) {
+            assertResolvesTo(string, DeclarationKey("package", emptyList(), name))
+        }
+        assertFalse(XMakeDeclarations.isReferenceString(names.last()))
+        assertUnresolved(names.last())
+    }
 
-        val optionCall = callNamed(file, "add_options").single()
-        val optionName = stringsWithin(optionCall).single()
-        assertTrue(XMakeDeclarations.isReferenceString(optionName))
-        assertResolvesTo(optionName, DeclarationKey("option", emptyList(), "fast"))
-
-        val requireConfs = stringsWithin(callNamed(file, "add_requireconfs").single())
-        assertEquals(2, requireConfs.size)
-        assertTrue(XMakeDeclarations.isReferenceString(requireConfs[0]))
-        assertResolvesTo(requireConfs[0], DeclarationKey("package", emptyList(), "pkg"))
-        assertFalse(XMakeDeclarations.isReferenceString(requireConfs[1]))
-        assertUnresolved(requireConfs[1])
+    fun testNumericFieldsNameDependenciesUnlessTheTableIsOptionsOrExpansionIsDisabled() {
+        val file = configureXMakeLua(
+            """
+            target("lib")
+            target("app")
+                add_deps({[1] = "lib"})
+                add_deps({[2] = "lib"})
+                add_deps({[2] = "lib"}, "other")
+                add_deps("lib", {"lib"}, {expand = false})
+            """.trimIndent()
+        )
+        val (indexed, options, beforeLast, locked) = addDepsCalls(file).map(::stringsWithin)
+        val lib = DeclarationKey("target", emptyList(), "lib")
+        assertResolvesTo(indexed.single(), lib)
+        assertFalse(XMakeDeclarations.isReferenceString(options.single()))
+        assertResolvesTo(beforeLast.first(), lib)
+        assertResolvesTo(locked.first(), lib)
+        assertFalse(XMakeDeclarations.isReferenceString(locked.last()))
     }
 
     fun testDeadBranchesAndIncludesInUncalledFunctionsDoNotContribute() {
