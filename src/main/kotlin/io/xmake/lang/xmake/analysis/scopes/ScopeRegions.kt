@@ -44,7 +44,8 @@ internal class ScopeRegions(
 }
 
 /** Owned by a single file walk. Each branch has its own open ranges. */
-internal class ScopeRegionCollector(private val file: PsiFile) : ScopeOutput() {
+internal class ScopeRegionCollector(private val file: PsiFile) {
+    val entryInputs = mutableMapOf<LuaStatement, DescriptionScopeFlow>()
     private val fileIdentity = file.semanticFileIdentity()
     private val fileLength = file.textLength
     private val regions = mutableListOf<DomainRegion>()
@@ -82,8 +83,8 @@ internal class ScopeRegionCollector(private val file: PsiFile) : ScopeOutput() {
             val (start, state) = open.removeLast()
             // A join exactly at EOF is still a queryable position for completion.
             if (start == end && end != fileLength) return
-            val region = add(start, end, state.lookupView(), state.evidence)
-            if (state.inheritsCaller) callerDependent[region] = state
+            val region = add(start, end, state.lookupView, state.evidence)
+            if (state.inheritedFrom != null) callerDependent[region] = state
         }
     }
 
@@ -104,9 +105,14 @@ internal class ScopeRegionCollector(private val file: PsiFile) : ScopeOutput() {
     ): DomainRegion =
         DomainRegion(fileIdentity.toSemanticLocation(start, end), view, evidence).also { regions += it }
 
-    fun localFunction(body: LuaFunctionBody, block: PsiElement) {
+    fun localFunction(body: LuaFunctionBody, block: PsiElement, initial: DescriptionScopeFlow, definition: ApiLookupView) {
+        val range = body.textRange
         functions += body
-        scripts += PsiScriptContextRegion.from(body.textRange, block)
+        scripts += PsiScriptContextRegion.from(range, block)
+        // The definition is only a fallback for completion. Calls here depend on this function
+        // until an entry in the body supplies a different environment.
+        val region = add(range.startOffset, range.endOffset, definition)
+        callerDependent[region] = initial
     }
 
     fun script(range: TextRange, block: PsiElement, view: ApiLookupView) {

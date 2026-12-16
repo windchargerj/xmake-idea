@@ -27,81 +27,36 @@ import io.xmake.lang.xmake.analysis.scopes.model.ExecutionScope
 internal class FunctionScopePropagation(private val structure: ScopeRegions) {
     private val fileLength = structure.file.textLength
 
+    private val callingScopes by lazy(LazyThreadSafetyMode.PUBLICATION) { resolveCallingScopes() }
+
     fun resolveRegions(): List<DomainRegion> {
-        if (structure.functions.isEmpty()) return structure.regions
-        return buildList {
-            for (region in structure.regions) {
-                val branches = structure.callerDependent[region]
-                add(if (branches == null) region else resolveBranches(region, branches))
+        if (structure.callerDependent.isEmpty()) return structure.regions
+        return structure.regions.map { region ->
+            val flow = structure.callerDependent[region] ?: return@map region
+            val view = flow.resolve(region.lookupView)
+            if (view is ApiLookupView.UnknownCallers) {
+                region.copy(lookupView = view, evidenceSource = DomainEvidenceSource.UNKNOWN)
+            } else {
+                region.copy(lookupView = view)
             }
-            structure.functions.mapTo(this) { function -> functionRegion(function, knownScopes(function)) }
         }
     }
 
-    fun argumentViews(): Map<LuaStatement, ApiLookupView> = structure.entryInputs.mapValues { (statement, input) ->
-        input.viewAt(statement.textOffset)
-    }
+    fun argumentViews(): Map<LuaStatement, ApiLookupView> =
+        structure.entryInputs.mapValues { (_, input) -> input.resolve(input.lookupView) }
 
-    private fun resolveBranches(region: DomainRegion, branches: DescriptionScopeFlow): DomainRegion {
-        val view = branches.viewAt(requireNotNull(region.rangeStartOffset))
-        val evidence = if (view is ApiLookupView.UnknownCallers) DomainEvidenceSource.UNKNOWN else region.evidenceSource
-        return region.copy(lookupView = view, evidenceSource = evidence)
-    }
-
-    private fun functionRegion(function: LuaFunctionBody, callingScopes: Set<ExecutionScope>?): DomainRegion {
-        val range = function.textRange
-        val view = if (callingScopes == null) {
-            val definition = innermostRegionAt(range.startOffset) ?: structure.regions.first()
-            ApiLookupView.UnknownCallers(definition.lookupView.primary)
-        } else {
-            ApiLookupView.Callers(callingScopes.sortedWith(scopeOrder))
-        }
-        val evidence = if (callingScopes == null) DomainEvidenceSource.UNKNOWN else DomainEvidenceSource.PARSED
-        return DomainRegion(
-            location = structure.fileIdentity.toSemanticLocation(range.startOffset, range.endOffset),
-            lookupView = view,
-            evidenceSource = evidence,
-        )
-    }
-
-    private fun DescriptionScopeFlow.viewAt(offset: Int): ApiLookupView {
-        if (!inheritsCaller) return lookupView()
-        val inherited = enclosingFunction(offset)?.let(::knownScopes)
-            ?: return ApiLookupView.UnknownCallers(lookupView().primary)
-        return lookupFromCallers(inherited)
-    }
-
-    private fun knownScopes(body: LuaFunctionBody): Set<ExecutionScope>? =
-        when (val result = resolved.getValue(body)) {
-            is CallingScopes.Known -> result.scopes
-            CallingScopes.Unknown -> null
-            CallingScopes.Pending -> error("Unresolved caller after propagation")
-        }
-
-    private val resolved by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        resolveCallingScopes(reachableCallers())
+    private fun DescriptionScopeFlow.resolve(definition: ApiLookupView): ApiLookupView {
+        val body = inheritedFrom ?: return definition
+        val callers = callingScopes[body] ?: return ApiLookupView.UnknownCallers(definition.primary)
+        val scopes = callers.flatMapTo(mutableSetOf()) { scopesFor(it) }
+        return ApiLookupView.Callers(scopes.sortedWith(scopeOrder))
     }
 
     /** Classify each reference once, before propagating scopes through recursive calls. */
     private sealed interface Caller {
         data class InScopes(val scopes: List<ExecutionScope>) : Caller
-        data class InFunction(val body: LuaFunctionBody, val branches: DescriptionScopeFlow? = null) : Caller
+        data class InFunction(val body: LuaFunctionBody, val flow: DescriptionScopeFlow) : Caller
         data object Unknown : Caller
-    }
-
-    // Cross-file recursion belongs to the same fixed point. Read structural regions only.
-    private fun reachableCallers(): Map<LuaFunctionBody, List<Caller>> {
-        val callers = mutableMapOf<LuaFunctionBody, List<Caller>>()
-        val pending = ArrayDeque(structure.functions)
-        while (pending.isNotEmpty()) {
-            ProgressManager.checkCanceled()
-            val body = pending.removeFirst()
-            if (body in callers) continue
-            val sites = inFile(body.containingFile).callersByBody[body] ?: listOf(Caller.Unknown)
-            callers[body] = sites
-            for (site in sites) if (site is Caller.InFunction) pending += site.body
-        }
-        return callers
     }
 
     private fun inFile(source: PsiFile): FunctionScopePropagation =
@@ -109,7 +64,7 @@ internal class FunctionScopePropagation(private val structure: ScopeRegions) {
 
     // Shared by all files that reach one of these functions. Looking up a site only reads
     // the other file's structural ranges, never its callers.
-    private val callersByBody by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    private val callersByBody: Map<LuaFunctionBody, Set<Caller>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         val byWrite = mutableMapOf<LuaIdentifier, LuaFunctionBody>()
         val sites = structure.functions.associateWith { body ->
             ProgressManager.checkCanceled()
@@ -136,7 +91,7 @@ internal class FunctionScopePropagation(private val structure: ScopeRegions) {
                 true
             }
         }
-        sites.mapValues { it.value.toList() }
+        sites
     }
 
     private fun LuaIdentifier.untracedSource(): LuaIdentifier? {
@@ -169,115 +124,83 @@ internal class FunctionScopePropagation(private val structure: ScopeRegions) {
 
     private fun argumentCaller(call: LuaFunctionCall, index: Int): Caller {
         if (index < 0) return Caller.Unknown
-        val offset = call.textRange.startOffset
         // Passing a function to an arbitrary Lua replacement proves no execution environment.
         if (!structure.bindings.isUnshadowedCandidate(call)) return Caller.Unknown
-        val entry = call.calleeName?.let { ConfigurationEntryCallParser.parse(it, call, structure.scopeKinds) }
-        val scopes = innermostRegionAt(offset)?.lookupView?.possibleScopes ?: return Caller.Unknown
-        if (scopes.all { it.isScript }) return callerAt(call)
-        val roots = scopes.map { it.root }.distinct()
-        return when {
-            entry != null && entry.opensScope && index == 1 ->
-                Caller.InScopes(roots.map { ExecutionScope.Configuration(setOf(entry.scopeKind), it) })
-            call.registersScript() -> Caller.InScopes(roots.map { ExecutionScope.Script(it) })
-            else -> callerAt(call)
+        val view = innermostRegionAt(call.textRange.startOffset)?.lookupView ?: return Caller.Unknown
+        if (view.allScopes { it.isScript }) return callerAt(call)
+        val roots = view.possibleScopes.map { it.root }.distinct()
+        if (index == 1) {
+            val entry = call.calleeName?.let { ConfigurationEntryCallParser.parse(it, call, structure.scopeKinds) }
+            if (entry != null && entry.opensScope) {
+                return Caller.InScopes(roots.map { ExecutionScope.Configuration(setOf(entry.scopeKind), it) })
+            }
         }
+        if (call.registersScript()) return Caller.InScopes(roots.map { ExecutionScope.Script(it) })
+        return callerAt(call)
     }
 
     private fun callerAt(call: LuaFunctionCall): Caller {
-        val offset = call.textRange.startOffset
-        val enclosing = enclosingFunction(offset)
-        structure.entryInputs.forArgument(call)?.let { input ->
-            if (input.inheritsCaller && enclosing != null) return Caller.InFunction(enclosing, input)
-            return Caller.InScopes(input.lookupView().possibleScopes)
+        val flow = structure.entryInputs.forArgument(call) ?: run {
+            val region = innermostRegionAt(call.textRange.startOffset) ?: return Caller.Unknown
+            structure.callerDependent[region] ?: return Caller.InScopes(region.lookupView.possibleScopes)
         }
-        val region = innermostRegionAt(offset) ?: return Caller.Unknown
-        val start = region.rangeStartOffset
-        if (enclosing != null) {
-            if (start == null || start <= enclosing.textRange.startOffset) return Caller.InFunction(enclosing)
-            // A conditional entry overrides the caller's scope only on paths that execute it.
-            structure.callerDependent[region]?.let { return Caller.InFunction(enclosing, it) }
-        }
-        return Caller.InScopes(region.lookupView.possibleScopes)
+        val body = flow.inheritedFrom ?: return Caller.InScopes(flow.lookupView.possibleScopes)
+        return Caller.InFunction(body, flow)
     }
-
-    private fun enclosingFunction(offset: Int): LuaFunctionBody? =
-        structure.functions.lastOrNull { it.textRange.contains(offset) }
 
     private fun innermostRegionAt(offset: Int): DomainRegion? =
         DomainRegionSelection.innermostAt(structure.regions, offset, fileLength)
 
-    // A recursive edge can be pending while other callers still contribute evidence.
-    // An unknown caller, once found, prevents a definite result.
-    private sealed interface CallingScopes {
-        data object Pending : CallingScopes
-        data object Unknown : CallingScopes
-        data class Known(val scopes: Set<ExecutionScope>) : CallingScopes
-    }
+    private data class Call(val callee: LuaFunctionBody, val flow: DescriptionScopeFlow)
 
-    private fun resolveCallingScopes(callers: Map<LuaFunctionBody, List<Caller>>): Map<LuaFunctionBody, CallingScopes> {
-        val scopes = mutableMapOf<LuaFunctionBody, CallingScopes>()
-        val dependents = mutableMapOf<LuaFunctionBody, MutableSet<LuaFunctionBody>>()
-        for ((function, sites) in callers) {
-            scopes[function] = CallingScopes.Pending
-            for (site in sites) if (site is Caller.InFunction) {
-                dependents.getOrPut(site.body) { mutableSetOf() } += function
-            }
+    /** Follow callers across files using only structural regions. Each new (function, scope)
+     *  reaches its callees once, even if the call graph contains a cycle. */
+    private fun resolveCallingScopes(): Map<LuaFunctionBody, Set<ExecutionScope>> {
+        val scopes = mutableMapOf<LuaFunctionBody, MutableSet<ExecutionScope>>()
+        val calls = mutableMapOf<LuaFunctionBody, MutableList<Call>>()
+        val pending = ArrayDeque<Pair<LuaFunctionBody, ExecutionScope>>()
+        val unknown = ArrayDeque<LuaFunctionBody>()
+
+        fun record(body: LuaFunctionBody, scope: ExecutionScope) {
+            if (scopes.getValue(body).add(scope)) pending.addLast(body to scope)
         }
 
-        // Only a change at a caller can change its callees. Coalesce pending updates
-        // when several paths enter the same recursive component.
-        val pending = ArrayDeque(callers.keys)
-        val queued = callers.keys.toMutableSet()
-        fun scheduleDependents(function: LuaFunctionBody) {
-            for (dependent in dependents[function].orEmpty()) {
-                if (queued.add(dependent)) pending += dependent
-            }
-        }
-        fun propagate() {
-            while (pending.isNotEmpty()) {
-                ProgressManager.checkCanceled()
-                val function = pending.removeFirst()
-                queued.remove(function)
-                val previous = scopes.getValue(function)
-                if (previous == CallingScopes.Unknown) continue
-                val next = collectScopes(callers.getValue(function), scopes)
-                if (previous == next) continue
-                scopes[function] = next
-                scheduleDependents(function)
-            }
-        }
-
-        propagate()
-        // Recursion with no reachable caller is unknown, even if a callee also has a known caller.
-        for (function in callers.keys) {
-            if (scopes[function] != CallingScopes.Pending) continue
-            scopes[function] = CallingScopes.Unknown
-            scheduleDependents(function)
-        }
-        propagate()
-        return scopes
-    }
-
-    private fun collectScopes(
-        callers: List<Caller>,
-        scopes: Map<LuaFunctionBody, CallingScopes>,
-    ): CallingScopes {
-        val result = linkedSetOf<ExecutionScope>()
-        for (caller in callers) {
-            when (caller) {
-                is Caller.InScopes -> result += caller.scopes
-                is Caller.InFunction -> when (val inherited = scopes.getValue(caller.body)) {
-                    CallingScopes.Unknown -> return CallingScopes.Unknown
-                    CallingScopes.Pending -> continue
-                    is CallingScopes.Known -> {
-                        val view = caller.branches?.lookupFromCallers(inherited.scopes)
-                        result += view?.possibleScopes ?: inherited.scopes
+        // Discover the graph backwards from this file. Direct calls seed the forward pass.
+        val functions = ArrayDeque(structure.functions)
+        while (functions.isNotEmpty()) {
+            ProgressManager.checkCanceled()
+            val body = functions.removeFirst()
+            if (body in scopes) continue
+            scopes[body] = mutableSetOf()
+            for (caller in inFile(body.containingFile).callersByBody[body].orEmpty()) {
+                when (caller) {
+                    is Caller.InScopes -> for (scope in caller.scopes) record(body, scope)
+                    is Caller.InFunction -> {
+                        calls.getOrPut(caller.body) { mutableListOf() } += Call(body, caller.flow)
+                        functions += caller.body
                     }
+                    Caller.Unknown -> unknown += body
                 }
-                Caller.Unknown -> return CallingScopes.Unknown
             }
         }
-        return if (result.isEmpty()) CallingScopes.Pending else CallingScopes.Known(result)
+
+        while (pending.isNotEmpty()) {
+            ProgressManager.checkCanceled()
+            val (body, scope) = pending.removeFirst()
+            for (call in calls[body].orEmpty()) {
+                for (next in call.flow.scopesFor(scope)) record(call.callee, next)
+            }
+        }
+
+        // Only now is an empty set conclusive (e.g. recursion without an outside caller).
+        // One unknown caller invalidates a callee even if another caller supplied a scope.
+        for ((body, known) in scopes) if (known.isEmpty()) unknown += body
+        while (unknown.isNotEmpty()) {
+            ProgressManager.checkCanceled()
+            val body = unknown.removeFirst()
+            if (scopes.remove(body) == null) continue
+            for (call in calls[body].orEmpty()) unknown += call.callee
+        }
+        return scopes
     }
 }

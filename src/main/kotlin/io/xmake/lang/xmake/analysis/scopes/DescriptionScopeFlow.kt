@@ -1,5 +1,6 @@
 package io.xmake.lang.xmake.analysis.scopes
 
+import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.scopes.model.DomainEvidenceSource
 import io.xmake.lang.xmake.analysis.scopes.model.DomainRoot
@@ -12,6 +13,7 @@ import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
 internal class DescriptionScopeFlow private constructor(
     private val paths: Set<Path>,
     private val preferredRoot: DomainRoot,
+    private val owner: LuaFunctionBody? = null,
 ) {
     private data class Path(
         val scope: ExecutionScope,
@@ -41,14 +43,39 @@ internal class DescriptionScopeFlow private constructor(
         private const val MAX_PATHS = 32
 
         val global = DescriptionScopeFlow(setOf(Path(ExecutionScope.Description())), DomainRoot.Global)
+
         /** Start an execution with the caller's resolved roots. Source offsets and saved
          *  ranges belong to the caller and cannot be reused in this block. */
-        fun atEntry(view: ApiLookupView): DescriptionScopeFlow {
+        fun atEntry(view: ApiLookupView): DescriptionScopeFlow? {
+            if (view.possibleScopes.isEmpty()) return null
             val paths = view.possibleScopes.mapTo(linkedSetOf()) { scope ->
                 val root = Path(ExecutionScope.Description(scope.root))
                 if (scope.isConfiguration) Path(scope, parent = root) else root
             }
-            return DescriptionScopeFlow(paths, view.primary.root)
+            return mergePaths(paths, view.primary.root)
+        }
+
+        private fun mergePaths(
+            paths: Set<Path>,
+            preferredRoot: DomainRoot,
+            owner: LuaFunctionBody? = null,
+        ): DescriptionScopeFlow {
+            if (paths.size == 1) return DescriptionScopeFlow(paths, paths.single().root, owner)
+
+            // Replacing a configuration never restores its predecessor. Merge configurations
+            // with the same saved parent before counting independent namespace stacks.
+            val (configurations, descriptions) = paths.partition { it.scope.isConfiguration }
+            val joined = descriptions.toMutableSet()
+            for ((parent, group) in configurations.groupBy { requireNotNull(it.parent) }) {
+                joined += group.singleOrNull() ?: combineConfigurations(group, parent)
+            }
+            if (joined.size > MAX_PATHS) return DescriptionScopeFlow(summarize(joined), DomainRoot.Unknown, owner)
+
+            // Prefer a surviving enclosing namespace independently of branch order.
+            var root = preferredRoot
+            while (root is DomainRoot.Namespace && joined.none { it.root == root }) root = root.parent
+            if (joined.none { it.root == root }) root = joined.minBy { it.root.sortKey() }.root
+            return DescriptionScopeFlow(joined, root, owner)
         }
 
         private val unknownRoot = Path(ExecutionScope.Description(DomainRoot.Unknown))
@@ -56,24 +83,23 @@ internal class DescriptionScopeFlow private constructor(
             ExecutionScope.Configuration(emptySet(), DomainRoot.Unknown), parent = unknownRoot
         )
 
-        private fun summarize(paths: Collection<Path>): DescriptionScopeFlow {
-            val summary = buildSet {
-                if (paths.any { it.inheritsCaller }) add(unknownRoot.copy(inheritsCaller = true))
-                if (paths.any { it.scope.isDescription && !it.inheritsCaller }) add(unknownRoot)
-                val configurations = paths.filter { it.scope.isConfiguration }
-                if (configurations.isNotEmpty()) {
-                    add(combineConfigurations(configurations, unknownRoot))
-                }
-            }
-            return DescriptionScopeFlow(summary, DomainRoot.Unknown)
+        private fun summarize(paths: Collection<Path>): Set<Path> = buildSet {
+            if (paths.any { it.inheritsCaller }) add(unknownRoot.copy(inheritsCaller = true))
+            if (paths.any { it.scope.isDescription && !it.inheritsCaller }) add(unknownRoot)
+            val configurations = paths.filter { it.scope.isConfiguration }
+            if (configurations.isNotEmpty()) add(combineConfigurations(configurations, unknownRoot))
         }
 
         private fun combinedScope(
             configurations: List<ExecutionScope.Configuration>,
             root: DomainRoot,
         ): ExecutionScope.Configuration {
-            val kinds = configurations.map { it.possibleKinds }
-            val possible = if (kinds.any { it.isEmpty() }) emptySet() else kinds.flatten().toSet()
+            // An empty kind set means any configuration, so it absorbs every known kind.
+            val possible = if (configurations.any { it.possibleKinds.isEmpty() }) {
+                emptySet()
+            } else {
+                configurations.flatMapTo(mutableSetOf()) { it.possibleKinds }
+            }
             return ExecutionScope.Configuration(possible, root)
         }
 
@@ -98,11 +124,12 @@ internal class DescriptionScopeFlow private constructor(
 
     val hasNamespace: Boolean get() = paths.any { it.root != DomainRoot.Global }
 
-    // If an entry in a function is optional, its skipped path still depends on the caller.
-    val inheritsCaller: Boolean get() = paths.any { it.inheritsCaller }
+    // A namespace saves the paths, but cannot change which function is running.
+    val inheritedFrom: LuaFunctionBody? = owner?.takeIf { paths.any { path -> path.inheritsCaller } }
 
-    fun enterFunction(): DescriptionScopeFlow = transform {
-        it.withoutConfiguration().copy(inheritsCaller = true)
+    fun enterFunction(body: LuaFunctionBody): DescriptionScopeFlow {
+        val initial = paths.mapTo(mutableSetOf()) { it.withoutConfiguration().copy(inheritsCaller = true) }
+        return DescriptionScopeFlow(initial, preferredRoot, body)
     }
 
     fun configure(entry: XMakeConfigurationEntryCall, offset: Int): DescriptionScopeFlow = transform { path ->
@@ -130,7 +157,7 @@ internal class DescriptionScopeFlow private constructor(
     fun leaveNamespace(opening: Int? = null): DescriptionScopeFlow {
         if (opening == null && paths.any { it.withoutConfiguration() == unknownRoot }) {
             // The discarded stack may restore either a description or an arbitrary configuration.
-            return DescriptionScopeFlow(setOf(unknownRoot, unknownConfiguration), DomainRoot.Unknown)
+            return DescriptionScopeFlow(setOf(unknownRoot, unknownConfiguration), DomainRoot.Unknown, owner)
         }
         return transform { path ->
             val namespace = path.withoutConfiguration()
@@ -139,6 +166,10 @@ internal class DescriptionScopeFlow private constructor(
     }
 
     private inline fun transform(change: (Path) -> Path): DescriptionScopeFlow {
+        paths.singleOrNull()?.let { path ->
+            val next = change(path)
+            return if (next == path) this else DescriptionScopeFlow(setOf(next), next.root, owner)
+        }
         var preferred: DomainRoot? = null
         val result = paths.mapTo(linkedSetOf()) { path ->
             val next = change(path)
@@ -146,62 +177,52 @@ internal class DescriptionScopeFlow private constructor(
             next
         }
         if (result == paths) return this
-        return DescriptionScopeFlow(result, requireNotNull(preferred))
+        return DescriptionScopeFlow(result, requireNotNull(preferred), owner)
     }
 
     fun join(outcomes: List<DescriptionScopeFlow>): DescriptionScopeFlow {
+        if (outcomes.isEmpty()) return this
         val alternatives = outcomes.flatMapTo(linkedSetOf()) { it.paths }
-        if (alternatives == paths) return this
-        // A replacement never restores the previous configuration. Fold repeated optional entries
-        // at the same parent immediately, but keep the path that skipped the entry.
-        val joined = buildSet {
-            val configurations = alternatives.filter { it.scope.isConfiguration }
-            alternatives.filterTo(this) { it.scope.isDescription }
-            for ((parent, group) in configurations.groupBy { requireNotNull(it.parent) }) {
-                add(group.singleOrNull() ?: combineConfigurations(group, parent))
-            }
-        }
-        if (joined.size > MAX_PATHS) return summarize(joined)
-
-        // Prefer a surviving enclosing namespace for presentation, independently of branch order.
-        var root = preferredRoot
-        while (root is DomainRoot.Namespace && joined.none { it.root == root }) root = root.parent
-        if (joined.none { it.root == root }) root = joined.minBy { it.root.sortKey() }.root
-        return DescriptionScopeFlow(joined, root)
+        return if (alternatives == paths) this else mergePaths(alternatives, preferredRoot, owner)
     }
 
     /** A saved region still encloses this state only if all paths retain its original openings. */
-    fun retains(previous: DescriptionScopeFlow, start: Int): Boolean =
-        paths.mapTo(mutableSetOf()) { it.ancestorAt(start) } == previous.paths
+    fun retains(previous: DescriptionScopeFlow, start: Int): Boolean {
+        val enclosing = previous.paths.singleOrNull()
+        if (enclosing != null) return paths.all { it.ancestorAt(start) == enclosing }
+        return paths.mapTo(mutableSetOf()) { it.ancestorAt(start) } == previous.paths
+    }
 
     fun samePaths(other: DescriptionScopeFlow): Boolean = paths == other.paths
 
-    // Join branches within each call separately. More callers can add evidence but never
-    // replace a previous caller's evidence during recursive propagation.
-    fun lookupFromCallers(callers: Set<ExecutionScope>): ApiLookupView {
-        val scopes = callers.flatMapTo(linkedSetOf()) { lookupView(it).possibleScopes }
-        return ApiLookupView.Callers(scopes.sortedWith(scopeOrder))
+    val lookupView: ApiLookupView by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val path = paths.singleOrNull()
+        if (path != null) ApiLookupView.Direct(path.scope)
+        else branchView(mergeScopes(paths.mapTo(mutableSetOf()) { it.scope }))
     }
 
-    // Consecutive statements often have exactly the same incoming flow.
-    private val directView by lazy(LazyThreadSafetyMode.PUBLICATION) { lookupView(null) }
-
-    fun lookupView(): ApiLookupView = directView
-
-    private fun lookupView(caller: ExecutionScope?): ApiLookupView {
-        val scopes = paths.mapTo(linkedSetOf()) { path ->
-            if (path.inheritsCaller && caller != null) caller else path.scope
+    // Merge branches within one invocation. Two different callers remain distinct even
+    // if their configurations have the same root.
+    fun scopesFor(caller: ExecutionScope): List<ExecutionScope> {
+        if (inheritedFrom == null) return lookupView.possibleScopes
+        if (paths.size == 1) return listOf(caller)
+        val scopes = paths.mapTo(mutableSetOf()) { path ->
+            if (path.inheritsCaller) caller else path.scope
         }
+        return mergeScopes(scopes)
+    }
+
+    private fun mergeScopes(scopes: Set<ExecutionScope>): List<ExecutionScope> {
+        if (scopes.size == 1) return scopes.toList()
         val groups = scopes.groupBy { it.root }
-        val possible = orderedRoots(groups.keys).flatMap { root ->
-            val group = groups.getValue(root)
-            val configurations = group.filterIsInstance<ExecutionScope.Configuration>()
-            buildList {
+        return buildList {
+            for (root in orderedRoots(groups.keys)) {
+                val group = groups.getValue(root)
+                val configurations = group.filterIsInstance<ExecutionScope.Configuration>()
                 if (configurations.isNotEmpty()) add(combinedScope(configurations, root))
                 group.filterNotTo(this) { it.isConfiguration }
             }
         }
-        return branchView(possible)
     }
 
     fun scriptView(): ApiLookupView =
@@ -213,7 +234,7 @@ internal class DescriptionScopeFlow private constructor(
     private fun branchView(possible: List<ExecutionScope>): ApiLookupView =
         if (possible.size == 1) ApiLookupView.Direct(possible.single()) else ApiLookupView.Branches(possible)
 
-    fun describe(): String = lookupView().possibleScopes.joinToString(" or ") { scope ->
+    fun describe(): String = lookupView.possibleScopes.joinToString(" or ") { scope ->
         when (scope) {
             is ExecutionScope.Configuration -> {
                 val kinds = scope.possibleKinds.map { it.toDescriptionKeyword() }.sorted()
