@@ -108,7 +108,8 @@
 
         <annotator language="xmake.lua" implementationClass="io.xmake.lang.xmake.ide.annotation.XMakeAnnotator"/>
         <localInspection language="xmake.lua" shortName="XMakeWhitespaceConfigurationName"
-                         displayName="Blank configuration name" groupName="XMake"
+                         bundle="messages.XMakeBundle" key="inspection.whitespace.configuration.name.display.name"
+                         groupKey="inspection.group.name"
                          enabledByDefault="true" level="WEAK WARNING"
                          implementationClass="io.xmake.lang.xmake.ide.inspection.XMakeWhitespaceConfigurationNameInspection"/>
 

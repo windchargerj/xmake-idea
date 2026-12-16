@@ -1,15 +1,32 @@
 package io.xmake.lang.xmake.ide.inspection
 
+import com.intellij.codeHighlighting.HighlightDisplayLevel
+import com.intellij.codeInspection.LocalInspectionEP
+import com.intellij.codeInspection.ex.LocalInspectionToolWrapper
 import com.intellij.lang.annotation.HighlightSeverity
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.ide.annotation.diagnostics.XMakeSemanticProblemGroup
 
 class XMakeWhitespaceConfigurationNameInspectionTest : XMakeTestCase() {
-    private val inspection = XMakeWhitespaceConfigurationNameInspection()
+    private lateinit var inspection: LocalInspectionToolWrapper
 
     override fun setUp() {
         super.setUp()
-        myFixture.enableInspections(inspection)
+        val registration = LocalInspectionEP.LOCAL_INSPECTION.extensionList.single {
+            it.shortName == "XMakeWhitespaceConfigurationName"
+        }
+        inspection = LocalInspectionToolWrapper(registration)
+        myFixture.enableInspections(inspection.tool)
+    }
+
+    fun testRegisteredInspectionHasADescriptionAndDefaultsToAWeakWarning() {
+        assertInstanceOf(inspection.tool, XMakeWhitespaceConfigurationNameInspection::class.java)
+        assertEquals("Blank configuration name", inspection.displayName)
+        assertEquals("XMake", inspection.groupDisplayName)
+        assertTrue(inspection.isEnabledByDefault)
+        assertEquals(HighlightDisplayLevel.WEAK_WARNING, inspection.defaultLevel)
+        val description = inspection.loadDescription()
+        assertTrue("Missing blank target example in $description", description?.contains("""target("  ")""") == true)
     }
 
     fun testOnlyTheSuggestionCanBeDisabled() {
@@ -34,7 +51,7 @@ class XMakeWhitespaceConfigurationNameInspectionTest : XMakeTestCase() {
             assertEquals(suggestions.toList(), warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
         }
         checkHighlights("\"  \"")
-        myFixture.disableInspections(inspection)
+        myFixture.disableInspections(inspection.tool)
         checkHighlights()
     }
 
@@ -56,7 +73,7 @@ class XMakeWhitespaceConfigurationNameInspectionTest : XMakeTestCase() {
         )
         assertEquals(listOf("\"\"", "''", "[[]]", "\"\""), suggestions())
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
-        myFixture.disableInspections(inspection)
+        myFixture.disableInspections(inspection.tool)
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.WEAK_WARNING))
     }
 
