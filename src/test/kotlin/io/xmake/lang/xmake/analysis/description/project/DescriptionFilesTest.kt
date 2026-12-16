@@ -3,9 +3,11 @@ package io.xmake.lang.xmake.analysis.description.project
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierReferenceQuery
+import io.xmake.lang.xmake.analysis.identifiers.ReferenceTarget
 
 class DescriptionFilesTest : XMakeTestCase() {
-    fun testAssignmentsInsideFunctionsAreNotGlobalsOfTheDescription() {
+    fun testUncalledFunctionsDoNotPublishTheirBodyWrites() {
         val file = myFixture.addFileToProject(
             "xmake.lua",
             """
@@ -16,8 +18,9 @@ class DescriptionFilesTest : XMakeTestCase() {
             """.trimIndent(),
         )
 
-        val globals = requireNotNull(DescriptionModel.forPlace(file)).files.single().topLevelGlobals.keys
-        assertEquals(setOf("visible", "named"), globals)
+        val model = requireNotNull(DescriptionModel.forPlace(file))
+        val writes = model.globalWritesBefore(file.virtualFile, file.textLength)
+        assertEquals(listOf("named", "visible"), writes.map { it.name }.toList())
     }
 
     fun testSameFileWritesJoinTheTimelineOnlyAfterTheStatement() {
@@ -28,14 +31,12 @@ class DescriptionFilesTest : XMakeTestCase() {
             local seen = helper
             """.trimIndent(),
         )
-        val reference = PsiTreeUtil.findChildrenOfType(root, LuaIdentifier::class.java).last { it.text == "helper" }
+        val (write, reference) = PsiTreeUtil.findChildrenOfType(root, LuaIdentifier::class.java)
+            .filter { it.text == "helper" }
 
-        val write = PsiTreeUtil.findChildrenOfType(root, LuaIdentifier::class.java).first { it.text == "helper" }
-        assertNull(DescriptionGlobals.sourceBefore(write, "helper"))
-        assertTrue(DescriptionGlobals.declarationsBefore(write).isEmpty())
-        assertEquals(root.virtualFile, DescriptionGlobals.sourceBefore(reference, "helper")?.virtualFile)
-        assertSame(write, DescriptionGlobals.declarationBefore(reference, "helper"))
-        assertEquals(listOf(write), DescriptionGlobals.declarationsBefore(reference))
+        assertTrue(DescriptionGlobals.writesBefore(write, write.textOffset).none())
+        assertEquals(listOf(write), DescriptionGlobals.writesBefore(reference, reference.textOffset).toList())
+        assertEquals(ReferenceTarget.Declaration(write), IdentifierReferenceQuery.resolve(reference))
     }
 
     fun testGlobalBeforeAnIncludeStaysVisibleToTheIncludedFile() {
@@ -49,15 +50,9 @@ class DescriptionFilesTest : XMakeTestCase() {
         )
         val sub = myFixture.addFileToProject("sub/xmake.lua", "local value = helper()")
         val reference = PsiTreeUtil.findChildrenOfType(sub, LuaIdentifier::class.java).single { it.text == "helper" }
-        val firstDeclaration = PsiTreeUtil.findChildrenOfType(root, LuaIdentifier::class.java)
-            .filter { it.text == "helper" }
-            .minBy { it.textOffset }
+        val firstDeclaration = PsiTreeUtil.findChildrenOfType(root, LuaIdentifier::class.java).first { it.text == "helper" }
 
-        assertNotNull(DescriptionGlobals.sourceBefore(reference, "helper"))
-        val declaration = DescriptionGlobals.declarationBefore(reference, "helper")
-        assertNotNull(declaration)
-        assertEquals(firstDeclaration.textOffset, declaration?.textOffset)
-        assertTrue(declaration!!.textOffset < root.text.indexOf("includes(\"sub\")"))
+        assertEquals(ReferenceTarget.Declaration(firstDeclaration), IdentifierReferenceQuery.resolve(reference))
     }
 
     fun testGlobalRedeclaredAfterAnIncludeIsWhatALaterIncludedFileSees() {
@@ -72,14 +67,9 @@ class DescriptionFilesTest : XMakeTestCase() {
             """.trimIndent(),
         )
         val reference = PsiTreeUtil.findChildrenOfType(last, LuaIdentifier::class.java).single { it.text == "helper" }
-        val secondDeclaration = PsiTreeUtil.findChildrenOfType(root, LuaIdentifier::class.java)
-            .filter { it.text == "helper" }
-            .maxBy { it.textOffset }
+        val redeclaration = PsiTreeUtil.findChildrenOfType(root, LuaIdentifier::class.java).single { it.text == "helper" }
 
-        val declaration = DescriptionGlobals.declarationBefore(reference, "helper")
-        assertNotNull(declaration)
-        assertEquals(secondDeclaration.textOffset, declaration?.textOffset)
-        assertTrue(declaration!!.textOffset > root.text.indexOf("includes(\"first\")"))
+        assertEquals(ReferenceTarget.Declaration(redeclaration), IdentifierReferenceQuery.resolve(reference))
     }
 
     /** A place in a file included twice belongs to both occurrences. A declaration reached only
@@ -94,16 +84,12 @@ class DescriptionFilesTest : XMakeTestCase() {
             includes("repeat/sub")
             """.trimIndent(),
         )
-        val references = PsiTreeUtil.findChildrenOfType(sub, LuaIdentifier::class.java).filter { it.text == "late" }
-        assertTrue("late identifiers=${references.map { it.textOffset }}", references.isNotEmpty())
-        val reference = references.single()
+        val reference = PsiTreeUtil.findChildrenOfType(sub, LuaIdentifier::class.java).single { it.text == "late" }
+        val model = requireNotNull(DescriptionModel.forPlace(root))
 
-        assertNull(DescriptionGlobals.declarationBefore(reference, "late"))
-        assertFalse(
-            DescriptionGlobals.declarationsBefore(reference)
-                .any { it.text == "late" },
-        )
-        assertTrue(root.text.indexOf("late = 1") > 0)
+        assertEquals(listOf(root, sub, sub), model.loads.map { it.file.psi })
+        assertNull(IdentifierReferenceQuery.resolve(reference))
+        assertTrue(DescriptionGlobals.writesBefore(reference, reference.textOffset).none())
     }
 
     fun testIncludesInsideACalledFunctionLoadsItsFile() {
@@ -137,7 +123,7 @@ class DescriptionFilesTest : XMakeTestCase() {
         val model = requireNotNull(DescriptionModel.forPlace(other))
 
         assertEquals(root.virtualFile, model.files.single().virtualFile)
-        assertSame(write, DescriptionGlobals.declarationBefore(reference, "shared"))
+        assertEquals(ReferenceTarget.Declaration(write), IdentifierReferenceQuery.resolve(reference))
         assertEquals(
             listOf(other, root),
             DescriptionGlobals.writesBefore(reference, reference.textOffset).map { it.containingFile }.toList(),
@@ -167,7 +153,7 @@ class DescriptionFilesTest : XMakeTestCase() {
     fun testCreatingAMissingIncludeMakesItsGlobalsAndTargetsVisibleTogether() {
         val root = myFixture.addFileToProject("xmake.lua", "includes('sub')\nlocal seen = shared")
         val reference = PsiTreeUtil.findChildrenOfType(root, LuaIdentifier::class.java).single { it.text == "shared" }
-        assertNull(DescriptionGlobals.declarationBefore(reference, "shared"))
+        assertNull(IdentifierReferenceQuery.resolve(reference))
         assertTrue(XMakeDeclarations.declarationSites(root).isEmpty())
 
         val sub = myFixture.addFileToProject("sub/xmake.lua", "shared = 1\ntarget('added')")
@@ -177,7 +163,7 @@ class DescriptionFilesTest : XMakeTestCase() {
             assertEquals(XMakeDeclarations.DeclarationKey("target", emptyList(), "added"), site.key)
             assertEquals(sub.virtualFile, site.source)
         }
-        assertSame(write, DescriptionGlobals.declarationBefore(reference, "shared"))
+        assertEquals(ReferenceTarget.Declaration(write), IdentifierReferenceQuery.resolve(reference))
     }
 
     fun testModuleSearchUsesLoadOrderAndIgnoresScriptAndUnreachableAdditions() {

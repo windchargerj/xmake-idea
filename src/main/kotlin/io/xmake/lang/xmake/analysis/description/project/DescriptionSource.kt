@@ -2,7 +2,6 @@ package io.xmake.lang.xmake.analysis.description.project
 
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
-import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.PsiManager
@@ -12,8 +11,6 @@ import io.xmake.shared.XMAKE_LUA_FILE_NAME
 
 /** Repeated loads share a source. An on-demand parse has no virtual file of its own. */
 internal class DescriptionSource private constructor(val virtualFile: VirtualFile, val psi: PsiFile) {
-    val topLevelGlobals: Map<String, PsiElement> by lazy { DescriptionGlobals.byName(psi) }
-
     companion object {
         /** Prefer editor PSI so unsaved changes participate in analysis. */
         fun read(source: VirtualFile, placeFile: PsiFile): DescriptionSource? {

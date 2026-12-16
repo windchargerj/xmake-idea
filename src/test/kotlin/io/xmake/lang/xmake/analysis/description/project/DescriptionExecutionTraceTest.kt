@@ -4,6 +4,8 @@ import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierReferenceQuery
+import io.xmake.lang.xmake.analysis.identifiers.ReferenceTarget
 
 /** Only writes and includes guaranteed to execute enter the shared description. */
 class DescriptionExecutionTraceTest : XMakeTestCase() {
@@ -18,9 +20,11 @@ class DescriptionExecutionTraceTest : XMakeTestCase() {
             """.trimIndent(),
         )
         val innerCall = identifiersNamed(root, "inner").last()
-        assertTrue(DescriptionGlobals.declarationsBefore(innerCall).isEmpty())
-        val seen = identifiersNamed(root, "outer_write").last()
-        assertEquals(listOf("inner_write", "outer_write"), DescriptionGlobals.declarationsBefore(seen).map { it.name })
+        assertTrue(DescriptionGlobals.writesBefore(innerCall, innerCall.textOffset).none())
+        val innerWrite = identifiersNamed(root, "inner_write").single()
+        val (outerWrite, seen) = identifiersNamed(root, "outer_write")
+        assertEquals(listOf(outerWrite, innerWrite), DescriptionGlobals.writesBefore(seen, seen.textOffset).toList())
+        assertEquals(ReferenceTarget.Declaration(outerWrite), IdentifierReferenceQuery.resolve(seen))
     }
 
     fun testARecursiveIncludeSkipsOnlyTheActiveLoadAndRepeatsSiblingEffects() {
@@ -35,14 +39,13 @@ class DescriptionExecutionTraceTest : XMakeTestCase() {
         )
         val childWrite = identifiersNamed(child, "shared").single()
         val (rootWrite, seen) = identifiersNamed(root, "shared")
-        assertNull(DescriptionGlobals.declarationBefore(childWrite, "shared"))
-        assertSame(childWrite, DescriptionGlobals.declarationBefore(rootWrite, "shared"))
+        assertTrue(DescriptionGlobals.writesBefore(childWrite, childWrite.textOffset).none())
+        assertEquals(listOf(childWrite), DescriptionGlobals.writesBefore(rootWrite, rootWrite.textOffset).toList())
         assertEquals(
             listOf(childWrite, rootWrite, childWrite),
             DescriptionGlobals.writesBefore(seen, seen.textOffset).toList(),
         )
-        assertEquals(child.virtualFile, DescriptionGlobals.sourceBefore(seen, "shared")?.virtualFile)
-        assertSame(childWrite, DescriptionGlobals.declarationBefore(seen, "shared"))
+        assertEquals(ReferenceTarget.Declaration(childWrite), IdentifierReferenceQuery.resolve(seen))
     }
 
     fun testRepeatedLoadsWithoutCallsOrWritesStillUseTheFirstEntry() {
@@ -58,9 +61,9 @@ class DescriptionExecutionTraceTest : XMakeTestCase() {
         )
         val (first, second, after) = identifiersNamed(root, "shared")
         val seen = identifiersNamed(sub, "shared").single()
-        assertSame(first, DescriptionGlobals.declarationBefore(seen, "shared"))
+        assertEquals(ReferenceTarget.Declaration(first), IdentifierReferenceQuery.resolve(seen))
         assertEquals(listOf(first), DescriptionGlobals.writesBefore(seen, seen.textOffset).toList())
-        assertSame(second, DescriptionGlobals.declarationBefore(after, "shared"))
+        assertEquals(ReferenceTarget.Declaration(second), IdentifierReferenceQuery.resolve(after))
     }
 
     fun testMultipleAssignmentPublishesOnlyTheEnvironmentTargetsAfterTheInitializer() {
@@ -71,16 +74,16 @@ class DescriptionExecutionTraceTest : XMakeTestCase() {
             local result = second
             """.trimIndent(),
         )
-        val initializer = identifiersNamed(file, "first").last()
-        val result = identifiersNamed(file, "second").last()
-        assertTrue(DescriptionGlobals.declarationsBefore(initializer).isEmpty())
-        assertEquals(listOf("first", "second"), DescriptionGlobals.declarationsBefore(result).map { it.name })
-        val source = requireNotNull(DescriptionModel.forPlace(file)).files.single()
-        assertEquals(setOf("first", "second"), source.topLevelGlobals.keys)
+        val (first, initializer) = identifiersNamed(file, "first")
+        val (second, result) = identifiersNamed(file, "second")
+        assertTrue(DescriptionGlobals.writesBefore(initializer, initializer.textOffset).none())
+        assertNull(IdentifierReferenceQuery.resolve(initializer))
+        assertEquals(listOf(second, first), DescriptionGlobals.writesBefore(result, result.textOffset).toList())
+        assertEquals(ReferenceTarget.Declaration(second), IdentifierReferenceQuery.resolve(result))
     }
 
     fun testAReplacedFunctionDoesNotRunItsOldBody() {
-        myFixture.addFileToProject("replacement/xmake.lua", "helper = 42")
+        val replacement = myFixture.addFileToProject("replacement/xmake.lua", "helper = function() end")
         val file = configureXMakeLua(
             """
             function helper() stale = 1 end
@@ -89,7 +92,73 @@ class DescriptionExecutionTraceTest : XMakeTestCase() {
             local result = stale
             """.trimIndent(),
         )
-        assertNull(DescriptionGlobals.declarationBefore(identifiersNamed(file, "stale").last(), "stale"))
+        val (oldHelper, call) = identifiersNamed(file, "helper")
+        val newHelper = identifiersNamed(replacement, "helper").single()
+        assertEquals(ReferenceTarget.Declaration(newHelper), IdentifierReferenceQuery.resolve(call))
+        val result = identifiersNamed(file, "stale").last()
+        assertNull(IdentifierReferenceQuery.resolve(result))
+        assertEquals(listOf(newHelper, oldHelper), DescriptionGlobals.writesBefore(result, result.textOffset).toList())
+    }
+
+    fun testCallingANonFunctionDoesNotFallBackToAnOlderFunction() {
+        val replacement = myFixture.addFileToProject("replacement/xmake.lua", "helper = 42")
+        val file = configureXMakeLua(
+            """
+            function helper() stale = 1 end
+            includes("replacement")
+            helper()
+            """.trimIndent(),
+        )
+        val (oldHelper, call) = identifiersNamed(file, "helper")
+        val newHelper = identifiersNamed(replacement, "helper").single()
+        assertEquals(ReferenceTarget.Declaration(newHelper), IdentifierReferenceQuery.resolve(call))
+
+        // The call fails. Inspect the trace without assuming a subsequent statement can run.
+        val model = requireNotNull(DescriptionModel.forPlace(file))
+        assertEquals(listOf(newHelper, oldHelper), model.globalWritesBefore(file.virtualFile, file.textLength).toList())
+    }
+
+    fun testOnlyGuaranteedWritesReplaceAnIncludedGlobal() {
+        val defaults = myFixture.addFileToProject("defaults/xmake.lua", "shared = 1")
+        val file = configureXMakeLua(
+            """
+            includes("defaults")
+            if false then shared = 2 end
+            if is_plat("windows") then shared = 3 end
+            local before = shared
+            if true then shared = 4 end
+            local after = shared
+            """.trimIndent(),
+        )
+        val initial = identifiersNamed(defaults, "shared").single()
+        val (_, _, before, replacement, after) = identifiersNamed(file, "shared")
+
+        assertEquals(ReferenceTarget.Declaration(initial), IdentifierReferenceQuery.resolve(before))
+        assertEquals(ReferenceTarget.Declaration(replacement), IdentifierReferenceQuery.resolve(after))
+        assertEquals(listOf(replacement, initial), DescriptionGlobals.writesBefore(after, after.textOffset).toList())
+    }
+
+    fun testLocalShadowsAnIncludedGlobalOnlyAfterItsInitializer() {
+        val defaults = myFixture.addFileToProject("defaults/xmake.lua", "shared = 42")
+        val file = configureXMakeLua(
+            """
+            includes("defaults")
+            do
+                local shared = shared
+                shared = 2
+                local inside = shared
+            end
+            local outside = shared
+            """.trimIndent(),
+        )
+        val global = identifiersNamed(defaults, "shared").single()
+        val (local, initializer, assignment, inside, outside) = identifiersNamed(file, "shared")
+
+        assertEquals(ReferenceTarget.Declaration(global), IdentifierReferenceQuery.resolve(initializer))
+        assertEquals(ReferenceTarget.Declaration(local), IdentifierReferenceQuery.resolve(assignment))
+        assertEquals(ReferenceTarget.Declaration(local), IdentifierReferenceQuery.resolve(inside))
+        assertEquals(ReferenceTarget.Declaration(global), IdentifierReferenceQuery.resolve(outside))
+        assertEquals(listOf(global), DescriptionGlobals.writesBefore(outside, outside.textOffset).toList())
     }
 
     fun testAnIfTrueKeepsOnlyItsThenBranch() {
@@ -244,7 +313,7 @@ class DescriptionExecutionTraceTest : XMakeTestCase() {
      *  reaches a file loaded after it. */
     fun testAScopeCallbackGlobalIsVisibleToALaterInclude() {
         val sub = myFixture.addFileToProject("callback-sub/xmake.lua", "local seen = helper")
-        configureXMakeLua(
+        val root = configureXMakeLua(
             """
             target("callback", function() helper = 1 end)
             includes("callback-sub")
@@ -252,8 +321,8 @@ class DescriptionExecutionTraceTest : XMakeTestCase() {
         )
 
         val reference = identifiersNamed(sub, "helper").single()
-
-        assertNotNull(DescriptionGlobals.declarationBefore(reference, "helper"))
+        val write = identifiersNamed(root, "helper").single()
+        assertEquals(ReferenceTarget.Declaration(write), IdentifierReferenceQuery.resolve(reference))
     }
 
     /** A script hook runs later in a sandbox, so its write is not a load-time global. */
@@ -269,8 +338,8 @@ class DescriptionExecutionTraceTest : XMakeTestCase() {
         )
 
         val reference = identifiersNamed(sub, "sandbox_only").single()
-
-        assertNull(DescriptionGlobals.declarationBefore(reference, "sandbox_only"))
+        assertNull(IdentifierReferenceQuery.resolve(reference))
+        assertTrue(DescriptionGlobals.writesBefore(reference, reference.textOffset).none())
     }
 
     fun testAnIdentifierCallbackArgumentRunsLikeALiteral() {

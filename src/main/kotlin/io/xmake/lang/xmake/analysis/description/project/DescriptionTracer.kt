@@ -32,7 +32,7 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
     private val activeFiles = mutableSetOf<VirtualFile>()
     private val loads = mutableListOf<DescriptionLoadEvent>()
     private val moduleDirectoryAdditions = mutableListOf<ModuleDirectoryAddition>()
-    private val globalWrites = mutableListOf<GlobalWriteEvent>()
+    private val globalWrites = mutableListOf<LuaIdentifier>()
 
     fun build(rootSource: VirtualFile): DescriptionModel {
         loadFile(rootSource, namespacePath = emptyList())
@@ -127,7 +127,7 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
         private fun recordGlobalWrites(statement: LuaStatement, scope: WriteScope) {
             val writes = LuaNameVisibility.environmentWrites(statement)
             if (writes.isEmpty()) return
-            for (identifier in writes) globalWrites += GlobalWriteEvent(file, identifier)
+            globalWrites += writes
             timeline += scope.checkpointAfter(statement, globalWrites.size)
         }
 
@@ -202,10 +202,10 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
             }
         }
 
-        private fun functionBodyOf(name: LuaIdentifier): LuaFunctionBody? {
-            if (LuaIdentifierRoles.isMemberName(name)) return null
-            val declaration = LuaNameVisibility.resolveBinding(name, environment = null)
-                ?: globalWrites.lastOrNull { it.identifier.name == name.name }?.identifier
+        private fun functionBodyOf(identifier: LuaIdentifier): LuaFunctionBody? {
+            if (LuaIdentifierRoles.isMemberName(identifier)) return null
+            val declaration = LuaNameVisibility.resolveBinding(identifier, environment = null)
+                ?: globalWrites.lastOrNull { it.name == identifier.name }
                 ?: return null
             return functions[declaration]
         }

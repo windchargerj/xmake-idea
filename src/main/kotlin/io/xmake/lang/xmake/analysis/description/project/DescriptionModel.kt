@@ -20,7 +20,7 @@ import io.xmake.shared.XMAKE_LUA_FILE_NAME
 internal class DescriptionModel(
     val files: List<DescriptionSource>,
     val loads: List<DescriptionLoadEvent>,
-    private val globalWrites: List<GlobalWriteEvent>,
+    private val globalWrites: List<LuaIdentifier>,
     moduleDirectoryAdditions: List<ModuleDirectoryAddition>,
 ) {
     val declarations: ProjectDeclarationIndex by lazy(LazyThreadSafetyMode.PUBLICATION) {
@@ -32,8 +32,8 @@ internal class DescriptionModel(
         moduleDirectoryAdditions.flatMap { it.directories() }.asReversed().distinct()
     }
 
-    /** All loads share one environment, including writes by the file containing the query. */
-    fun globalWritesBefore(placeSource: VirtualFile?, offset: Int): Sequence<GlobalWriteEvent> {
+    /** All loads share one environment. The most recent completed write comes first. */
+    fun globalWritesBefore(placeSource: VirtualFile?, offset: Int): Sequence<LuaIdentifier> {
         // Only loads that entered the file can reach an editor position. Use the earliest
         // such occurrence even when it made no calls or writes of its own.
         val reached = loads.asSequence()
@@ -91,9 +91,3 @@ internal class DescriptionLoadEvent(
     fun writeCountAt(offset: Int): Int =
         timeline.lastOrNull { it.endOffset <= offset }?.writeCount ?: writesAtEntry
 }
-
-/** Both the source and the identifier matter for includes parsed on demand. */
-internal data class GlobalWriteEvent(
-    val file: DescriptionSource,
-    val identifier: LuaIdentifier,
-)

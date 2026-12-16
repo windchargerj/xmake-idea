@@ -17,7 +17,6 @@ import io.xmake.lang.xmake.analysis.scopes.domainStateAt
 import io.xmake.lang.xmake.analysis.scopes.xmakeScopes
 import io.xmake.lang.xmake.analysis.scopes.XMakeCallbackRole
 import io.xmake.lang.xmake.analysis.scopes.XMakeCallbackRoles
-import io.xmake.lang.xmake.analysis.description.project.DescriptionGlobals
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations
 import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
@@ -474,7 +473,7 @@ class LanguageReviewFixesTest : XMakeTestCase() {
 
     fun testIncludesFollowStraightLineLoadOrderAndSkipAProvablyUnusedBranch() {
         myFixture.addFileToProject("first/xmake.lua", "function helper() return 1 end")
-        myFixture.addFileToProject("last/xmake.lua", "function helper() return 2 end")
+        val last = myFixture.addFileToProject("last/xmake.lua", "function helper() return 2 end")
         myFixture.addFileToProject("skip/xmake.lua", "target(\"ghost\")")
         val file = configureXMakeLua(
             """
@@ -484,12 +483,9 @@ class LanguageReviewFixesTest : XMakeTestCase() {
             helper()
             """.trimIndent()
         )
-        val helper = file.identifiersNamed("helper").first()
-        val declaration = DescriptionGlobals.declarationBefore(helper, "helper")
-        assertTrue(
-            "Expected helper from last/xmake.lua, got ${declaration?.containingFile?.virtualFile?.path}",
-            declaration?.containingFile?.virtualFile?.path?.endsWith("last/xmake.lua") == true,
-        )
+        val call = file.identifiersNamed("helper").single()
+        val declaration = PsiTreeUtil.findChildrenOfType(last, LuaIdentifier::class.java).single { it.text == "helper" }
+        assertEquals(ReferenceTarget.Declaration(declaration), IdentifierReferenceQuery.resolve(call))
         assertFalse(XMakeDeclarations.shortNames(file, "target").contains("ghost"))
     }
 }
