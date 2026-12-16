@@ -6,6 +6,12 @@ import io.xmake.lang.xmake.catalog.api.XMakeInstallLayoutFact
 import io.xmake.lang.xmake.language.xmakeCatalogSource
 import java.io.File
 
+internal sealed interface ModuleInstallation {
+    data class Configured(val layout: XMakeInstallLayoutFact) : ModuleInstallation
+    data object HostFallback : ModuleInstallation
+    data object Unavailable : ModuleInstallation
+}
+
 /** Where xmake keeps its program and what belongs to no project, read as xmake itself reads
  *  them. The program directory is `os.programdir()`: `XMAKE_PROGRAM_DIR`, else the directory of
  *  the `xmake` the PATH names. The global one is `global.directory()` (`core/base/global.lua`). */
@@ -19,12 +25,15 @@ internal object XMakeModuleSearchEnvironment {
 
     private val isWindows = System.getProperty("os.name").contains("Windows", ignoreCase = true)
 
-    fun findXMakeDirectory(): String? = programDirectory(System::getenv)
+    private val hostProgramDirectory by lazy { programDirectory(System::getenv) }
+
+    fun findXMakeDirectory(): String? = hostProgramDirectory
 
     /** The directories `import` searches in the environment of this process, found once:
      *  finding them walks the PATH and probes the directories. */
-    val environmentRoots: List<ModuleSearchRoot> =
+    val environmentRoots: List<ModuleSearchRoot> by lazy {
         environmentRoots(System::getenv, System.getProperty("user.home"))
+    }
 
     /** The directories `import` searches in an environment, in the order xmake lists them in
      *  `module_directories`: the one `XMAKE_MODULES_DIR` names, the global ones, then the
@@ -36,7 +45,7 @@ internal object XMakeModuleSearchEnvironment {
             ?.takeIf { it.isNotBlank() }
             ?.let(ModuleSearchFilesystemPaths::normalizePath)
             ?.let { addLocalPathRoot(it, ModuleSearchRootSource.XMAKE_ENV_MODULES) }
-        (if (isWindows) windowsGlobalDirectory(env, home) else globalDirectory(env, home))
+        hostGlobalDirectory(env, home)
             ?.let { ModuleSearchFilesystemPaths.pathOf(it, MODULES_DIRECTORY_NAME) }
             ?.let { addLocalPathRoot(it, ModuleSearchRootSource.XMAKE_GLOBAL_MODULES) }
         addLocalPathRoot(
@@ -49,28 +58,50 @@ internal object XMakeModuleSearchEnvironment {
         )
     }
 
-    fun installationFromCatalog(project: Project): XMakeInstallLayoutFact? =
-        project.takeUnless { it.isDisposed }
-            ?.let { it.xmakeCatalogSource.apiCatalog() as? CatalogSnapshot.Ready }
-            ?.value?.environment?.installation
+    fun installation(project: Project): ModuleInstallation {
+        if (project.isDisposed) return ModuleInstallation.Unavailable
+        val source = project.xmakeCatalogSource
+        val layout = (source.apiCatalog() as? CatalogSnapshot.Ready)?.value?.environment?.installation
+        return installation(layout, source.allowHostFallback)
+    }
 
-    fun programDirectory(project: Project): String? {
-        val installation = installationFromCatalog(project) ?: return findXMakeDirectory()
-        return installation.programDirectory
-            .takeIf { it.isNotBlank() }
-            ?.let(ModuleSearchFilesystemPaths::normalizePath)
+    private fun installation(layout: XMakeInstallLayoutFact?, allowHostFallback: Boolean): ModuleInstallation =
+        when {
+            layout != null -> ModuleInstallation.Configured(layout)
+            allowHostFallback -> ModuleInstallation.HostFallback
+            else -> ModuleInstallation.Unavailable
+        }
+
+    fun programDirectory(project: Project): String? = installation(project).programDirectory()
+
+    private fun ModuleInstallation.programDirectory(): String? = when (this) {
+        is ModuleInstallation.Configured -> layout.programDirectory.normalizedPath()
+        ModuleInstallation.HostFallback -> findXMakeDirectory()
+        ModuleInstallation.Unavailable -> null
     }
 
     fun builtinIncludesDirectory(project: Project): String? {
-        val installation = installationFromCatalog(project)
-            ?: return findXMakeDirectory()?.let { ModuleSearchFilesystemPaths.pathOf(it, "includes") }
-        return installation.builtinIncludesDirectory
-            .takeIf { it.isNotBlank() }
-            ?.let(ModuleSearchFilesystemPaths::normalizePath)
-            ?: installation.programDirectory
-                .takeIf { it.isNotBlank() }
-                ?.let { ModuleSearchFilesystemPaths.pathOf(it, "includes") }
+        val installation = installation(project)
+        if (installation is ModuleInstallation.Configured) {
+            installation.layout.builtinIncludesDirectory.normalizedPath()?.let { return it }
+        }
+        return installation.programDirectory()?.let { ModuleSearchFilesystemPaths.pathOf(it, "includes") }
     }
+
+    fun globalDirectory(project: Project): String? = installation(project).globalDirectory()
+
+    private fun ModuleInstallation.globalDirectory(): String? = when (this) {
+        is ModuleInstallation.Configured -> layout.globalDirectory.normalizedPath()
+        ModuleInstallation.HostFallback -> hostGlobalDirectory(System::getenv, System.getProperty("user.home"))
+            ?.normalizedPath()
+        ModuleInstallation.Unavailable -> null
+    }
+
+    private fun hostGlobalDirectory(env: (String) -> String?, home: String?): String? =
+        if (isWindows) windowsGlobalDirectory(env, home) else globalDirectory(env, home)
+
+    private fun String.normalizedPath(): String? =
+        takeIf { it.isNotBlank() }?.let(ModuleSearchFilesystemPaths::normalizePath)
 
     /** Whether a file is no project description: a file of the xmake installation, a file under
      *  one of its module directories, or a file under the global module directory. Under
@@ -81,33 +112,22 @@ internal object XMakeModuleSearchEnvironment {
      *  `<kind>_end`. A file xmake itself reported among the project's description files is a
      *  description wherever it lies. */
     fun isOutsideDescriptions(project: Project, path: String): Boolean {
+        if (project.isDisposed) return false
+        val source = project.xmakeCatalogSource
+        val environment = (source.apiCatalog() as? CatalogSnapshot.Ready)?.value?.environment
         val normalized = ModuleSearchFilesystemPaths.normalizePath(path)
-        if (isLoadedDescription(project, normalized)) return false
-        val programDirectory = programDirectory(project)
-        if (isUnderProgramDirectories(normalized, programDirectory)) return true
-        val globalModules = globalDirectory(project)
+        if (environment?.descriptionFiles.orEmpty().any { it.normalizedPath().equals(normalized, ignoreCase = isWindows) }) {
+            return false
+        }
+        val installation = installation(environment?.installation, source.allowHostFallback)
+        if (isUnderProgramDirectories(normalized, installation.programDirectory())) return true
+        val globalModules = installation.globalDirectory()
             ?.let { ModuleSearchFilesystemPaths.pathOf(it, MODULES_DIRECTORY_NAME) }
         if (globalModules != null && isUnderDirectory(normalized, globalModules)) return true
-        return installationFromCatalog(project)
-            ?.moduleDirectories
-            .orEmpty()
-            .any { directory ->
-                directory.isNotBlank() &&
-                    isUnderDirectory(normalized, ModuleSearchFilesystemPaths.normalizePath(directory))
-            }
+        return environment?.installation?.moduleDirectories.orEmpty().any { directory ->
+            directory.isNotBlank() && isUnderDirectory(normalized, ModuleSearchFilesystemPaths.normalizePath(directory))
+        }
     }
-
-    private fun isLoadedDescription(project: Project, normalizedPath: String): Boolean =
-        installationEnvironment(project)
-            ?.descriptionFiles
-            .orEmpty()
-            .any { ModuleSearchFilesystemPaths.normalizePath(it).equals(normalizedPath, ignoreCase = isWindows) }
-
-    private fun installationEnvironment(project: Project) =
-        project.takeUnless { it.isDisposed }
-            ?.let { it.xmakeCatalogSource.apiCatalog() as? CatalogSnapshot.Ready }
-            ?.value
-            ?.environment
 
     private fun isUnderProgramDirectories(normalizedPath: String, programDirectory: String?): Boolean =
         SCRIPT_AND_SCOPE_DIRECTORIES.any { name ->
@@ -119,15 +139,6 @@ internal object XMakeModuleSearchEnvironment {
         val prefix = normalizedDirectory.trimEnd('/') + "/"
         return normalizedPath.startsWith(prefix, ignoreCase = isWindows)
     }
-
-    /** The global directory of the project's installation when known, else the environment's. */
-    fun globalDirectory(project: Project): String? =
-        installationFromCatalog(project)
-            ?.globalDirectory
-            ?.takeIf { it.isNotBlank() }
-            ?.let(ModuleSearchFilesystemPaths::normalizePath)
-            ?: globalDirectory(System::getenv, System.getProperty("user.home"))
-                ?.let(ModuleSearchFilesystemPaths::normalizePath)
 
     internal fun isOutsideDescriptionsIgnoringCase(path: String, programDirectory: String?): Boolean {
         val directory = programDirectory ?: return false

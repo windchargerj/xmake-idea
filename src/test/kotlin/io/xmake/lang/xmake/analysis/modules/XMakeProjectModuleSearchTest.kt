@@ -8,6 +8,7 @@ import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.imports.lookup.cache.FileImportCache
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
+import io.xmake.lang.xmake.language.xmakeCatalogSource
 import io.xmake.project.language.XMakeApis
 import io.xmake.project.language.XMakeInstallLayout
 import io.xmake.project.language.withLocalPaths
@@ -19,6 +20,50 @@ import java.io.File
 import java.nio.file.Files
 
 class XMakeProjectModuleSearchTest : XMakeTestCase() {
+
+    fun testConfiguredRuntimeNeverBorrowsHostDirectoriesWhileWaitingForItsLayout() {
+        val source = project.xmakeCatalogSource as FakeXMakeCatalogSource
+        val search = XMakeModuleSearchStrategy(project)
+        clearApiCatalog()
+        assertSame(XMakeModuleSearchEnvironment.environmentRoots, search.searchRoots())
+
+        source.allowHostFallback = false
+        fun checkUnavailable() {
+            assertSame(ModuleInstallation.Unavailable, XMakeModuleSearchEnvironment.installation(project))
+            assertTrue(search.searchRoots().isEmpty())
+            assertNull(XMakeModuleSearchEnvironment.programDirectory(project))
+            assertNull(XMakeModuleSearchEnvironment.globalDirectory(project))
+            assertNull(XMakeModuleSearchEnvironment.builtinIncludesDirectory(project))
+        }
+        checkUnavailable()
+        publishXMakeApis(XMakeApis())
+        checkUnavailable()
+
+        source.allowHostFallback = true
+        assertSame(ModuleInstallation.HostFallback, XMakeModuleSearchEnvironment.installation(project))
+        assertSame(XMakeModuleSearchEnvironment.environmentRoots, search.searchRoots())
+    }
+
+    fun testUnmappedInstallationHasNoHostGlobalOrBuiltinDirectory() {
+        publishXMakeApis(XMakeApis(installLayout = XMakeInstallLayout()))
+        assertTrue(XMakeModuleSearchEnvironment.installation(project) is ModuleInstallation.Configured)
+        assertNull(XMakeModuleSearchEnvironment.globalDirectory(project))
+        assertNull(XMakeModuleSearchEnvironment.builtinIncludesDirectory(project))
+        assertTrue(XMakeModuleSearchStrategy(project).searchRoots().isEmpty())
+    }
+
+    fun testMissingModuleDirectoryAppearsWithoutAnotherCatalogRefresh() {
+        val root = temporaryDirectory("xmake-new-module-root-")
+        VfsRootAccess.allowRootAccess(testRootDisposable, root.absolutePath)
+        val modules = File(root, "modules")
+        publishXMakeApis(XMakeApis(installLayout = XMakeInstallLayout(moduleDirectories = listOf(modules.path))))
+        val search = XMakeModuleSearchStrategy(project)
+        assertNotNull(LocalFileSystem.getInstance().refreshAndFindFileByIoFile(root))
+        assertTrue(search.searchRoots().isEmpty())
+        assertTrue(modules.mkdir())
+        assertNotNull(LocalFileSystem.getInstance().refreshAndFindFileByIoFile(modules))
+        assertEquals(ModuleSearchFilesystemPaths.normalizePath(modules.path), search.searchRoots().single().localPath)
+    }
 
     fun testSnapshotModuleDirectoriesResolveInOrderAndFollowSnapshotUpdates() {
         val root = Files.createTempDirectory("xmake-snapshot-roots-").toFile()
