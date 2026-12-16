@@ -8,6 +8,9 @@ on:
     branches: ['**']
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: build-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -17,27 +20,73 @@ jobs:
     name: Build
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - &checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - name: Setup Java
+      - &java
         uses: actions/setup-java@v5
         with:
           distribution: jetbrains
           java-version: 25
 
-      - name: Setup Gradle
+      - &gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Build
-        run: ./scripts/build.sh
+      # The test job runs the test tasks in parallel with this build.
+      - run: ./gradlew build buildPlugin -x test
 
-      - name: Verify Plugin
-        run: ./scripts/verify.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/distributions/xmake-idea.zip
+          archive: false
+          if-no-files-found: error
 
-      - name: Upload Artifact
-        uses: actions/upload-artifact@v7
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *java
+      - *gradle
+      - run: ./gradlew test --continue --no-build-cache
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-reports
+          path: |
+            **/build/reports/tests/
+            **/build/test-results/test/*.xml
+          if-no-files-found: error
+
+  verify:
+    name: Verify (${{ matrix.ide }})
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ide: [CL, IU]
+    steps:
+      - *checkout
+      - *java
+      - *gradle
+      - uses: actions/download-artifact@v8
         with:
           name: xmake-idea.zip
-          path: ./build/distributions/xmake-idea.zip
-          archive: false
+          path: incoming
+          skip-decompress: true
+
+      - run: >-
+          ./gradlew :verifyPlugin
+          -PverifierIde=${{ matrix.ide }}
+          -PverifierArchive=incoming/xmake-idea.zip
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: verification-reports-${{ matrix.ide }}
+          path: build/reports/pluginVerifier-${{ matrix.ide }}/
+          if-no-files-found: error
