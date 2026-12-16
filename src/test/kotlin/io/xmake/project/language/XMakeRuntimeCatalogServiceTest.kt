@@ -7,6 +7,7 @@ import com.intellij.execution.RunManager
 import com.intellij.execution.configurations.RuntimeConfigurationError
 import com.intellij.execution.wsl.WSLDistribution
 import com.intellij.ide.trustedProjects.TrustedProjects
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
@@ -54,6 +55,7 @@ import io.xmake.run.target.xmakeProfileSelection
 import io.xmake.utils.execute.ProcessTimeoutException
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentLinkedQueue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -92,6 +94,15 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         assertSame(source, project.service<XMakeCatalogSource>())
     }
 
+    /** Project-wide notifications belong to the installed service. Leave the descriptor's
+     *  binding intact for tests of the platform service itself. */
+    private fun installProjectCatalog(engineListener: XMakeEngineListener? = null) {
+        project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, source, testRootDisposable)
+        if (engineListener != null) {
+            project.registerOrReplaceServiceInstance(XMakeEngineListener::class.java, engineListener, testRootDisposable)
+        }
+    }
+
     fun testAnUntrustedProjectDoesNotQueueADumpUntilTrusted() {
         val property = TrustedProjects.TRUST_HEADLESS_DISABLED_PROPERTY
         val previous = System.setProperty(property, "false")
@@ -100,7 +111,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
             assertFalse(TrustedProjects.isProjectTrusted(project))
             val requests = source.refreshesAskedForCount
 
-            project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, source, testRootDisposable)
+            installProjectCatalog()
             runBlocking { XMakeInfoActivity().execute(project) }
             assertTrue(source.apiCatalog() is CatalogSnapshot.Unavailable)
             source.requestRefresh()
@@ -407,7 +418,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
     }
 
     fun testStartupRequestsARefreshWithoutReadingTheCatalog() {
-        project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, source, testRootDisposable)
+        installProjectCatalog()
         runBlocking { XMakeInfoActivity().execute(project) }
         assertEquals(1, source.refreshesAskedForCount)
     }
@@ -596,6 +607,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
     /** A burst of refresh requests answers once, and a request made after that answer
      *  answers once more. */
     fun testABurstOfRefreshRequestsAnswersOnceAndANewerRequestAnswersAgain() {
+        installProjectCatalog()
         val told = ConcurrentLinkedQueue<String>()
         project.messageBus.connect(testRootDisposable).subscribe(
             XMakeCatalogRefreshed.TOPIC,
@@ -663,11 +675,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
 
     fun testTheSameEngineFromANewInstallationReplacesTheWaitingDialect() {
         var changes = 0
-        project.registerOrReplaceServiceInstance(
-            XMakeEngineListener::class.java,
-            XMakeEngineListener { changes++ },
-            testRootDisposable,
-        )
+        installProjectCatalog { changes++ }
         val profile = XMakeBuildProfile(id = "profile", toolkitId = "installed-a")
         val answer = XMakeApis(engineCapabilities = engineOfLua54)
         project.xmakeBuildProfiles.replaceProfiles(listOf(profile))
@@ -796,7 +804,54 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
         assertEquals("an answer that changed nothing tells no one", 1, told)
     }
 
+    fun testWorkerPublicationReachesTheEditorEvenWhenOnlyTheBannerChangesNext() {
+        val app = ApplicationManager.getApplication()
+        val publicationsOnEdt = ConcurrentLinkedQueue<Boolean>()
+        val engineChangesOnEdt = ConcurrentLinkedQueue<Boolean>()
+        installProjectCatalog { engineChangesOnEdt += app.isDispatchThread }
+        source.addCatalogListener { publicationsOnEdt += app.isDispatchThread }
+
+        // Keep the EDT busy until both publications have completed on the worker.
+        runBlocking(Dispatchers.IO) {
+            source.recordApiSuccess(source.nextApiGeneration(), XMakeApis(engineCapabilities = engineOfLua54))
+            source.recordApiFailure(source.nextApiGeneration(), XMakeCatalogRefreshFailureKind.NO_TOOLKIT_SELECTED)
+        }
+        assertEquals(listOf(false), publicationsOnEdt.toList())
+        assertTrue(source.editorsShowNoXmake())
+        assertTrue(engineChangesOnEdt.isEmpty())
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertEquals(listOf(true), engineChangesOnEdt.toList())
+    }
+
+    fun testReplacingTheCatalogDropsQueuedEditorWorkAndRestoringItAllowsAnotherRefresh() {
+        val engineChangesOnEdt = ConcurrentLinkedQueue<Boolean>()
+        installProjectCatalog { engineChangesOnEdt += ApplicationManager.getApplication().isDispatchThread }
+        runBlocking(Dispatchers.IO) {
+            source.recordApiSuccess(source.nextApiGeneration(), XMakeApis(engineCapabilities = engineOfLua54))
+        }
+
+        val replacement = Disposer.newDisposable()
+        try {
+            project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, FakeXMakeCatalogSource(), replacement)
+            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+            assertTrue("the queued engine change belongs to the previous provider", engineChangesOnEdt.isEmpty())
+            source.recordApiSuccess(source.nextApiGeneration(), XMakeApis())
+            source.recordApiSuccess(source.nextApiGeneration(), XMakeApis(engineCapabilities = engineOfLua54))
+            assertTrue("the replaced service cannot change the project's dialect", engineChangesOnEdt.isEmpty())
+        } finally {
+            Disposer.dispose(replacement)
+        }
+
+        assertSame(source, project.service<XMakeCatalogSource>())
+        source.requestRefresh()
+        awaitRefreshSettled()
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertTrue(source.editorsShowNoXmake())
+        assertEquals("losing the toolkit withdraws the engine once", listOf(true), engineChangesOnEdt.toList())
+    }
+
     fun testARefreshEndsByTellingItsListeners() {
+        installProjectCatalog()
         source.requestRefresh()
         awaitRefreshSettled()
         source.recordApiSuccess(source.nextApiGeneration(), XMakeApis(xmakeVersion = "xmake of this test"))
@@ -1123,11 +1178,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
      *  catalog's port, and an answer with the same engine stays unsaid. */
     fun testAnnouncesAnotherEngineThroughTheCatalogsPort() {
         var changes = 0
-        project.registerOrReplaceServiceInstance(
-            XMakeEngineListener::class.java,
-            XMakeEngineListener { changes++ },
-            testRootDisposable,
-        )
+        installProjectCatalog { changes++ }
         source.recordApiSuccess(source.nextApiGeneration(), XMakeApis(engineCapabilities = engineOfLua54))
         val changesSoFar = changes
 
@@ -1143,11 +1194,7 @@ class XMakeRuntimeCatalogServiceTest : BasePlatformTestCase() {
 
     fun testStaysQuietWhileXmakeKeepsReportingItsEngine() {
         var changes = 0
-        project.registerOrReplaceServiceInstance(
-            XMakeEngineListener::class.java,
-            XMakeEngineListener { changes++ },
-            testRootDisposable,
-        )
+        installProjectCatalog { changes++ }
         source.recordApiSuccess(source.nextApiGeneration(), XMakeApis(engineCapabilities = engineOfLua54))
         val changesSoFar = changes
 

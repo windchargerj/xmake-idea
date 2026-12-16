@@ -6,8 +6,8 @@ import com.intellij.execution.ExecutionTargetManager
 import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
-import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.components.service
+import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import com.intellij.ui.EditorNotifications
@@ -32,13 +32,16 @@ import io.xmake.project.xmakeSettings
 import io.xmake.run.command.ProfileCommands
 import io.xmake.run.command.withProfileCommands
 import io.xmake.run.target.xmakeProfileSelection
-import io.xmake.utils.publish
 import io.xmake.utils.runLatestAfterCurrent
 import io.xmake.utils.ui.coroutineScope
+import io.xmake.utils.ui.uiEdt
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.jetbrains.annotations.TestOnly
 
 /** Publishes only snapshots for the current execution environment. */
@@ -49,20 +52,21 @@ class XMakeRuntimeCatalogService(private val project: Project) : XMakeCatalogSou
     @Volatile
     private var published = PublishedCatalogs()
 
+    private val scope = coroutineScope(Dispatchers.IO)
     private val catalogListeners = XMakeCatalogListeners()
     private val refreshesAskedFor = AtomicInteger()
     private val dumpsRun = AtomicInteger()
 
     // Reserve the generation before debounce and before waiting for the command executor.
-    private val refreshes = coroutineScope(Dispatchers.IO).runLatestAfterCurrent<Long>(REFRESH_DEBOUNCE) { generation ->
+    private val refreshes = scope.runLatestAfterCurrent<Long>(REFRESH_DEBOUNCE) { generation ->
         if (canRefresh(generation)) {
             refreshCatalogs(generation)
-            project.publish(XMakeCatalogRefreshed.TOPIC) {
+            notifyProjectOnEdt {
                 // A new request can arrive while this notification waits for the EDT.
                 val current = synchronized(stateLock) {
                     generation == latestGeneration && published.refresh.generation == generation
                 }
-                if (current) catalogsRefreshed()
+                if (current) project.messageBus.syncPublisher(XMakeCatalogRefreshed.TOPIC).catalogsRefreshed()
             }
         }
     }
@@ -95,7 +99,7 @@ class XMakeRuntimeCatalogService(private val project: Project) : XMakeCatalogSou
     override fun dispose() {
         synchronized(stateLock) { ++latestGeneration }
         messageBusConnection.disconnect()
-        refreshes.cancel()
+        scope.cancel()
     }
 
     override fun requestRefresh() {
@@ -281,18 +285,38 @@ class XMakeRuntimeCatalogService(private val project: Project) : XMakeCatalogSou
         generation == latestGeneration && published.refresh.generation != generation
 
     private fun notifyChanges(previous: PublishedCatalogs, current: PublishedCatalogs): Boolean {
-        if (project.isDisposed) return false
-        if (previous.noXMake != current.noXMake) {
-            ApplicationManager.getApplication().invokeLater({
-                if (!project.isDisposed) EditorNotifications.getInstance(project).updateAllNotifications()
-            }, ModalityState.any())
+        if (!scope.isActive || project.isDisposed) return false
+        val catalogChanged = previous.apis !== current.apis || previous.policies !== current.policies ||
+            previous.context != current.context
+        val bannerChanged = previous.noXMake != current.noXMake
+        if (!catalogChanged && !bannerChanged) return false
+
+        // Subscribers to this source observe its publication immediately, even if another
+        // source currently supplies the project's editors.
+        if (catalogChanged) catalogListeners.tell()
+        val engineChanged = previous.engine != current.engine
+        notifyProjectOnEdt {
+            // A following refresh result can change only the banner. It must not cancel
+            // the invalidation for the context or engine that changed just before it.
+            if (engineChanged) project.service<XMakeEngineListener>().luaEngineChanged()
+            if (bannerChanged) EditorNotifications.getInstance(project).updateAllNotifications()
+            if (catalogChanged) DaemonCodeAnalyzer.getInstance(project).restart("Xmake catalog changed")
         }
-        if (previous.apis === current.apis && previous.policies === current.policies &&
-            previous.context == current.context) return false
-        if (previous.engine != current.engine) project.service<XMakeEngineListener>().luaEngineChanged()
-        catalogListeners.tell()
-        DaemonCodeAnalyzer.getInstance(project).restart("Xmake catalog changed")
-        return true
+        return catalogChanged
+    }
+
+    private fun ownsProjectCatalog(): Boolean =
+        scope.isActive && !project.isDisposed && project.serviceIfCreated<XMakeCatalogSource>() === this
+
+    private fun notifyProjectOnEdt(notify: () -> Unit) {
+        if (!ownsProjectCatalog()) return
+        if (ApplicationManager.getApplication().isDispatchThread) {
+            notify()
+        } else {
+            scope.launch(uiEdt) {
+                if (ownsProjectCatalog()) notify()
+            }
+        }
     }
 
     override fun editorsShowNoXmake(): Boolean = published.noXMake
