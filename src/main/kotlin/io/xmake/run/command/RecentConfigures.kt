@@ -28,7 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 /** The configure runs this project answered lately, and what makes them stale: a change of
  *  the build profile, the project directory, the toolkit, or a saved description file ends
  *  every recorded answer. The executor asks it to skip a configure that just succeeded.
- *  Answers are recorded on the executor's lane and dropped from the bus and VFS threads,
+ *  Answers are recorded by the executor and dropped from the bus and VFS threads,
  *  so every access takes [answered]'s monitor. */
 internal class RecentConfigures(
     project: Project,
@@ -36,6 +36,10 @@ internal class RecentConfigures(
 ) {
     /** When each configure signature last succeeded. */
     private val answered = HashMap<String, Long>()
+
+    @Volatile
+    var generation = 0L
+        private set
 
     init {
         val connection = project.messageBus.connect(parentScope)
@@ -66,12 +70,15 @@ internal class RecentConfigures(
         System.currentTimeMillis() - answeredAt < REUSE_WINDOW_MS
     }
 
-    /** Records [command] as the configure that just succeeded. */
-    fun record(command: XMakeCommand) = synchronized(answered) {
-        answered[signatureOf(command)] = System.currentTimeMillis()
+    /** Changes while the process was running also invalidate its pending result. */
+    fun record(command: XMakeCommand, startedIn: Long) = synchronized(answered) {
+        if (generation == startedIn) answered[signatureOf(command)] = System.currentTimeMillis()
     }
 
-    private fun invalidate() = synchronized(answered) { answered.clear() }
+    private fun invalidate() = synchronized(answered) {
+        generation++
+        answered.clear()
+    }
 
     private fun signatureOf(command: XMakeCommand): String =
         command.workingDirectory + "\u0000" + command.commandLine.environment[XMAKE_CONFIG_DIRECTORY_ENV] +

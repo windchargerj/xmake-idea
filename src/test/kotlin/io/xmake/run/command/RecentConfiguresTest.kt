@@ -11,10 +11,13 @@ import io.xmake.project.profile.XMakeBuildProfileManager
 import io.xmake.project.toolkit.Toolkit
 import io.xmake.project.toolkit.ToolkitHost
 import io.xmake.project.toolkit.ToolkitListener
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /** The configure runs the executor answers lately: a recorded one answers its repeat, another
  *  one answers nothing, and a change of the profile, the project directory, the toolkit or a
@@ -41,30 +44,53 @@ class RecentConfiguresTest : BasePlatformTestCase() {
             isConfigure = true,
         )
 
+    private fun recordConfigure() {
+        recentConfigures.record(configure(), recentConfigures.generation)
+    }
+
+    fun testInvalidationDuringConfigureRejectsItsLateSuccess() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val running = launch {
+            val command = configure()
+            val generation = recentConfigures.generation
+            started.complete(Unit)
+            finish.await()
+            recentConfigures.record(command, generation)
+        }
+        started.await()
+        project.messageBus.syncPublisher(XMakeBuildProfileManager.TOPIC).profilesChanged()
+        finish.complete(Unit)
+        running.join()
+        assertFalse(recentConfigures.justSucceeded(configure()))
+        recordConfigure()
+        assertTrue(recentConfigures.justSucceeded(configure()))
+    }
+
     fun testAnUnrecordedConfigureAnswersNothing() {
         assertFalse(recentConfigures.justSucceeded(configure()))
     }
 
     fun testARecordedConfigureAnswersItsRepeatAndNoOther() {
-        recentConfigures.record(configure())
+        recordConfigure()
 
         assertTrue(recentConfigures.justSucceeded(configure()))
         assertFalse(recentConfigures.justSucceeded(configure(commandLine = "xmake config -y -m debug")))
     }
 
     fun testAProfileChangeEndsTheRecordedAnswer() {
-        recentConfigures.record(configure())
+        recordConfigure()
         assertTrue(recentConfigures.justSucceeded(configure()))
 
         project.messageBus.syncPublisher(XMakeBuildProfileManager.TOPIC).profilesChanged()
 
         assertFalse(recentConfigures.justSucceeded(configure()))
-        recentConfigures.record(configure())
+        recordConfigure()
         assertTrue(recentConfigures.justSucceeded(configure()))
     }
 
     fun testAProjectDirectoryChangeEndsTheRecordedAnswer() {
-        recentConfigures.record(configure())
+        recordConfigure()
 
         project.messageBus.syncPublisher(XMakeProjectDirectoryManager.TOPIC).projectDirectoryChanged()
 
@@ -72,7 +98,7 @@ class RecentConfiguresTest : BasePlatformTestCase() {
     }
 
     fun testAToolkitChangeEndsTheRecordedAnswer() {
-        recentConfigures.record(configure())
+        recordConfigure()
 
         project.messageBus.syncPublisher(ToolkitListener.TOPIC).toolkitsChanged()
 
@@ -80,7 +106,7 @@ class RecentConfiguresTest : BasePlatformTestCase() {
     }
 
     fun testASavedDescriptionFileEndsTheRecordedAnswer() {
-        recentConfigures.record(configure())
+        recordConfigure()
         val script = myFixture.configureByText("xmake.lua", "set_project(\"demo\")\n").containingFile.virtualFile
 
         WriteCommandAction.runWriteCommandAction(project) {
