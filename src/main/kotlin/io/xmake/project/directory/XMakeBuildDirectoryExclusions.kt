@@ -104,7 +104,7 @@ class XMakeBuildDirectoryExclusions(
             return try {
                 XMakeProjectDirectoryResolver(project, state).resolveLocalSyncDirectory()
             } catch (error: RuntimeConfigurationError) {
-                Log.info("No XMake build directories are excluded: ${error.message}")
+                Log.info("No XMake build directories are excluded: ${error.localizedMessage}")
                 null
             }
         }
