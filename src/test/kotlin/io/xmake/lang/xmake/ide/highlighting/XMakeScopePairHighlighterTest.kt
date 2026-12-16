@@ -1,6 +1,8 @@
 package io.xmake.lang.xmake.ide.highlighting
 
 import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.components.service
+import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.editor.EditorKind
@@ -8,9 +10,12 @@ import com.intellij.openapi.editor.colors.CodeInsightColors
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiDocumentManager
+import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.PlatformTestUtil
+import com.intellij.testFramework.replaceService
 import com.intellij.testFramework.utils.coroutines.waitCoroutinesBlocking
 import io.xmake.lang.XMakeTestCase
+import io.xmake.project.ManualXMakeStartup
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,10 +31,25 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
 
     private val targetPair = listOf(rangeOf(text, "target"), rangeOf(text, "target_end"))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val serviceLifetime = Disposer.newDisposable()
+
+    // The startup activity would otherwise install a second set of editor listeners.
+    override fun getProjectDescriptor(): LightProjectDescriptor = ManualXMakeStartup
+
+    override fun setUp() {
+        super.setUp()
+        // Keep the lookup scope alive through the disposal test so cancellation can't hide a leaked listener.
+        Disposer.register(testRootDisposable) { scope.cancel() }
+        Disposer.register(testRootDisposable, serviceLifetime)
+        assertNull("Highlighter already started", project.serviceIfCreated<XMakeScopePairHighlighter>())
+        val highlighter = XMakeScopePairHighlighter(project, scope)
+        // registerOrReplaceServiceInstance would first create the default light service via getService().
+        project.replaceService(XMakeScopePairHighlighter::class.java, highlighter, serviceLifetime)
+        assertSame(highlighter, project.service<XMakeScopePairHighlighter>())
+    }
 
     fun testTheCaretOnAScopeCallHighlightsBothEnds() {
         configureXMakeLua(text)
-        highlighter().attach(myFixture.editor)
         val caret = myFixture.editor.caretModel
 
         caret.moveToOffset(text.indexOf("target_end") + 3)
@@ -43,7 +63,6 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
     fun testRapidMovesOnlyShowTheLastPair() {
         val source = "$text\noption(\"debug\")\noption_end()"
         configureXMakeLua(source)
-        highlighter().attach(myFixture.editor)
         val caret = myFixture.editor.caretModel
         caret.moveToOffset(text.indexOf("target_end"))
         caret.moveToOffset(text.indexOf("binary"))
@@ -57,7 +76,6 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
 
     fun testTypingKeepsBothEndsHighlighted() {
         configureXMakeLua(text)
-        highlighter().attach(myFixture.editor)
         val editor = myFixture.editor
         editor.caretModel.moveToOffset(text.indexOf("target_end") + 3)
         assertHighlights(targetPair)
@@ -73,7 +91,6 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
     fun testOnlyTheLatestCaretAndCommittedOffsetsAreHighlighted() {
         configureXMakeLua(text)
         val editor = myFixture.editor
-        highlighter().attach(editor)
         editor.caretModel.moveToOffset(2)
         assertHighlights(targetPair)
 
@@ -92,17 +109,16 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
 
     fun testADisposedHighlighterFollowsTheCaretNoLonger() {
         configureXMakeLua(text)
-        val highlighter = highlighter()
         val editor = myFixture.editor
         editor.caretModel.moveToOffset(2)
-        highlighter.attach(editor)
         assertHighlights(targetPair)
 
         WriteCommandAction.runWriteCommandAction(project) {
             editor.document.insertString(text.length, "\n")
-            Disposer.dispose(highlighter)
+            Disposer.dispose(serviceLifetime)
         }
         PsiDocumentManager.getInstance(project).commitDocument(editor.document)
+        assertNoHighlights()
         editor.caretModel.moveToOffset(text.indexOf("target_end"))
         assertNoHighlights()
     }
@@ -114,7 +130,6 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
             xpack_end()
         """.trimIndent()
         configureXMakeLua(xpack)
-        highlighter().attach(myFixture.editor)
         myFixture.editor.caretModel.moveToOffset(xpack.indexOf("xpack_end") + 3)
         assertNoHighlights()
 
@@ -131,9 +146,7 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
 
     fun testReleasingOneSplitLeavesTheOtherEditorAttached() {
         configureXMakeLua(text)
-        val highlighter = highlighter()
         val editor = myFixture.editor
-        highlighter.attach(editor)
         val factory = EditorFactory.getInstance()
         val second = factory.createEditor(editor.document, project, EditorKind.MAIN_EDITOR)
         try {
@@ -154,14 +167,13 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
         assertHighlights(targetPair, editor)
     }
 
-    private fun highlighter(): XMakeScopePairHighlighter {
-        Disposer.register(testRootDisposable) { scope.cancel() }
-        return XMakeScopePairHighlighter(project, scope).also { Disposer.register(testRootDisposable, it) }
-    }
-
     private fun assertHighlights(expected: List<TextRange>, editor: Editor = myFixture.editor) {
         PlatformTestUtil.waitWithEventsDispatching(
-            "scope highlights at $expected",
+            {
+                val committed = PsiDocumentManager.getInstance(project).isCommitted(editor.document)
+                "Expected $expected, matchedScopes(editor)=${matchedScopes(editor)}, " +
+                    "caret=${editor.caretModel.offset}, stamp=${editor.document.modificationStamp}, committed=$committed"
+            },
             { matchedScopes(editor) == expected },
             10,
         )
