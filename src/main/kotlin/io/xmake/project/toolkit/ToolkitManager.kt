@@ -42,6 +42,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.jetbrains.annotations.TestOnly
 
@@ -68,6 +70,16 @@ class ToolkitManager(scope: CoroutineScope) :
     private val stateLock = Any()
     private val registry = ToolkitRegistry()
     private val detector = ToolkitDetector()
+
+    // A host scan can supply a WSL path mapping even if no executable was found or changed.
+    private val discoveredWslHosts = MutableStateFlow<List<ToolkitHost>?>(null)
+    internal val wslHostsById = discoveredWslHosts.map { hosts ->
+        // The IDE may have already loaded distributions before our first scan.
+        val known = hosts ?: ApplicationManager.getApplication().getServiceIfCreated(WslDistributionManager::class.java)
+            ?.lastInstalledDistributions.orEmpty().map(ToolkitHost::wsl)
+        known.associateBy(ToolkitHost::id)
+    }
+
     private val pendingDetectionProjects = LinkedHashSet<Project?>()
     private val pendingDetectionLock = Any()
     private val detectionsRun = AtomicInteger()
@@ -91,93 +103,53 @@ class ToolkitManager(scope: CoroutineScope) :
             synchronized(stateLock) { registry.defaultToolkitId = value }
         }
 
-    /** Registered and detected installations, resolved against [project]'s hosts. */
-    fun toolkits(project: Project? = null): List<Toolkit> = toolkitsView(project, registrations, includeDetected = true)
-
-    private val registrations: List<Toolkit>
-        get() = synchronized(stateLock) { registry.toolkits }
-
-    private fun toolkitsView(
-        project: Project?,
-        registered: List<Toolkit>,
-        includeDetected: Boolean = false,
-        knownHosts: Map<ToolkitHostType, List<ToolkitHost>>? = null,
-    ): List<Toolkit> {
-        val detected: List<Toolkit>
-        val paths: Map<ToolkitHost.Id, Set<String>>
-        synchronized(stateLock) {
-            detected = detector.toolkits
-            paths = detector.detectedPaths
-        }
-
-        // A selector can only display hosts represented by a registration or a detection result.
-        val hosts = knownHosts ?: run {
-            val types = registered.mapTo(mutableSetOf()) { it.host.type }
-            if (includeDetected) detected.mapTo(types) { it.host.type }
-            if (types.isEmpty()) return emptyList()
-            hostsFor(project, types)
-        }
-        val detectedByLocation = detected.associateBy(Toolkit::location)
-        val merged = linkedMapOf<Toolkit.Location, Toolkit>()
-
-        registered.forEach { toolkit ->
-            val typeKnown = hosts[toolkit.host.type] != null
-            val host = if (typeKnown) findToolkitHost(hosts, toolkit) else null
-            val location = Toolkit.Location(host?.id ?: toolkit.host.id, toolkit.path)
-            if (location in merged) return@forEach
-            val match = detectedByLocation[location]
-            merged[location] = (match ?: toolkit).copy(
-                id = toolkit.id,
-                host = host ?: toolkit.host,
-                isRegistered = true,
-                isAvailable = if (typeKnown) {
-                    host != null &&
-                            (match?.isAvailable
-                                ?: paths[host.id]?.contains(toolkit.path)
-                                ?: true)
-                } else {
-                    match?.isAvailable ?: toolkit.isAvailable
-                },
-            )
-        }
-
-        if (!includeDetected) return merged.values.toList()
-        detected.forEach { toolkit ->
-            val known = hosts[toolkit.host.type]
-            if (known != null && known.none { it.id == toolkit.host.id }) return@forEach
-            merged.putIfAbsent(toolkit.location, toolkit.copy(isRegistered = false))
-        }
-
-        return merged.values.toList()
+    /** Registered installations come first, followed by discoveries at other locations. */
+    fun toolkits(project: Project? = null): List<Toolkit> {
+        val (registered, detected) = synchronized(stateLock) { registry.toolkits to DetectedToolkits(detector) }
+        val types = registered.mapTo(mutableSetOf()) { it.host.type }
+        detected.toolkits.mapTo(types) { it.host.type }
+        if (types.isEmpty()) return emptyList()
+        val hosts = hostsFor(project, types)
+        return buildList<Toolkit> {
+            registered.mapTo(this) { detected.resolve(it, hosts) }
+            for (toolkit in detected.toolkits) {
+                val known = hosts[toolkit.host.type]
+                if (known == null || known.any { it.id == toolkit.host.id }) add(toolkit)
+            }
+        }.distinctBy(Toolkit::location)
     }
 
     fun registeredToolkits(project: Project? = null): List<Toolkit> {
-        val registered = registrations
-        if (registered.isEmpty()) return emptyList()
-        return toolkitsView(project, registered)
+        val (registered, detected) = synchronized(stateLock) {
+            val registered = registry.toolkits
+            if (registered.isEmpty()) return emptyList()
+            registered to DetectedToolkits(detector)
+        }
+        val hosts = hostsFor(project, registered.mapTo(mutableSetOf()) { it.host.type })
+        return registered.map { detected.resolve(it, hosts) }.distinctBy(Toolkit::location)
     }
 
     fun registeredToolkit(id: String, project: Project? = null): Toolkit? {
         val toolkit = synchronized(stateLock) { registry.find(id) } ?: return null
-        return toolkitsView(project, listOf(toolkit)).single()
+        val hosts = hostsFor(project, listOf(toolkit.host.type))
+        return synchronized(stateLock) { DetectedToolkits(detector) }.resolve(toolkit, hosts)
     }
 
-    fun defaultToolkit(project: Project? = null): Toolkit? =
-        defaultToolkitId?.let { id -> registeredToolkit(id, project) }
-
-    /** The toolkit to launch when the user has not chosen one; never null. */
+    /** Quick start can run only local installations, including ones not yet registered. */
     fun defaultRunnableToolkit(project: Project? = null): Toolkit {
-        val registered = registrations.filterNot(Toolkit::requiresBackend)
-        val local = toolkitsView(
-            project, registered, includeDetected = true, knownHosts = hostsFor(project, listOf(LOCAL)),
-        ).filter { it.isAvailable && !it.requiresBackend }
+        val (registered, detected) = synchronized(stateLock) {
+            registry.toolkits.filterNot(Toolkit::requiresBackend) to DetectedToolkits(detector)
+        }
+        val hosts = hostsFor(project, listOf(LOCAL))
+        val local = registered.map { detected.resolve(it, hosts) }
         val preferred = defaultToolkitId
-        return local.firstOrNull { it.isRegistered && it.id == preferred }
-            ?: local.firstOrNull()
+        return local.firstOrNull { it.id == preferred && it.isAvailable }
+            ?: local.firstOrNull(Toolkit::isAvailable)
+            ?: detected.toolkits.firstOrNull { !it.requiresBackend && it.isAvailable }
             ?: PATH_FALLBACK_TOOLKIT
     }
 
-    /** The registered toolkit to preselect; null when nothing is registered. */
+    /** For an explicit selection, check the project's actual hosts. */
     fun defaultRegisteredToolkit(project: Project? = null): Toolkit? =
         registeredToolkits(project).preferredRegistration(defaultToolkitId, Toolkit::isAvailable)
 
@@ -187,44 +159,32 @@ class ToolkitManager(scope: CoroutineScope) :
         registry.preferredForProfile(detector)?.id
     }
 
-    // Migrating a WSL path needs its distribution. Unlike cachedInstalledDistributions,
-    // lastInstalledDistributions never starts a refresh.
-    internal fun registrationForMigration(id: String): Toolkit? {
-        val toolkit = synchronized(stateLock) { registry.find(id) } ?: return null
-        if (toolkit.host.type != WSL) return toolkit
-        val distribution = ApplicationManager.getApplication().getServiceIfCreated(WslDistributionManager::class.java)
-            ?.lastInstalledDistributions?.firstOrNull { it.id == toolkit.host.backendId } ?: return toolkit
-        return toolkit.copy(host = ToolkitHost.wsl(distribution))
-    }
+    /** Persisted identities only. Reading profile state must not resolve project hosts. */
+    internal fun registrationsById(): Map<String, Toolkit> =
+        synchronized(stateLock) { registry.toolkits.associateBy(Toolkit::id) }
 
     fun isRegistered(id: String): Boolean = synchronized(stateLock) { registry.find(id) != null }
 
     /** Registers a detected installation, or returns the registration on the same location. */
     fun register(id: String, project: Project? = null): Toolkit? {
-        val hosts = hostsFor(project)
-        var changed = false
-        val registeredId: String? = synchronized(stateLock) {
-            registry.find(id)?.let { registered -> return@synchronized registered.id }
-            val detected = detector.toolkits.firstOrNull { toolkit -> toolkit.id == id }
-                ?: return@synchronized null
-            val host = findToolkitHost(hosts, detected) ?: return@synchronized null
-            val candidate = detected.copy(host = host.toPersistedHost())
-            val location = Toolkit.Location(host.id, candidate.path)
-            val existing = registry.toolkits.firstOrNull { registered ->
-                val registeredHost = findToolkitHost(hosts, registered)
-                Toolkit.Location(registeredHost?.id ?: registered.host.id, registered.path) == location
-            }
-            if (existing != null) {
-                existing.id
-            } else {
-                registry.register(candidate)
-                changed = true
-                candidate.id
-            }
+        val type = synchronized(stateLock) {
+            registry.find(id)?.host?.type ?: detector.toolkits.firstOrNull { it.id == id }?.host?.type
         } ?: return null
+        val hosts = hostsFor(project, listOf(type))
+        var changed = false
+        val registered = synchronized(stateLock) {
+            registry.find(id)?.let { return@synchronized it }
+            val detected = detector.toolkits.firstOrNull { it.id == id && it.host.type == type } ?: return null
+            val host = findToolkitHost(hosts, detected) ?: return null
+            val existing = registry.toolkits.firstOrNull { toolkit ->
+                toolkit.path == detected.path && toolkit.host.type == type &&
+                        findToolkitHost(hosts, toolkit)?.id == host.id
+            }
+            existing ?: registry.register(detected.copy(host = host)).also { changed = true }
+        }
 
         if (changed) publishToolkitsChanged()
-        return toolkitsView(project, registrations, knownHosts = hosts).firstOrNull { it.id == registeredId }
+        return synchronized(stateLock) { DetectedToolkits(detector) }.resolve(registered, hosts)
     }
 
     fun unregister(id: String) {
@@ -283,6 +243,7 @@ class ToolkitManager(scope: CoroutineScope) :
         try {
             val effectiveProject = project?.takeUnless(Project::isDisposed)
             val hosts = withContext(Dispatchers.IO) { hostsFor(effectiveProject) }
+            hosts[WSL]?.let { discoveredWslHosts.value = it }
             val normalized = synchronized(stateLock) { normalizeSshRegistrations(hosts) }
             if (normalized) publishToolkitsChanged()
             detector.detect(hosts.values.flatten(), effectiveProject).collect { result ->
@@ -361,17 +322,41 @@ class ToolkitManager(scope: CoroutineScope) :
     }
 }
 
+/** One scan snapshot. A failed version probe overrides a path hit. An empty scan rules
+ *  out the host's registrations, while an unprobed path on an unscanned host is unknown. */
+private class DetectedToolkits(detector: ToolkitDetector) {
+    val toolkits = detector.toolkits
+    private val byLocation = toolkits.associateBy(Toolkit::location)
+    private val paths = detector.detectedPaths
+
+    fun availableAt(location: Toolkit.Location): Boolean? =
+        byLocation[location]?.isAvailable ?: paths[location.hostId]?.contains(location.path)
+
+    fun resolve(toolkit: Toolkit, hosts: Map<ToolkitHostType, List<ToolkitHost>>): Toolkit {
+        val host = findToolkitHost(hosts, toolkit)
+        val location = Toolkit.Location(host?.id ?: toolkit.host.id, toolkit.path)
+        val available = when {
+            host != null -> availableAt(location) ?: true
+            toolkit.host.type !in hosts -> byLocation[location]?.isAvailable ?: toolkit.isAvailable
+            else -> false
+        }
+        return (byLocation[location] ?: toolkit).copy(
+            id = toolkit.id,
+            host = host ?: toolkit.host,
+            isRegistered = true,
+            isAvailable = available,
+        )
+    }
+}
+
 /** Selects from registrations using only completed detection results, including empty host scans. */
 internal fun ToolkitRegistry.preferredForProfile(detector: ToolkitDetector): Toolkit? {
     val registered = toolkits
     if (registered.isEmpty()) return null
-    val detected = detector.toolkits.associateBy(Toolkit::location)
-    val paths = detector.detectedPaths
+    val detected = DetectedToolkits(detector)
     return registered.preferredRegistration(defaultToolkitId) { toolkit ->
         if (toolkit.host.type == WSL && !WSLUtil.isSystemCompatible()) return@preferredRegistration false
-        detected[toolkit.location]?.isAvailable
-            ?: paths[toolkit.host.id]?.contains(toolkit.path)
-            ?: true
+        detected.availableAt(toolkit.location) ?: true
     }
 }
 

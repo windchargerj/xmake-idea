@@ -23,21 +23,38 @@ import com.intellij.openapi.components.Storage
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import com.intellij.util.messages.Topic
+import io.xmake.project.directory.LegacyProjectDirectory
 import io.xmake.project.directory.xmakeProjectDirectories
+import io.xmake.project.profile.XMakeBuildProfileXml.PendingLegacyDirectory
+import io.xmake.project.toolkit.ToolkitHost
+import io.xmake.project.toolkit.ToolkitHostType
 import io.xmake.project.toolkit.ToolkitManager
 import io.xmake.utils.publish
+import io.xmake.utils.runLatestInsteadOfCurrent
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import org.jdom.Element
 
 @Service(Service.Level.PROJECT)
 @State(name = "XMakeBuildProfiles", storages = [Storage("xmake.xml")])
-class XMakeBuildProfileManager(private val project: Project) :
+class XMakeBuildProfileManager(private val project: Project, private val scope: CoroutineScope) :
     PersistentStateComponent<Element> {
 
     private val stateLock = Any()
     private var currentProfiles = listOf<XMakeBuildProfile>()
 
     /** Retain legacy paths until their registration and any required WSL mapping are known. */
-    private var pendingLegacyDirectories: Map<String, XMakeBuildProfileXml.PendingLegacyDirectory> = emptyMap()
+    private var pendingLegacyDirectories: Map<String, PendingLegacyDirectory> = emptyMap()
+
+    private val wslMigration = lazy {
+        scope.runLatestInsteadOfCurrent<List<WslDirectory>> { pending ->
+            withContext(Dispatchers.IO) { migrateWslDirectories(pending) }
+        }
+    }
 
     override fun getState(): Element = synchronized(stateLock) {
         Element("XMakeBuildProfiles").also { element ->
@@ -52,6 +69,7 @@ class XMakeBuildProfileManager(private val project: Project) :
             currentProfiles = initialState
             pendingLegacyDirectories = emptyMap()
         }
+        updateWslMigration(emptyList())
     }
 
     private fun initialProfiles(): List<XMakeBuildProfile> =
@@ -80,26 +98,60 @@ class XMakeBuildProfileManager(private val project: Project) :
         migratePendingLegacyDirectories()
     }
 
-    /** Migrates pending legacy directories whose toolkit has appeared; the rest are retained in
-     *  the persisted snapshot until their toolkit resolves. */
+    /** Local, SSH and Windows-style WSL paths need only the persisted registration. */
     private fun migratePendingLegacyDirectories() {
-        val (migratable, claimed) = synchronized(stateLock) {
-            if (pendingLegacyDirectories.isEmpty()) return
-            val (resolvable, remaining) = XMakeBuildProfileXml.resolveLegacyWorkingDirectories(
-                pendingLegacyDirectories, ToolkitManager.getInstance()::registrationForMigration,
-            )
-            val claimedEntries = pendingLegacyDirectories.filterKeys { it !in remaining }
-            pendingLegacyDirectories = remaining
-            resolvable to claimedEntries
+        val pending = synchronized(stateLock) { pendingLegacyDirectories }
+        if (pending.isEmpty()) return updateWslMigration(emptyList())
+        val registered = ToolkitManager.getInstance().registrationsById()
+        val (directories, remaining) = XMakeBuildProfileXml.resolveLegacyWorkingDirectories(
+            pending, registered::get,
+        )
+        applyLegacyDirectories(pending - remaining.keys, directories)
+
+        val wsl = remaining.mapNotNull { (id, entry) ->
+            val host = registered[entry.toolkitId]?.host ?: return@mapNotNull null
+            if (host.type == ToolkitHostType.WSL) WslDirectory(id, entry, host.id) else null
         }
-        if (migratable.isEmpty()) return
-        try {
-            project.xmakeProjectDirectories.migrateLegacyProjectDirectories(migratable)
-        } catch (error: Exception) {
-            synchronized(stateLock) {
-                pendingLegacyDirectories = pendingLegacyDirectories + claimed
+        updateWslMigration(wsl)
+    }
+
+    private data class WslDirectory(val profileId: String, val entry: PendingLegacyDirectory, val hostId: ToolkitHost.Id)
+
+    // An empty request cancels an old mapping, but ordinary profiles never start a worker.
+    private fun updateWslMigration(paths: List<WslDirectory>) {
+        if (paths.isNotEmpty() || wslMigration.isInitialized()) wslMigration.value(paths)
+    }
+
+    /** Even an enumerated distribution may need to run WSL to determine its mount root. */
+    private suspend fun migrateWslDirectories(pending: List<WslDirectory>) {
+        if (pending.isEmpty()) return
+        val toolkits = ToolkitManager.getInstance()
+        var waiting = pending
+        while (waiting.isNotEmpty()) {
+            val hosts = toolkits.wslHostsById.first { known -> waiting.any { it.hostId in known } }
+            val (ready, missing) = waiting.partition { it.hostId in hosts }
+            for (path in ready) {
+                val distribution = hosts.getValue(path.hostId).requireWslDistribution()
+                val localPath = distribution.getWindowsPath(path.entry.directory)
+                coroutineContext.ensureActive()
+                if (toolkits.registrationsById()[path.entry.toolkitId]?.host?.id != path.hostId) continue
+                applyLegacyDirectories(mapOf(path.profileId to path.entry), listOf(LegacyProjectDirectory(null, localPath)))
             }
-            throw error
+            waiting = missing
+        }
+    }
+
+    private fun applyLegacyDirectories(entries: Map<String, PendingLegacyDirectory>, directories: List<LegacyProjectDirectory>) {
+        if (directories.isEmpty()) return
+        val target = project.xmakeProjectDirectories
+        // Reloading the same profile ID creates a new pending entry. A completed mapping
+        // belongs only to the exact request which started it, even if its text is unchanged.
+        synchronized(stateLock) {
+            if (entries.any { (id, entry) -> pendingLegacyDirectories[id] !== entry }) return
+        }
+        target.migrateLegacyProjectDirectories(directories)
+        synchronized(stateLock) {
+            pendingLegacyDirectories = pendingLegacyDirectories.filterNot { (id, entry) -> entries[id] === entry }
         }
     }
 
@@ -126,11 +178,15 @@ class XMakeBuildProfileManager(private val project: Project) :
                 false
             } else {
                 currentProfiles = replacement
+                pendingLegacyDirectories = pendingLegacyDirectories.filter { (id, entry) ->
+                    replacement.any { it.id == id && it.toolkitId == entry.toolkitId }
+                }
                 true
             }
         }
         if (!changed) return
 
+        migratePendingLegacyDirectories()
         publishProfilesChanged()
     }
 
@@ -150,11 +206,11 @@ class XMakeBuildProfileManager(private val project: Project) :
     }
 
     internal fun handleToolkitChanges() {
-        val toolkitManager = ToolkitManager.getInstance()
+        val registered = ToolkitManager.getInstance().registrationsById()
         val shouldPublish = synchronized(stateLock) {
             val updatedProfiles = currentProfiles.map { profile ->
                 val toolkitId = profile.toolkitId
-                if (toolkitId != null && !toolkitManager.isRegistered(toolkitId)) {
+                if (toolkitId != null && profile.id !in pendingLegacyDirectories && toolkitId !in registered) {
                     profile.copy(toolkitId = null)
                 } else {
                     profile
