@@ -85,8 +85,6 @@ internal class FileImportCache private constructor(
         val startOffset: Int?,
     )
 
-    internal fun resolvedBindingDeclarations(): Int = bindingsByDeclaration.size
-
     private fun bindingsFor(declarations: List<PsiImport>): List<ResolvedImportBinding> =
         declarations.flatMap { declaration ->
             bindingsByDeclaration.computeIfAbsent(declaration, ::resolveBindings)

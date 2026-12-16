@@ -2,13 +2,21 @@ package io.xmake.lang.xmake.analysis.imports.lookup.cache
 
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.psi.PsiDocumentManager
+import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.test.dsl.ImportLookupSubject
+import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
+import io.xmake.lang.xmake.analysis.project.XMakeProjectAnalysis
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.project.language.XMakeInstallLayout
 import java.io.File
 
 class ImportLookupCacheViewTest : XMakeTestCase() {
 
-    fun testRepeatedUsesDoNotResolveExtraImports() {
+    fun testImportLookupsAvoidUnrelatedAndRepeatedModuleReads() {
+        publishXMakeApis(
+            recordedApis().copy(scriptExtensionModuleApis = listOf("core.base.json.encode", "core.base.option.get"))
+        )
         code {
             targetHook(
                 body = """
@@ -16,24 +24,51 @@ class ImportLookupCacheViewTest : XMakeTestCase() {
                     json.encode({})
                     json.encode({})
                     import("core.base.option")
+                    option.get("mode")
                 """
             )
         }.editor {
             val uses = identifiers("json")
             assertEquals(2, uses.size)
+            val modulesRead = recordModuleApiReads()
             val first = importsAt(uses.first())
             val second = importsAt(uses.last())
-            assertEquals(0, FileImportCache.forFile(xmakeFile).resolvedBindingDeclarations())
+            val afterOptionImport = importsAt(identifiers("option").single())
+            assertTrue("Building import views read module APIs for $modulesRead", modulesRead.isEmpty())
 
-            for (imports in listOf(first, second, first)) {
-                imports.visibleName("json").fromImport("core.base.json")
+            fun ImportLookupSubject.assertOnlyJsonIsVisible() {
+                visibleName("json").fromImport("core.base.json")
                     .visibleName("option").isNotVisible()
+                    .visibleModule("json").exposesApis("encode")
             }
-            assertTrue(
-                "Only the visible json declaration needs resolution",
-                FileImportCache.forFile(xmakeFile).resolvedBindingDeclarations() <= 1,
-            )
+
+            first.assertOnlyJsonIsVisible()
+            assertTrue("Unexpected reads for json: $modulesRead", modulesRead.all { it == "core.base.json" })
+
+            modulesRead.clear()
+            second.assertOnlyJsonIsVisible()
+            first.assertOnlyJsonIsVisible()
+            importsAt(uses.first()).assertOnlyJsonIsVisible()
+            assertTrue("Repeated lookups read module APIs for $modulesRead", modulesRead.isEmpty())
+
+            afterOptionImport.visibleName("option").fromImport("core.base.option")
+                .visibleModule("option").exposesApis("get")
+            assertTrue("Unexpected reads for option: $modulesRead", modulesRead.all { it == "core.base.option" })
         }
+    }
+
+    private fun recordModuleApiReads(): MutableSet<String> {
+        val modulesRead = mutableSetOf<String>()
+        val analysis = project.xmakeAnalysis
+        val recordingCatalog = object : ProjectApiCatalog by analysis.catalog {
+            override fun importableModuleApis(modulePath: String) =
+                analysis.catalog.importableModuleApis(modulePath).also { modulesRead += modulePath }
+        }
+        val recordingAnalysis = object : XMakeProjectAnalysis by analysis {
+            override val catalog = recordingCatalog
+        }
+        project.registerOrReplaceServiceInstance(XMakeProjectAnalysis::class.java, recordingAnalysis, testRootDisposable)
+        return modulesRead
     }
 
     fun testRepeatedQueriesRespectTheAliasAtEachUseSite() {
