@@ -8,7 +8,7 @@ import io.xmake.lang.xmake.analysis.arguments.ApiParameter
 import io.xmake.lang.xmake.analysis.arguments.ApiSignatures
 import io.xmake.lang.xmake.analysis.arguments.ArgumentCatalog
 import io.xmake.lang.xmake.analysis.arguments.DocumentedSignatures
-import io.xmake.lang.xmake.analysis.catalog.testProjectApiIndex
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.ide.completion.api.toApiCompletionEntry
 import io.xmake.lang.xmake.ide.documentation.XMakeApiDocumentationHtml
@@ -85,7 +85,7 @@ class XMakeDocumentedCallsSwitchTest : XMakeTestCase() {
     }
 
     private fun api(fullName: String): ApiModel =
-        requireNotNull(project.testProjectApiIndex().findByFullName(fullName)) { "Missing test API: $fullName" }
+        requireNotNull(project.xmakeAnalysis.catalog.findByFullName(fullName)) { "Missing test API: $fullName" }
 
     /** The parameter names drawn in front of the arguments, by argument text. */
     private fun hintsOf(code: String): Map<String, String> {

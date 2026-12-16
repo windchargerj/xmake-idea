@@ -111,7 +111,9 @@ class ProjectApiModelIndexDescriptionDomainTest : TestCase() {
 
     fun testTaskDomainOnlyIncludesTheTaskItems() {
         val lookup = buildProjectApiIndex(XMakeApis())
-        val taskNames = lookup.configurationItems(ConfigurationScopeKind.TASK).map { it.name }.toSet()
+        val taskNames = lookup.availableTopLevelCallables(ApiLookupView.configuration(ConfigurationScopeKind.TASK))
+            .filter { it.configurationScopeKind == ConfigurationScopeKind.TASK }
+            .map { it.name }.toSet()
 
         assertNotNull(lookup.findByFullName("task"))
         assertNotNull(lookup.findByFullName("task_end"))

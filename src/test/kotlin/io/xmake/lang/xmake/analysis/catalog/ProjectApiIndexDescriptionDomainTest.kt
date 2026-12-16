@@ -1,6 +1,7 @@
 package io.xmake.lang.xmake.analysis.catalog
 
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.scopes.model.DomainRoot
 import io.xmake.lang.xmake.catalog.api.ApiType
@@ -10,18 +11,19 @@ import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 class ProjectApiIndexDescriptionDomainTest : XMakeTestCase() {
 
     fun testDeduplicatesDescriptionConfigurationItemsFromCatalog() {
-        val lookup = project.testProjectApiIndex()
+        val lookup = project.xmakeAnalysis.catalog
 
-        assertEquals(
-            1,
-            lookup.configurationItems(ConfigurationScopeKind.OPTION).count { it.name == "add_includedirs" })
-        assertEquals(
-            1,
-            lookup.configurationItems(ConfigurationScopeKind.TOOLCHAIN).count { it.name == "add_linkdirs" })
+        fun assertOfferedOnce(scope: ConfigurationScopeKind, name: String) {
+            val items = lookup.availableTopLevelCallables(ApiLookupView.configuration(scope))
+            assertEquals(1, items.count { it.name == name && it.configurationScopeKind == scope })
+            assertEquals(1, lookup.findByName(name).count { it.configurationScopeKind == scope })
+        }
+        assertOfferedOnce(ConfigurationScopeKind.OPTION, "add_includedirs")
+        assertOfferedOnce(ConfigurationScopeKind.TOOLCHAIN, "add_linkdirs")
     }
 
     fun testDescriptionAvailabilitySamplesStayAligned() {
-        val lookup = project.testProjectApiIndex()
+        val lookup = project.xmakeAnalysis.catalog
 
         val globalNames = lookup.availableNames(ApiLookupView.DESCRIPTION_GLOBAL_ROOT)
         val targetDomainNames = lookup.availableNames(ApiLookupView.configuration(ConfigurationScopeKind.TARGET))
@@ -39,7 +41,7 @@ class ProjectApiIndexDescriptionDomainTest : XMakeTestCase() {
     }
 
     fun testStructuralEndDisplayTextUsesEndKeyword() {
-        val lookup = project.testProjectApiIndex()
+        val lookup = project.xmakeAnalysis.catalog
 
         assertEquals("target_end", lookup.findByName("target_end").first().displayText)
         assertEquals("option_end", lookup.findByName("option_end").first().displayText)
@@ -47,7 +49,7 @@ class ProjectApiIndexDescriptionDomainTest : XMakeTestCase() {
     }
 
     fun testStructuralDomainKeywordsAreDescriptionApis() {
-        val lookup = project.testProjectApiIndex()
+        val lookup = project.xmakeAnalysis.catalog
 
         listOf("target", "target_end", "option", "option_end", "namespace", "namespace_end").forEach { name ->
             val api = requireNotNull(lookup.findByFullName(name)) { "$name should exist in test API index" }
@@ -57,7 +59,7 @@ class ProjectApiIndexDescriptionDomainTest : XMakeTestCase() {
     }
 
     fun testDocsOnlyApiNamesStayUnsupportedWhenMissingFromXMakeShowExport() {
-        val lookup = project.testProjectApiIndex()
+        val lookup = project.xmakeAnalysis.catalog
 
         listOf("package.on_installcmd", "package.before_installcmd", "package.after_installcmd").forEach { fullName ->
             assertNull("$fullName should stay unsupported when absent from xmake show API export", lookup.findByFullName(fullName))
@@ -65,7 +67,7 @@ class ProjectApiIndexDescriptionDomainTest : XMakeTestCase() {
     }
 
     fun testRootOnlyGlobalInterfacesStayOutOfConfigurationDomains() {
-        val lookup = project.testProjectApiIndex()
+        val lookup = project.xmakeAnalysis.catalog
 
         val globalNames = lookup.availableNames(ApiLookupView.DESCRIPTION_GLOBAL_ROOT)
         val targetDomainNames = lookup.availableNames(ApiLookupView.configuration(ConfigurationScopeKind.TARGET))
@@ -81,7 +83,7 @@ class ProjectApiIndexDescriptionDomainTest : XMakeTestCase() {
     }
 
     fun testTargetConfigurationItemsAreAvailableAsRootScopeTargetDefaults() {
-        val lookup = project.testProjectApiIndex()
+        val lookup = project.xmakeAnalysis.catalog
 
         val globalNames = lookup.availableNames(ApiLookupView.DESCRIPTION_GLOBAL_ROOT)
         val namespaceNames = lookup.availableTopLevelCallables(
@@ -95,15 +97,15 @@ class ProjectApiIndexDescriptionDomainTest : XMakeTestCase() {
     }
 
     fun testUnknownConfigurationDomainFailsClosed() {
-        val lookup = project.testProjectApiIndex()
-        val names = lookup.availableNames(ApiLookupView.configuration(ConfigurationScopeKind.UNKNOWN))
+        val lookup = project.xmakeAnalysis.catalog
+        val available = lookup.availableTopLevelCallables(ApiLookupView.configuration(ConfigurationScopeKind.UNKNOWN))
 
-        assertTrue(lookup.configurationItems(ConfigurationScopeKind.UNKNOWN).isEmpty())
-        assertDoesNotContainNames(names, listOf("add_files", "option_end", "set_default"))
+        assertTrue(available.none { it.type is ApiType.DescriptionApi.ConfigurationItem })
+        assertDoesNotContainNames(available.map { it.name }.toSet(), listOf("add_files", "option_end", "set_default"))
     }
 
     fun testDescriptionBuiltinHelpersAreAvailableInConfigurationDomains() {
-        val lookup = project.testProjectApiIndex()
+        val lookup = project.xmakeAnalysis.catalog
 
         val packageDomainNames = lookup.availableNames(ApiLookupView.configuration(ConfigurationScopeKind.PACKAGE))
         val targetDomainNames = lookup.availableNames(ApiLookupView.configuration(ConfigurationScopeKind.TARGET))
@@ -117,7 +119,7 @@ class ProjectApiIndexDescriptionDomainTest : XMakeTestCase() {
     }
 
     fun testAvailableTopLevelCallablesDoNotMixInBuiltinModulePaths() {
-        val lookup = project.testProjectApiIndex()
+        val lookup = project.xmakeAnalysis.catalog
 
         val globalCallableNames = lookup.availableNames(ApiLookupView.DESCRIPTION_GLOBAL_ROOT)
         val globalBuiltinModulePaths = lookup.visibleBuiltinModulePaths(ApiLookupView.DESCRIPTION_GLOBAL_ROOT)
@@ -127,7 +129,7 @@ class ProjectApiIndexDescriptionDomainTest : XMakeTestCase() {
         assertTrue(globalBuiltinModulePaths.none(globalCallableNames::contains))
     }
 
-    private fun ProjectApiIndex.availableNames(view: ApiLookupView): Set<String> =
+    private fun ProjectApiCatalog.availableNames(view: ApiLookupView): Set<String> =
         availableTopLevelCallables(view).map { it.name }.toSet()
 
     private fun assertContainsNames(actualNames: Set<String>, expectedNames: Iterable<String>) {

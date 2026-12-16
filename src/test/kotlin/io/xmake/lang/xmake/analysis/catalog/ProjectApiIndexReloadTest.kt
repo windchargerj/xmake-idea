@@ -2,7 +2,8 @@ package io.xmake.lang.xmake.analysis.catalog
 
 import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.scopes.xmakeScopes
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.scopes.domainStateAt
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
 import io.xmake.lang.xmake.catalog.XMakeCatalogListener
@@ -18,40 +19,50 @@ class ProjectApiIndexReloadTest : XMakeTestCase() {
     fun testScopeAndIndexFollowChangedPayloadEvenWhenRevisionIsReused() {
         clearApiCatalog()
         publishXMakeApis(XMakeApis(descriptionBuiltinApis = listOf("before_reset")))
-        val api = project.testProjectApiIndex()
-        val file = configureXMakeLua("custom_scope('demo')\ncustom_scope_end()")
-        val before = api.catalogState()
-        val scopes = file.xmakeScopes()
-        assertTrue(scopes.regions.none { it.configurationScopeKind is ConfigurationScopeKind.Custom })
+        val api = project.xmakeAnalysis.catalog
+        val file = configureXMakeLua("custom_scope('demo')\ninside()\ncustom_scope_end()")
+        val offset = file.text.indexOf("inside")
+        val revision = project.xmakeCatalogSource.apiCatalog().revision
+        val before = api.apiDeclarationSnapshot()
+        assertTrue(before.models.any { it.fullName == "before_reset" })
+        assertNull(file.domainStateAt(offset).primaryScope.configurationScopeKind)
 
         clearApiCatalog()
         publishXMakeApis(XMakeApis(projectScopeKinds = listOf("custom_scope")))
 
         val generation = api.apiModificationTracker.modificationCount
         assertTrue(generation > before.modificationCount)
-        assertEquals(before.revision, api.catalogState().revision)
+        assertEquals(revision, project.xmakeCatalogSource.apiCatalog().revision)
         assertEquals(generation, api.apiDeclarationSnapshot().modificationCount)
         assertTrue(api.findByName("before_reset").isEmpty())
-        assertTrue(file.xmakeScopes().regions.any { it.configurationScopeKind == ConfigurationScopeKind.Custom("custom_scope") })
+        assertEquals(ConfigurationScopeKind.Custom("custom_scope"), file.domainStateAt(offset).primaryScope.configurationScopeKind)
     }
 
-    fun testSamePayloadFromReplacementSourceInvalidatesScopesAndDeclarationSnapshot() {
-        val api = project.testProjectApiIndex()
-        val file = configureXMakeLua("target('demo')")
-        val before = file.xmakeScopes()
+    fun testScopesAndDeclarationsFollowAReplacementSourceWithTheSameInitialPayload() {
+        val api = project.xmakeAnalysis.catalog
+        val file = configureXMakeLua("custom_scope('demo')\ninside()\ncustom_scope_end()")
+        fun scopeAtCall() = file.domainStateAt(file.text.indexOf("inside")).primaryScope.configurationScopeKind
+
+        assertNull(scopeAtCall())
         val initial = api.apiDeclarationSnapshot()
         val replacement = FakeXMakeCatalogSource()
         replacement.publishApi(recordedApis().toTestCatalog())
         assertEquals(project.xmakeCatalogSource.apiCatalog(), replacement.apiCatalog())
         project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, replacement, testRootDisposable)
 
-        assertNotSame(before, file.xmakeScopes())
+        assertNull(scopeAtCall())
         assertTrue(api.apiModificationTracker.modificationCount > initial.modificationCount)
         assertEquals(api.apiModificationTracker.modificationCount, api.apiDeclarationSnapshot().modificationCount)
+
+        replacement.publishApi(recordedApis {
+            it.copy(projectScopeKinds = listOf("custom_scope"), descriptionBuiltinApis = listOf("replacement_global"))
+        }.toTestCatalog())
+        assertEquals(ConfigurationScopeKind.Custom("custom_scope"), scopeAtCall())
+        assertTrue(api.findByName("replacement_global").isNotEmpty())
     }
 
     fun testLookupRefreshesAfterApiReload() {
-        val lookup = project.testProjectApiIndex()
+        val lookup = project.xmakeAnalysis.catalog
         assertTrue(lookup.findByName("set_project").isNotEmpty())
 
         publishXMakeApis(XMakeApis(
@@ -67,7 +78,7 @@ class ProjectApiIndexReloadTest : XMakeTestCase() {
         val apis = XMakeApis(descriptionBuiltinApis = mutableDescriptionApis)
         publishXMakeApis(apis)
 
-        val lookup = project.testProjectApiIndex()
+        val lookup = project.xmakeAnalysis.catalog
         assertTrue(lookup.findByName("mutable_old_global").isNotEmpty())
 
         mutableDescriptionApis.clear()
@@ -86,7 +97,7 @@ class ProjectApiIndexReloadTest : XMakeTestCase() {
             scriptInstanceApis = listOf("string:trim")
         ))
 
-        val lookup = project.testProjectApiIndex()
+        val lookup = project.xmakeAnalysis.catalog
         assertEquals(setOf("old_builtin"), lookup.scriptTopLevelApiNames())
 
         publishXMakeApis(XMakeApis(
@@ -97,21 +108,26 @@ class ProjectApiIndexReloadTest : XMakeTestCase() {
         assertEquals(setOf("fresh_builtin"), lookup.scriptTopLevelApiNames())
     }
 
-    fun testCatalogStateKeepsRevisionAndModelsFromTheSameSnapshot() {
-        val lookup = project.testProjectApiIndex()
+    fun testDeclarationSnapshotsKeepTheirModelsAndModificationCountsAcrossReloads() {
+        val lookup = project.xmakeAnalysis.catalog
         publishXMakeApis(XMakeApis(descriptionBuiltinApis = listOf("first_global")))
 
-        val first = lookup.catalogState()
-        assertTrue(first.runtimeCatalog is CatalogSnapshot.Ready)
+        val first = lookup.apiDeclarationSnapshot()
+        val revision = project.xmakeCatalogSource.apiCatalog().revision
+        assertTrue(lookup.isRuntimeCatalogReady)
+        assertEquals(lookup.apiModificationTracker.modificationCount, first.modificationCount)
         assertTrue(first.models.any { it.fullName == "first_global" })
 
         publishXMakeApis(XMakeApis(descriptionBuiltinApis = listOf("second_global")))
 
-        val second = lookup.catalogState()
-        assertTrue(second.revision > first.revision)
+        val second = lookup.apiDeclarationSnapshot()
+        assertTrue(project.xmakeCatalogSource.apiCatalog().revision.value > revision.value)
+        assertTrue(second.modificationCount > first.modificationCount)
+        assertEquals(lookup.apiModificationTracker.modificationCount, second.modificationCount)
         assertTrue(second.models.any { it.fullName == "second_global" })
         assertTrue(second.models.none { it.fullName == "first_global" })
-        assertEquals(second.runtimeCatalog.revision.value, second.revision)
+        assertTrue(first.models.any { it.fullName == "first_global" })
+        assertTrue(first.models.none { it.fullName == "second_global" })
     }
 
     fun testUnavailableCatalogDoesNotBecomeReadyEmpty() {
@@ -121,14 +137,18 @@ class ProjectApiIndexReloadTest : XMakeTestCase() {
             testRootDisposable,
         )
 
-        val state = project.testProjectApiIndex().catalogState()
+        val lookup = project.xmakeAnalysis.catalog
+        val unavailable = lookup.apiDeclarationSnapshot()
+        assertFalse(lookup.isRuntimeCatalogReady)
+        assertNotNull(unavailable.models.singleOrNull { it.fullName == "target" })
+        assertTrue(unavailable.models.none { it.fullName == "set_project" })
 
-        assertTrue(state.runtimeCatalog is CatalogSnapshot.Unavailable)
-        assertNotNull(state.models.singleOrNull { it.fullName == "target" })
-        assertNull(state.models.singleOrNull { it.fullName == "set_project" })
+        publishXMakeApis(XMakeApis())
+        assertTrue(lookup.apiModificationTracker.modificationCount > unavailable.modificationCount)
+        assertFalse(lookup.isRuntimeCatalogReady)
     }
 
-    fun testEquivalentUnavailableSnapshotsReuseTheIndex() {
+    fun testEquivalentUnavailableSnapshotsKeepFallbackDeclarationsWithoutExcessivePolling() {
         var reads = 0
         val source = object : XMakeCatalogSource {
             override fun apiCatalog(): CatalogSnapshot<XMakeApiCatalog> {
@@ -143,27 +163,31 @@ class ProjectApiIndexReloadTest : XMakeTestCase() {
             override fun removeCatalogListener(listener: XMakeCatalogListener) = Unit
         }
         project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, source, testRootDisposable)
-        val lookup = project.testProjectApiIndex()
+        val lookup = project.xmakeAnalysis.catalog
 
-        val first = lookup.catalogState()
-        assertTrue(first.runtimeCatalog is CatalogSnapshot.Unavailable)
-        assertSame(first, lookup.catalogState())
+        val first = lookup.apiDeclarationSnapshot()
+        val second = lookup.apiDeclarationSnapshot()
+        assertEquals(first.modificationCount, second.modificationCount)
+        assertTrue(first.models.any { it.fullName == "target" })
+        assertEquals(first.models, second.models)
     }
 
     fun testModificationCountChangesOnlyForAChangedPayloadOrSource() {
-        val lookup = project.testProjectApiIndex()
+        val lookup = project.xmakeAnalysis.catalog
         val payload = XMakeApis(descriptionBuiltinApis = listOf("stable_global"))
         publishXMakeApis(payload)
-        val firstState = lookup.catalogState()
-        val first = firstState.modificationCount
+        val first = lookup.apiModificationTracker.modificationCount
+        assertTrue(lookup.findByName("stable_global").isNotEmpty())
 
         publishXMakeApis(payload.copy())
         assertEquals(first, lookup.apiModificationTracker.modificationCount)
-        assertSame(firstState.index, lookup.catalogState().index)
+        assertTrue(lookup.findByName("stable_global").isNotEmpty())
 
         publishXMakeApis(XMakeApis(descriptionBuiltinApis = listOf("changed_global")))
         val changed = lookup.apiModificationTracker.modificationCount
         assertTrue(changed > first)
+        assertTrue(lookup.findByName("stable_global").isEmpty())
+        assertTrue(lookup.findByName("changed_global").isNotEmpty())
 
         project.registerOrReplaceServiceInstance(
             XMakeCatalogSource::class.java,

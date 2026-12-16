@@ -2,7 +2,7 @@ package io.xmake.lang.xmake.ide.completion.api
 
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.catalog.testProjectApiIndex
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.project.language.XMakeApis
 
 class XMakeApiCompletionAdapterTest : XMakeTestCase() {
@@ -109,7 +109,7 @@ class XMakeApiCompletionAdapterTest : XMakeTestCase() {
     }
 
     private fun apiByFullName(fullName: String) =
-        requireNotNull(project.testProjectApiIndex().findByFullName(fullName)) { "Missing test API: $fullName" }
+        requireNotNull(project.xmakeAnalysis.catalog.findByFullName(fullName)) { "Missing test API: $fullName" }
 
     private fun assertCompletionEntry(
         entry: ApiCompletionEntry,

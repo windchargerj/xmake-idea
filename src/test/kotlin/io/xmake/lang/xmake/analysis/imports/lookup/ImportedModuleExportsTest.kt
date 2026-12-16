@@ -1,13 +1,13 @@
 package io.xmake.lang.xmake.analysis.imports.lookup
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.catalog.testProjectApiIndex
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.modules.findIndexedModuleExports
 
 class ImportedModuleExportsTest : XMakeTestCase() {
 
     fun testReceiverExposesIndexedModuleApis() {
-        val indexed = requireNotNull(project.testProjectApiIndex().findIndexedModuleExports("core.base.json"))
+        val indexed = requireNotNull(project.xmakeAnalysis.catalog.findIndexedModuleExports("core.base.json"))
         assertEquals("core.base.json", indexed.modulePathText)
 
         code {

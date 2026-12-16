@@ -3,7 +3,6 @@ package io.xmake.lang.xmake.ide.documentation
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.arguments.ArgumentCatalog
 import io.xmake.lang.xmake.analysis.arguments.DocumentedSignatures
-import io.xmake.lang.xmake.analysis.catalog.testProjectApiIndex
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.project.language.XMakeApiParamSignature
@@ -162,7 +161,7 @@ class XMakeApiDocumentationHtmlTest : XMakeTestCase() {
         "source: xmake-docs snapshot for xmake ${DocumentedSignatures.baselineVersion} · ${api.displayText}"
 
     private fun api(fullName: String): ApiModel =
-        requireNotNull(project.testProjectApiIndex().findByFullName(fullName)) { "Missing test API: $fullName" }
+        requireNotNull(project.xmakeAnalysis.catalog.findByFullName(fullName)) { "Missing test API: $fullName" }
 
     private fun page(api: ApiModel): String =
         XMakeApiDocumentationHtml.of(api, ArgumentCatalog.installedVersion(project))

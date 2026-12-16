@@ -2,7 +2,7 @@ package io.xmake.lang.xmake.ide.documentation
 
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.arguments.ArgumentCatalog
-import io.xmake.lang.xmake.analysis.catalog.testProjectApiIndex
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import java.awt.Color
 import java.awt.Font
@@ -57,7 +57,7 @@ class XMakeApiDocumentationLayoutTest : XMakeTestCase() {
     }
 
     private fun pageOf(fullName: String): String {
-        val api: ApiModel = requireNotNull(project.testProjectApiIndex().findByFullName(fullName)) {
+        val api: ApiModel = requireNotNull(project.xmakeAnalysis.catalog.findByFullName(fullName)) {
             "Missing test API: $fullName"
         }
         return XMakeApiDocumentationHtml.of(api, ArgumentCatalog.installedVersion(project))

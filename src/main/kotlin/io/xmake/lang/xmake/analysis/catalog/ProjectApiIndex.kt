@@ -10,7 +10,6 @@ import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
-import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.language.xmakeCatalogSource
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
@@ -25,7 +24,7 @@ internal class ProjectApiIndex(project: Project) : ProjectApiCatalog {
 
     override val apiModificationTracker: ModificationTracker get() = tracker
 
-    internal fun catalogState(): CachedProjectApiIndex = tracker.current()
+    private fun catalogState(): CachedProjectApiIndex = tracker.current()
 
     private fun index(): ProjectApiModelIndex = catalogState().index
 
@@ -51,7 +50,7 @@ internal class ProjectApiIndex(project: Project) : ProjectApiCatalog {
     override fun findByName(name: String): List<ApiModel> = index().findByName(name)
 
     override fun resolveQualifiedSelector(selector: QualifiedApiSelector, context: ApiLookupView): ApiResolutionResult =
-        findApiByQualifiedSelector(selector, context)
+        index().findApiByQualifiedSelector(selector, context)
             ?.let(ApiResolutionResult::Resolved)
             ?: ApiResolutionResult.NotFound
 
@@ -67,16 +66,6 @@ internal class ProjectApiIndex(project: Project) : ProjectApiCatalog {
     override fun instanceApis(instanceType: InstanceType, context: ApiLookupView): List<ApiModel> = index().instanceApis(instanceType, context)
 
     override fun instanceTypes(): Set<InstanceType> = index().instanceTypes()
-
-    fun findApiByQualifiedSelector(selector: QualifiedApiSelector, context: ApiLookupView): ApiModel? = index().findApiByQualifiedSelector(selector, context)
-
-    fun indexedModulePaths(): Set<String> = index().indexedModulePaths().mapTo(mutableSetOf()) { it.value }
-
-    fun extensionModulePaths(): Set<String> = index().extensionModulePaths()
-
-    fun descriptionBuiltinModulePaths(): Set<String> = index().descriptionBuiltinModulePaths()
-
-    fun scriptBuiltinModulePaths(): Set<String> = index().scriptBuiltinModulePaths()
 
     override fun visibleBuiltinModulePaths(context: ApiLookupView): Set<String> = index().visibleBuiltinModulePaths(context)
 
@@ -95,8 +84,6 @@ internal class ProjectApiIndex(project: Project) : ProjectApiCatalog {
     override fun isExtensionModulePath(modulePath: String): Boolean = index().isExtensionModulePath(modulePath)
 
     override fun isCallableExtensionModule(modulePath: String): Boolean = index().isCallableExtensionModule(modulePath)
-
-    fun configurationItems(scopeKind: ConfigurationScopeKind): List<ApiModel> = index().configurationItems(scopeKind)
 
     /** A name is a module only when the catalog knows a builtin module of that name; no other
      *  type is synthesized. */
@@ -127,7 +114,7 @@ private class ApiCatalogTracker(private val project: Project) : ModificationTrac
     }
 }
 
-internal class CachedProjectApiIndex(
+private class CachedProjectApiIndex(
     val source: XMakeCatalogSource,
     val runtimeCatalog: CatalogSnapshot<XMakeApiCatalog>,
     val modificationCount: Long,

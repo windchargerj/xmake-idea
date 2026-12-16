@@ -22,8 +22,7 @@ internal class ProjectApiModelIndex private constructor(private val models: List
     private val configurationDomainEntries = models.filter { it.type is ApiType.DescriptionApi.ConfigurationDomainEntry }
     private val scriptCallables = scriptApis().filterNot { it.isModuleApi || it.isInstanceApi }
 
-    // Callable modules contribute a path, but are never members of their own receiver.
-    private val modulePaths = models.mapNotNullTo(linkedSetOf()) { it.modulePath }
+    // Callable modules are never members of their own receiver.
     private val moduleFunctionsByPath = models
         .filter { it.isModuleApi && it.type !is ApiType.ScriptApi.CallableExtensionModule }
         .groupBy { it.modulePath!! }
@@ -78,7 +77,7 @@ internal class ProjectApiModelIndex private constructor(private val models: List
                 val scopeKind = scope.descriptionApiScopeKind
                 if (scopeKind != null && scopeKind != ConfigurationScopeKind.UNKNOWN) {
                     if (scope.isConfiguration) addAll(entriesOfType(ApiType.DescriptionApi.ConfigurationDomainEnd(scopeKind)))
-                    addAll(configurationItems(scopeKind))
+                    addAll(entriesOfType(ApiType.DescriptionApi.ConfigurationItem(scopeKind)))
                 }
             }
             DomainKind.SCRIPT -> scriptCallables
@@ -104,14 +103,6 @@ internal class ProjectApiModelIndex private constructor(private val models: List
                 it.name == selector.methodName && ApiContextualAvailability.isAvailable(it, context)
             }
         }
-
-    fun indexedModulePaths(): Set<ModulePath> = modulePaths
-
-    fun extensionModulePaths(): Set<String> = extensionModules.toSet()
-
-    fun descriptionBuiltinModulePaths(): Set<String> = descriptionBuiltinModules
-
-    fun scriptBuiltinModulePaths(): Set<String> = scriptBuiltinModules
 
     fun visibleBuiltinModulePaths(context: ApiLookupView): Set<String> = when {
         context.hasScriptScope && context.includesEnvironmentBindings -> scriptBuiltinModules + descriptionBuiltinModules
@@ -161,13 +152,6 @@ internal class ProjectApiModelIndex private constructor(private val models: List
 
     fun isCallableExtensionModule(modulePath: String): Boolean =
         modulePath in callableExtensionModules
-
-    fun configurationItems(scopeKind: ConfigurationScopeKind): List<ApiModel> {
-        if (scopeKind == ConfigurationScopeKind.UNKNOWN) {
-            return emptyList()
-        }
-        return entriesOfType(ApiType.DescriptionApi.ConfigurationItem(scopeKind))
-    }
 
     companion object {
         private const val CORE_MODULE_PREFIX = "core."

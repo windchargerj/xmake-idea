@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.analysis.resolution.identifier
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.catalog.testProjectApiIndex
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.imports.lookup.ModuleInScope
 import io.xmake.lang.xmake.analysis.modules.ModuleExports
@@ -16,7 +16,7 @@ import io.xmake.lang.xmake.script.modules.ModulePath
 class ImportedModuleMemberLookupTest : XMakeTestCase() {
 
     fun testLocalDeclarationUsesExistingImportedApiModel() {
-        val api = localApi("modules.hello", "greet")
+        val api = localApi("modules.hello", "greet").copy(xmakeApiType = "values")
         val module = moduleView(
             apis = listOf(api),
             declarations = listOf(PsiModuleExport.detached("greet")),
@@ -29,7 +29,7 @@ class ImportedModuleMemberLookupTest : XMakeTestCase() {
             context = ApiLookupView.SCRIPT_GLOBAL_ROOT,
         )
 
-        assertSame(api, (result as ApiResolutionResult.Resolved).api)
+        assertEquals(api, (result as ApiResolutionResult.Resolved).api)
     }
 
     fun testLocalDeclarationSynthesizesApiWhenImportedViewHasNoApiModel() {
@@ -87,7 +87,7 @@ class ImportedModuleMemberLookupTest : XMakeTestCase() {
     }
 
     private fun lookup(): ImportedModuleMemberLookup =
-        ImportedModuleMemberLookup(project.testProjectApiIndex())
+        ImportedModuleMemberLookup(project.xmakeAnalysis.catalog)
 
     private fun moduleView(
         apis: List<ApiModel> = emptyList(),

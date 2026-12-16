@@ -9,7 +9,7 @@ import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaArgs
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.xmake.analysis.arguments.ApiSignatures
-import io.xmake.lang.xmake.analysis.catalog.testProjectApiIndex
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.ide.completion.api.toApiCompletionEntry
 import io.xmake.lang.xmake.ide.parameterinfo.CallParameters
@@ -193,7 +193,7 @@ class XMakeReflectedParametersTest : XMakeTestCase() {
         XMakeApiParamSignature(nparams = names.size, params = names.toList())
 
     private fun api(fullName: String): ApiModel =
-        requireNotNull(project.testProjectApiIndex().findByFullName(fullName)) { "Missing test API: $fullName" }
+        requireNotNull(project.xmakeAnalysis.catalog.findByFullName(fullName)) { "Missing test API: $fullName" }
 
     private fun callsOf(file: PsiFile): List<LuaFunctionCall> =
         PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java).toList()

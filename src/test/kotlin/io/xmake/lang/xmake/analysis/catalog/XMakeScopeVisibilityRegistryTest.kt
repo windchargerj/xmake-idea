@@ -3,6 +3,7 @@ package io.xmake.lang.xmake.analysis.catalog
 import io.xmake.lang.XMAKE_APIS_FIXTURE_V3_1_2_NAME
 import io.xmake.lang.XMAKE_SCOPE_VISIBILITY_FIXTURE_NAME
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.catalog.api.DescriptionApiRegistration
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
@@ -84,9 +85,9 @@ class XMakeScopeVisibilityRegistryTest : XMakeTestCase() {
     private fun xmakeApis(): XMakeApis =
         Json.decodeFromString(File(testDataPath, XMAKE_APIS_FIXTURE_V3_1_2_NAME).readText())
 
-    private fun lookupOf(apis: XMakeApis): ProjectApiIndex {
+    private fun lookupOf(apis: XMakeApis): ProjectApiCatalog {
         publishXMakeApis(apis)
-        return project.testProjectApiIndex()
+        return project.xmakeAnalysis.catalog
     }
 
     private fun scopeView(scope: String): ApiLookupView =
