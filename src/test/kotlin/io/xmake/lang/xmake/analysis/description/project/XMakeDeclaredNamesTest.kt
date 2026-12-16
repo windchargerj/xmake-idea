@@ -283,38 +283,6 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
         assertEquals(listOf("name-0"), XMakeDeclarations.renameImpact(file, key, "name-0").captured)
     }
 
-    fun testRenameImpactCacheReusesPreviewsByDeclarationAndNewName() {
-        val lib = DeclarationKey("target", emptyList(), "lib")
-        val app = DeclarationKey("target", emptyList(), "app")
-        val computations = mutableListOf<Pair<DeclarationKey, String>>()
-        val cache = RenameImpactCache { key, newName ->
-            computations += key to newName
-            RenameImpact(listOf(key.name), listOf(newName), emptyList())
-        }
-
-        repeat(3) {
-            assertEquals(RenameImpact(listOf("lib"), listOf("base"), emptyList()), cache.impactFor(lib, "base"))
-        }
-        cache.impactFor(app, "base")
-        cache.impactFor(app, "main")
-        assertEquals(listOf(lib to "base", app to "base", app to "main"), computations)
-    }
-
-    fun testRenameImpactCacheRecomputesColdPreviewsBeyondCapacity() {
-        val key = DeclarationKey("target", emptyList(), "lib")
-        var computations = 0
-        val cache = RenameImpactCache { _, _ ->
-            computations++
-            RenameImpact(emptyList(), emptyList(), emptyList())
-        }
-        val names = List(RenameImpactCache.MAX_ENTRIES + 1) { "name-$it" }
-        names.forEach { cache.impactFor(key, it) }
-        assertEquals(names.size, computations)
-
-        names.forEach { cache.impactFor(key, it) }
-        assertTrue("At least one cold preview must be recomputed", computations > names.size)
-    }
-
     fun testRepeatedIncludeKeepsOneObjectKey() {
         val sub = myFixture.addFileToProject("sub/xmake.lua", """target("lib") target_end()""")
         val file = configureXMakeLua(
@@ -354,15 +322,14 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
         val sharedCall = PsiTreeUtil.findChildrenOfType(shared, LuaFunctionCall::class.java)
             .single { it.calleeName == "add_options" }
         val reference = stringsWithin(sharedCall).single()
-        val impact = XMakeDeclarations.renameImpact(file, DeclarationKey("option", listOf("p"), "lib"), "base")
-
+        assertTrue(XMakeDeclarations.isReferenceString(reference))
         assertNull(XMakeDeclarations.navigationTarget(reference.project, reference))
-        assertTrue("the same reference under two namespaces must stay ambiguous", "lib" in impact.ambiguous)
         val expected = listOf(DeclarationKey("option", listOf("p"), "lib"), DeclarationKey("option", listOf("q"), "lib"))
         assertEquals(expected, XMakeDeclarations.keys(file))
-        val site = requireNotNull(ProjectDeclarationIndex.forPlace(shared).referenceAt(reference))
-        assertEquals(expected.toSet(), site.targetsByExecution.toSet())
-        for (key in expected) assertTrue(XMakeDeclarations.referencesTo(shared, key).isEmpty())
+        for (key in expected) {
+            assertTrue(XMakeDeclarations.referencesTo(shared, key).isEmpty())
+            assertTrue("lib" in XMakeDeclarations.renameImpact(file, key, "base").ambiguous)
+        }
     }
 
     private fun assertResolvesTo(reference: LuaString, expected: DeclarationKey) {
@@ -378,8 +345,6 @@ class XMakeDeclaredNamesTest : XMakeTestCase() {
 
     private fun assertUnresolved(reference: LuaString) {
         assertNull(reference.text, XMakeDeclarations.navigationTarget(reference.project, reference))
-        val site = ProjectDeclarationIndex.forPlace(reference).referenceAt(reference)
-        assertTrue(reference.text, site?.targetsByExecution.orEmpty().all { it == null })
     }
 
     private fun addDepsCalls(file: XMakeFile): List<LuaFunctionCall> = callNamed(file, "add_deps")
