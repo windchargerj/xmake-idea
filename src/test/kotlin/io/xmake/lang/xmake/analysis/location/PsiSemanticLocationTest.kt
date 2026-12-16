@@ -1,5 +1,6 @@
 package io.xmake.lang.xmake.analysis.location
 
+import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
@@ -29,6 +30,25 @@ class PsiSemanticLocationTest : XMakeTestCase() {
         val element: PsiElement? = null
 
         assertNull(element.toSemanticLocation())
+    }
+
+    fun testMissingTextRangeGivesNoLocation() {
+        val element = proxy<PsiElement> { _, _, _ -> null }
+        assertNull(element.toSemanticLocation())
+    }
+
+    fun testMissingTextOffsetFallsBackToTheStartOfTheRange() {
+        val element = proxy<PsiElement> { _, method, _ ->
+            when (method.name) {
+                "getTextRange" -> TextRange(12, 17)
+                "getTextOffset" -> -1
+                else -> null
+            }
+        }
+        val location = element.toRequiredSemanticLocation()
+        assertEquals(12, location.offset)
+        assertEquals(17, location.rangeEndOffset)
+        assertEquals(location, element.toSemanticLocation())
     }
 
     fun testFileIdentityFallsBackToPsiFileNameWithoutVirtualFile() {

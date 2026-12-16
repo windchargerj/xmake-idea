@@ -5,16 +5,8 @@ import com.intellij.psi.PsiFile
 import io.xmake.lang.xmake.language.source.FileIdentity
 import io.xmake.lang.xmake.language.source.SemanticLocation
 
-internal fun PsiElement.toRequiredSemanticLocation(): SemanticLocation {
-    val range = textRange
-    val offset = textOffset.takeIf { it >= 0 } ?: range.startOffset.coerceAtLeast(0)
-    return SemanticLocation(
-        fileIdentity = semanticFileIdentity(),
-        offset = offset,
-        rangeStartOffset = range.startOffset,
-        rangeEndOffset = range.endOffset
-    )
-}
+internal fun PsiElement.toRequiredSemanticLocation(): SemanticLocation =
+    requireNotNull(toSemanticLocation()) { "A semantic location requires a PSI text range" }
 
 internal fun PsiElement?.toSemanticLocation(): SemanticLocation? {
     val element = this ?: return null
@@ -34,9 +26,10 @@ internal fun PsiElement.semanticFileIdentity(): FileIdentity =
 /** Diagnostics prefer the virtual path and fall back to the PSI file name. */
 internal fun PsiElement.semanticFileIdentityOrNull(): String? {
     val file = containingFile ?: return null
-    return file.virtualFile?.path?.takeIf(String::isNotBlank)
-        ?: file.name?.takeIf(String::isNotBlank)
+    return file.virtualFile?.path.nonBlankOrNull() ?: file.name.nonBlankOrNull()
 }
+
+private fun String?.nonBlankOrNull(): String? = this?.takeIf(String::isNotBlank)
 
 /** Completion copies may only have a virtual file through their original PSI. */
 internal fun PsiElement.storedFileOrNull(): PsiFile? {
