@@ -13,13 +13,7 @@ class ImportInheritedExposureTest : XMakeTestCase() {
 
     fun testInheritBindsTheModuleAsSuper() {
         code {
-            """
-            target("demo")
-                on_load(function (target)
-                    import("core.base.json", {inherit = true})
-                end)
-            target_end()
-            """.trimIndent()
+            targetHook(body = """import("core.base.json", {inherit = true})""")
         }.imports {
             visibleName("json").isNotVisible()
                 .visibleName("_super").fromImport("core.base.json")
@@ -29,32 +23,21 @@ class ImportInheritedExposureTest : XMakeTestCase() {
         }
     }
 
-    fun testAnonymousInheritBindsNothing() {
+    fun testAnonymousInheritExposesApisWithoutBindingAReceiver() {
         code {
-            """
-            target("demo")
-                on_load(function (target)
-                    import("core.base.json", {inherit = true, anonymous = true})
-                end)
-            target_end()
-            """.trimIndent()
+            targetHook(body = """import("core.base.json", {inherit = true, anonymous = true})""")
         }.imports {
             visibleName("_super").isNotVisible()
                 .visibleName("json").isNotVisible()
                 .inheritsExactly("core.base.json")
+                .inheritedApi("encode").isExposedAs(primary = "core.base.json.encode")
                 .importedModule("core.base.json").hasNoReceiverNames()
         }
     }
 
     fun testInheritIgnoresTheAlias() {
         code {
-            """
-            target("demo")
-                on_load(function (target)
-                    import("core.base.json", {inherit = true, alias = "j"})
-                end)
-            target_end()
-            """.trimIndent()
+            targetHook(body = """import("core.base.json", {inherit = true, alias = "j"})""")
         }.imports {
             visibleName("j").isNotVisible()
                 .visibleName("_super").fromImport("core.base.json")
@@ -63,14 +46,12 @@ class ImportInheritedExposureTest : XMakeTestCase() {
 
     fun testALaterInheritRebindsSuper() {
         code {
-            """
-            target("demo")
-                on_load(function (target)
+            targetHook(
+                body = """
                     inherit("core.base.json")
                     inherit("core.base.semver")
-                end)
-            target_end()
-            """.trimIndent()
+                """
+            )
         }.imports {
             visibleName("_super").fromImport("core.base.semver")
         }
@@ -78,16 +59,15 @@ class ImportInheritedExposureTest : XMakeTestCase() {
 
     fun testInheritedApiExposuresTrackShadowedDuplicates() {
         code {
-            """
-            target("demo")
-                on_load(function (target)
+            targetHook(
+                body = """
                     import("core.base.json", {inherit = true})
                     import("core.base.json", {inherit = true})
                     encode({})
-                end)
-            target_end()
-            """.trimIndent()
+                """
+            )
         }.imports {
+            importsExactly("core.base.json").inheritsExactly("core.base.json")
             inheritedApi("encode").isExposedAs(
                 primary = "core.base.json.encode",
                 shadowed = listOf("core.base.json.encode"),
@@ -97,14 +77,12 @@ class ImportInheritedExposureTest : XMakeTestCase() {
 
     fun testImportLookupExposesLookupViewAtLocation() {
         code {
-            """
-            target("demo")
-                on_load(function (target)
+            targetHook(
+                body = """
                     import("core.base.json", {inherit = true})
                     enc<caret>ode({})
-                end)
-            target_end()
-            """.trimIndent()
+                """
+            )
         }.atCaret().imports {
             inheritedApi("encode").isExposedAs(primary = "core.base.json.encode")
         }
@@ -115,16 +93,16 @@ class ImportInheritedExposureTest : XMakeTestCase() {
             file("modules/alpha.lua", luaModule("shared"))
             file("modules/beta.lua", luaModule("shared"))
 
-            """
-            target("demo")
-                on_load(function (target)
+            targetHook(
+                body = """
                     import("alpha", {rootdir = "modules", inherit = true})
                     import("beta", {rootdir = "modules", inherit = true})
                     shared()
-                end)
-            target_end()
-            """.trimIndent()
+                """
+            )
         }.imports {
+            inheritsExactly("alpha", "beta")
+                .visibleName("_super").fromImport("beta")
             inheritedApi("shared").isExposedAs(
                 primary = "alpha.shared",
                 conflicts = listOf("beta.shared"),
@@ -134,13 +112,7 @@ class ImportInheritedExposureTest : XMakeTestCase() {
 
     fun testInheritShorthandFeedsCentralInheritedModuleExposure() {
         code {
-            """
-            target("demo")
-                on_load(function (target)
-                    inherit("core.base.json")
-                end)
-            target_end()
-            """.trimIndent()
+            targetHook(body = """inherit("core.base.json")""")
         }.imports {
             inheritsExactly("core.base.json")
                 .visibleName("_super").fromImport("core.base.json")
@@ -153,23 +125,23 @@ class ImportInheritedExposureTest : XMakeTestCase() {
                 "modules/corepack.lua",
                 """
                 json = {}
-
-                function json.encode()
-                end
-                """.trimIndent()
+                function json.encode() end
+                function callable() end
+                """
             )
 
-            """
-            target("demo")
-                on_load(function (target)
+            targetHook(
+                body = """
                     import("modules.corepack.json", {inherit = true})
+                    import("modules.corepack.callable", {inherit = true})
                     encode({})
-                end)
-            target_end()
-            """.trimIndent()
+                """
+            )
         }.imports {
             // Official source: import.lua skips module.interface fallback when opt.inherit is true.
-            inheritedApi("encode").isNotExposed()
+            importsExactly().inheritsExactly()
+                .visibleName("_super").isNotVisible()
+                .inheritedApi("encode").isNotExposed()
         }
     }
 }

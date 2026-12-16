@@ -44,24 +44,23 @@ class ImportModuleExportSourcesTest : TestCase() {
     fun testLocalExtractionPreservesVirtualFileIdentityAndPath() {
         val file = LightVirtualFile("module.lua", XMakeLanguage, "")
         val expected = aggregate("modules.demo")
-        var receivedFile: com.intellij.openapi.vfs.VirtualFile? = null
         var receivedPath: String? = null
         val resolved = ResolvedModuleFile(file, ModuleFileKind.LUA_FILE, ModuleFileSource.LOCAL, ModuleSearchRootSource.SCRIPT_DIRECTORY)
         var receivedModule: ResolvedModuleFile? = null
-        val extraction = LocalModuleExportsExtraction { module, modulePath ->
+        val extraction = LuaModuleReader { module, modulePath ->
             receivedModule = module
             receivedPath = modulePath
             expected
         }
 
-        assertSame(expected, extraction.extractLocalModuleExports(resolved, "modules.demo"))
+        assertSame(expected, extraction.extract(resolved, "modules.demo"))
         assertSame(resolved, receivedModule)
         assertEquals("modules.demo", receivedPath)
     }
 
-    private fun aggregate(identifier: String): ResolvedImportedModuleExports =
-        ResolvedImportedModuleExports(
-            identifier = identifier,
+    private fun aggregate(identifier: String): ModuleExports =
+        ModuleExports(
+            modulePathText = identifier,
             apis = emptyList(),
             kind = ImportedObjectKind.MODULE,
         )

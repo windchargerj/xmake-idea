@@ -6,10 +6,7 @@ import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiElement
-import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.language.XMakeFile
 
 /**
  * Receiver binding-destination coverage exposed through the import lookup surface.
@@ -22,21 +19,22 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
             target("demo")
                 add_imports("core.base.json")
                 on_load(function (target)
-                    json.encode({})
+                    ${caret}json.encode({})
                 end)
             target_end()
             """.trimIndent()
         )
 
-        val identifier = jsonIdentifier(file)
+        val identifier = identifierAtCaret()
 
         val view = project.testImportLookup().viewAt(file, identifier)
-        val binding = view.resolveReceiverBindingDestinations("json")?.primary
+        val binding = view.resolveReceiverName("json")?.primary
 
-        assertEquals("core.base.json", binding?.module?.identifier)
+        assertEquals("core.base.json", binding?.module?.modulePathText)
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            val declaration = view.getDeclarationElement(requireNotNull(binding))
+            val declaration = view.importCallOf(requireNotNull(binding))
             assertTrue(declaration != null && declaration.isValid)
+            assertEquals("""add_imports("core.base.json")""", declaration?.text)
         }
     }
 
@@ -52,10 +50,10 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
             """.trimIndent()
         )
         val view = project.testImportLookup().viewAt(file)
-        val destination = requireNotNull(view.resolveReceiverBindingDestinations("json")).primary
+        val destination = requireNotNull(view.resolveReceiverName("json")).primary
 
         val failure = ApplicationManager.getApplication().executeOnPooledThread<Throwable?> {
-            runCatching { view.getDeclarationElement(destination) }.exceptionOrNull()
+            runCatching { view.importCallOf(destination) }.exceptionOrNull()
         }.get()
 
         assertTrue("raw declaration lookup must require caller read access", failure is AssertionError)
@@ -74,9 +72,9 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
         )
         val lookup = project.testImportLookup()
         val view = lookup.viewAt(file)
-        val destination = requireNotNull(view.resolveReceiverBindingDestinations("json")).primary
+        val destination = requireNotNull(view.resolveReceiverName("json")).primary
         val oldDeclaration = ReadAction.computeBlocking<PsiElement, RuntimeException> {
-            requireNotNull(view.getDeclarationElement(destination))
+            requireNotNull(view.importCallOf(destination))
         }
         val oldRange = ReadAction.computeBlocking<TextRange, RuntimeException> { oldDeclaration.textRange }
         val document = requireNotNull(PsiDocumentManager.getInstance(project).getDocument(file))
@@ -88,7 +86,7 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
 
         assertFalse(ReadAction.computeBlocking<Boolean, RuntimeException> { oldDeclaration.isValid })
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            val sameViewDeclaration = view.getDeclarationElement(destination)
+            val sameViewDeclaration = view.importCallOf(destination)
             assertNotSame(oldDeclaration, sameViewDeclaration)
             assertTrue(sameViewDeclaration == null || sameViewDeclaration.isValid)
         }
@@ -102,33 +100,14 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
         PsiDocumentManager.getInstance(project).commitDocument(document)
 
         val refreshedView = lookup.viewAt(file)
-        val refreshedDestination = requireNotNull(refreshedView.resolveReceiverBindingDestinations("json")).primary
+        val refreshedDestination = requireNotNull(refreshedView.resolveReceiverName("json")).primary
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            val refreshedDeclaration = requireNotNull(refreshedView.getDeclarationElement(refreshedDestination))
+            val refreshedDeclaration = requireNotNull(refreshedView.importCallOf(refreshedDestination))
             assertTrue(refreshedDeclaration.isValid)
             assertTrue(
                 refreshedDeclaration.text.contains("core.base.option")
             )
         }
-    }
-
-    fun testImportLookupReturnsReceiverBindingConflictsFromImportLookup() {
-        val file = configureXMakeLua(
-            """
-            target("demo")
-                on_load(function (target)
-                    import("core.base.json")
-                    import("core.base.option", {alias = "json"})
-                    json.showmenu()
-                end)
-            target_end()
-            """.trimIndent()
-        )
-
-        val destinations = project.testImportLookup().viewAt(file).resolveReceiverBindingDestinations("json")
-
-        assertEquals("core.base.option", destinations?.primary?.module?.identifier)
-        assertEquals(listOf("core.base.json"), destinations?.conflicts?.map { it.module.identifier })
     }
 
     fun testResolveBindingDestinationUsesLatestVisibleDeclarationForDuplicateBinding() {
@@ -144,11 +123,18 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val destinations = requireNotNull(project.testImportLookup().viewAt(file).resolveUnqualifiedBindingDestinations("json"))
+        val view = project.testImportLookup().viewAt(file)
+        val destinations = requireNotNull(view.resolveUnqualifiedName("json"))
 
-        assertEquals("core.base.json", destinations.primary.module.identifier)
+        assertEquals("core.base.json", destinations.primary.module.modulePathText)
         assertEquals(1, destinations.shadowed.size)
-        assertEquals("core.base.json", destinations.shadowed.first().module.identifier)
+        val earlier = destinations.shadowed.single()
+        assertEquals("core.base.json", earlier.module.modulePathText)
+        ReadAction.computeBlocking<Unit, RuntimeException> {
+            val call = """import("core.base.json")"""
+            assertEquals(file.text.lastIndexOf(call), view.importCallOf(destinations.primary)?.textOffset)
+            assertEquals(file.text.indexOf(call), view.importCallOf(earlier)?.textOffset)
+        }
         assertTrue(destinations.conflicts.isEmpty())
     }
 
@@ -165,53 +151,55 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val destinations = requireNotNull(project.testImportLookup().viewAt(file).resolveUnqualifiedBindingDestinations("json"))
-
-        assertEquals("core.base.option", destinations.primary.module.identifier)
-        assertTrue(destinations.shadowed.isEmpty())
-        assertEquals(listOf("core.base.json"), destinations.conflicts.map { it.module.identifier })
+        val view = project.testImportLookup().viewAt(file)
+        listOf(
+            requireNotNull(view.resolveReceiverName("json")),
+            requireNotNull(view.resolveUnqualifiedName("json")),
+        ).forEach { destinations ->
+            assertEquals("core.base.option", destinations.primary.module.modulePathText)
+            assertTrue(destinations.shadowed.isEmpty())
+            assertEquals(listOf("core.base.json"), destinations.conflicts.map { it.module.modulePathText })
+        }
     }
 
     fun testSameAliasWithDifferentRootDirsIsConflictNotShadow() {
-        addLuaModule("mods/a/hello.lua", "from_a")
-        addLuaModule("mods/b/hello.lua", "from_b")
-        val file = configureXMakeLua(
-            """
-            target("demo")
-                on_load(function (target)
+        code {
+            file("mods/a/hello.lua", luaModule("from_a"))
+            file("mods/b/hello.lua", luaModule("from_b"))
+            targetHook(
+                body = """
                     import("hello", {rootdir = "mods/a", alias = "h"})
                     import("hello", {rootdir = "mods/b", alias = "h"})
-                end)
-            target_end()
-            """.trimIndent()
-        )
+                """
+            )
+        }.editor {
+            val view = project.testImportLookup().viewAt(xmakeFile)
+            val destinations = requireNotNull(view.resolveUnqualifiedName("h"))
 
-        val destinations = requireNotNull(project.testImportLookup().viewAt(file).resolveUnqualifiedBindingDestinations("h"))
-
-        assertEquals(listOf("from_b"), destinations.primary.module.apis.map { it.name })
-        assertTrue(destinations.shadowed.isEmpty())
-        assertEquals(listOf("from_a"), destinations.conflicts.single().module.apis.map { it.name })
+            assertEquals(listOf("from_b"), destinations.primary.module.apis.map { it.name })
+            assertTrue(destinations.shadowed.isEmpty())
+            assertEquals(listOf("from_a"), destinations.conflicts.single().module.apis.map { it.name })
+        }
     }
 
     fun testEquivalentRootDirSpellingsShareIdentity() {
-        addLuaModule("mods/a/hello.lua", "from_a")
-        val file = configureXMakeLua(
-            """
-            target("demo")
-                on_load(function (target)
+        code {
+            file("mods/a/hello.lua", luaModule("from_a"))
+            targetHook(
+                body = """
                     import("hello", {rootdir = "mods/a", alias = "h"})
                     import("hello", {rootdir = "./mods/a", alias = "h"})
-                end)
-            target_end()
-            """.trimIndent()
-        )
+                """
+            )
+        }.editor {
+            val view = project.testImportLookup().viewAt(xmakeFile)
+            val destinations = requireNotNull(view.resolveUnqualifiedName("h"))
 
-        val destinations = requireNotNull(project.testImportLookup().viewAt(file).resolveUnqualifiedBindingDestinations("h"))
-
-        assertEquals(listOf("from_a"), destinations.primary.module.apis.map { it.name })
-        assertEquals(1, destinations.shadowed.size)
-        assertTrue(destinations.conflicts.isEmpty())
-        assertEquals(destinations.primary.module.resolutionKey, destinations.shadowed.single().module.resolutionKey)
+            assertEquals(listOf("from_a"), destinations.primary.module.apis.map { it.name })
+            assertEquals(1, destinations.shadowed.size)
+            assertTrue(destinations.conflicts.isEmpty())
+            assertEquals(destinations.primary.module.resolutionKey, destinations.shadowed.single().module.resolutionKey)
+        }
     }
 
     fun testEachAliasOfOneModuleNavigatesToItsOwnImportCall() {
@@ -228,10 +216,10 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
         val view = project.testImportLookup().viewAt(file)
 
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            val first = requireNotNull(view.resolveReceiverBindingDestinations("first")).primary
-            val second = requireNotNull(view.resolveReceiverBindingDestinations("second")).primary
-            assertEquals("import(\"core.base.json\", {alias = \"first\"})", view.getDeclarationElement(first)?.text)
-            assertEquals("import(\"core.base.json\", {alias = \"second\"})", view.getDeclarationElement(second)?.text)
+            val first = requireNotNull(view.resolveReceiverName("first")).primary
+            val second = requireNotNull(view.resolveReceiverName("second")).primary
+            assertEquals("import(\"core.base.json\", {alias = \"first\"})", view.importCallOf(first)?.text)
+            assertEquals("import(\"core.base.json\", {alias = \"second\"})", view.importCallOf(second)?.text)
         }
     }
 
@@ -249,26 +237,10 @@ class ImportBindingDestinationLookupTest : XMakeTestCase() {
         val view = project.testImportLookup().viewAt(file)
 
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            val json = requireNotNull(view.resolveReceiverBindingDestinations("json")).primary
-            assertEquals("import(\"core.base.json\")", view.getDeclarationElement(json)?.text)
-            val inherited = requireNotNull(view.resolveReceiverBindingDestinations("_super")).primary
-            assertEquals("inherit(\"core.base.json\")", view.getDeclarationElement(inherited)?.text)
+            val json = requireNotNull(view.resolveReceiverName("json")).primary
+            assertEquals("import(\"core.base.json\")", view.importCallOf(json)?.text)
+            val inherited = requireNotNull(view.resolveReceiverName("_super")).primary
+            assertEquals("inherit(\"core.base.json\")", view.importCallOf(inherited)?.text)
         }
     }
-
-    private fun jsonIdentifier(file: XMakeFile): LuaIdentifier =
-        PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java)
-            .filter { it.text == "json" }
-            .minBy { it.textOffset }
-
-    private fun addLuaModule(path: String, vararg functions: String) =
-        myFixture.addFileToProject(
-            path,
-            functions.joinToString(separator = "\n\n") { name ->
-                """
-                function $name()
-                end
-                """.trimIndent()
-            }
-        )
 }

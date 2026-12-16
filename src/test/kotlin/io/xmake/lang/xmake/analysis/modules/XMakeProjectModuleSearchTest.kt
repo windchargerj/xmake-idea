@@ -5,7 +5,7 @@ import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
 import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.imports.lookup.cache.ImportLookupCacheViewAssembler
+import io.xmake.lang.xmake.analysis.imports.lookup.cache.FileImportCache
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.project.language.XMakeApis
@@ -17,8 +17,6 @@ import io.xmake.project.toolkit.ToolkitHostType
 import io.xmake.run.command.RemotePathMapper
 import java.io.File
 import java.nio.file.Files
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertSame
 
 class XMakeProjectModuleSearchTest : XMakeTestCase() {
 
@@ -89,7 +87,7 @@ class XMakeProjectModuleSearchTest : XMakeTestCase() {
                 """.trimIndent(),
             )
             val useSite = file.findElementAt(file.text.indexOf("from_global"))
-            val firstView = ImportLookupCacheViewAssembler.forFile(file).viewAt(useSite)
+            val firstView = FileImportCache.forFile(file).importsAt(useSite)
             assertEquals(
                 listOf("from_global"),
                 firstView.resolveReceiverModule("ordered_mod")?.apis?.map { it.name },
@@ -108,7 +106,7 @@ class XMakeProjectModuleSearchTest : XMakeTestCase() {
                 ),
             )
 
-            val secondView = ImportLookupCacheViewAssembler.forFile(file).viewAt(useSite)
+            val secondView = FileImportCache.forFile(file).importsAt(useSite)
             assertEquals(
                 listOf("from_second"),
                 secondView.resolveReceiverModule("ordered_mod")?.apis?.map { it.name },

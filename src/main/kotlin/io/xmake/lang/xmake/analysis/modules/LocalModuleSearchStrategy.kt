@@ -5,9 +5,7 @@ import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import java.io.File
 
-/** Where `import` looks in the project itself, before the xmake installation: the directory
- *  of the script or the one `rootdir` names, and each directory the project adds. `nolocal`
- *  leaves out the first and none of the others. */
+/** `nolocal` skips the script directory or its `rootdir` replacement. Project module directories still apply. */
 internal data class LocalModuleSearch(
     val scriptDirectory: VirtualFile?,
     val rootDir: String? = null,
@@ -15,21 +13,12 @@ internal data class LocalModuleSearch(
     val moduleDirectories: Collection<VirtualFile> = emptyList(),
 )
 
-/** How the local search answers: it tries every root of the search in the order xmake looks
- *  (`core/sandbox/modules/import/core/sandbox/module.lua`, `import`). */
 internal class LocalModuleSearchStrategy(
     private val search: LocalModuleSearch,
 ) {
 
-    fun resolve(moduleSubpath: String): ResolvedModuleFile? {
-        searchRoots().forEach { root ->
-            val candidate = ModuleFileFinder.findModule(root, moduleSubpath)
-            if (candidate != null) {
-                return ResolvedModuleFile(candidate.file, candidate.kind, ModuleFileSource.LOCAL, root.source)
-            }
-        }
-        return null
-    }
+    fun resolve(moduleSubpath: String): ResolvedModuleFile? =
+        ModuleFileFinder.resolve(searchRoots(), moduleSubpath, ModuleFileSource.LOCAL)
 
     fun childModules(parentPath: String, currentFileStem: String?): List<String> =
         searchRoots().flatMap { root ->
@@ -38,31 +27,19 @@ internal class LocalModuleSearchStrategy(
 
     private fun searchRoots(): List<ModuleSearchRoot> {
         val roots = linkedMapOf<String, ModuleSearchRoot>()
-        if (!search.noLocal) {
-            if (search.rootDir.isNullOrBlank()) {
-                roots.addRoot(search.scriptDirectory?.let {
-                    ModuleSearchRoot(virtualFile = it, source = ModuleSearchRootSource.SCRIPT_DIRECTORY)
-                })
-            } else {
-                roots.addRoot(resolveRootDir(search.scriptDirectory, search.rootDir))
-            }
-        }
-        search.moduleDirectories.forEach { directory ->
-            roots.addRoot(
-                directory
-                    .takeIf { it.isValid && it.isDirectory }
-                    ?.let { ModuleSearchRoot(virtualFile = it, source = ModuleSearchRootSource.MODULE_DIRECTORY) }
-            )
+        if (!search.noLocal) roots.addRoot(scriptRoot())
+        for (directory in search.moduleDirectories) {
+            if (!directory.isValid || !directory.isDirectory) continue
+            roots.addRoot(ModuleSearchRoot(virtualFile = directory, source = ModuleSearchRootSource.MODULE_DIRECTORY))
         }
         return roots.values.toList()
     }
 
-    private fun resolveRootDir(
-        scriptDirectory: VirtualFile?,
-        rootDir: String?
-    ): ModuleSearchRoot? {
+    private fun scriptRoot(): ModuleSearchRoot? {
+        val directory = search.scriptDirectory
+        val rootDir = search.rootDir
         if (rootDir.isNullOrBlank()) {
-            return null
+            return directory?.let { ModuleSearchRoot(virtualFile = it, source = ModuleSearchRootSource.SCRIPT_DIRECTORY) }
         }
         if (File(rootDir).isAbsolute) {
             val normalized = ModuleSearchFilesystemPaths.normalizePath(rootDir)
@@ -73,20 +50,15 @@ internal class LocalModuleSearchStrategy(
             )
         }
 
-        scriptDirectory?.let { directory ->
-            VfsUtilCore.findRelativeFile(rootDir, directory)?.let { resolved ->
-                return ModuleSearchRoot(
-                    virtualFile = resolved,
-                    source = ModuleSearchRootSource.ROOTDIR_RELATIVE_VIRTUAL
-                )
-            }
-            if (directory.fileSystem is LocalFileSystem) {
-                return ModuleSearchRoot(
-                    localPath = ModuleSearchFilesystemPaths.pathOf(directory.path, rootDir),
-                    source = ModuleSearchRootSource.ROOTDIR_RELATIVE_LOCAL_PATH
-                )
-            }
+        if (directory == null) return null
+        val resolved = VfsUtilCore.findRelativeFile(rootDir, directory)
+        if (resolved != null) {
+            return ModuleSearchRoot(virtualFile = resolved, source = ModuleSearchRootSource.ROOTDIR_RELATIVE_VIRTUAL)
         }
-        return null
+        if (directory.fileSystem !is LocalFileSystem) return null
+        return ModuleSearchRoot(
+            localPath = ModuleSearchFilesystemPaths.pathOf(directory.path, rootDir),
+            source = ModuleSearchRootSource.ROOTDIR_RELATIVE_LOCAL_PATH
+        )
     }
 }

@@ -3,11 +3,8 @@ package io.xmake.lang.xmake.analysis.imports.lookup.cache
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.psi.PsiDocumentManager
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.imports.lookup.testImportLookup
 import io.xmake.project.language.XMakeInstallLayout
 import java.io.File
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
 
 /**
  * Cache and anchor-mapped view coverage for the import lookup view surface.
@@ -29,22 +26,34 @@ class ImportLookupCacheViewTest : XMakeTestCase() {
             """.trimIndent()
         }.editor {
             val identifiers = identifiers("json")
-            val lookup = project.testImportLookup()
-            val viewAtFirst = lookup.viewAt(xmakeFile, identifiers.first())
-            val viewAtSecond = lookup.viewAt(xmakeFile, identifiers.last())
+            assertEquals(2, identifiers.size)
+            val entry = FileImportCache.forFile(xmakeFile)
+            val first = importsAt(identifiers.first())
+            val second = importsAt(identifiers.last())
+            assertEquals(0, entry.resolvedBindingDeclarations())
 
-            assertEquals(
-                "core.base.json",
-                viewAtFirst.resolveUnqualifiedBindingDestinations("json")?.primary?.module?.identifier,
-            )
-            assertEquals(
-                "core.base.json",
-                viewAtSecond.resolveUnqualifiedBindingDestinations("json")?.primary?.module?.identifier,
-            )
-
-            val entry = ImportLookupCacheViewAssembler.forFile(xmakeFile)
-            assertSame(entry, ImportLookupCacheViewAssembler.forFile(xmakeFile))
+            first.visibleName("json").fromImport("core.base.json")
             assertEquals(1, entry.resolvedBindingDeclarations())
+            second.visibleName("json").fromImport("core.base.json")
+            assertSame(entry, FileImportCache.forFile(xmakeFile))
+            assertEquals(1, entry.resolvedBindingDeclarations())
+        }
+    }
+
+    fun testImportOnlyReachesUsesAfterItsDeclarationInTheSameHook() {
+        code {
+            targetHook(
+                body = """
+                    json.encode({})
+                    import("core.base.json")
+                    json.encode({})
+                """
+            )
+        }.editor {
+            val uses = identifiers("json")
+            assertEquals(2, uses.size)
+            importsAt(uses.first()).visibleName("json").isNotVisible()
+            importsAt(uses.last()).visibleName("json").fromImport("core.base.json")
         }
     }
 
@@ -179,7 +188,7 @@ class ImportLookupCacheViewTest : XMakeTestCase() {
             addLuaModule("modules/live_created.lua", "greet")
 
             imports().visibleName("live_created").fromImport("modules.live_created")
-            imports().visibleModule("live_created").exposesApis("greet")
+                .visibleModule("live_created").exposesApis("greet")
         }
     }
 
@@ -216,31 +225,29 @@ class ImportLookupCacheViewTest : XMakeTestCase() {
     fun testImportedModuleExportsRefreshAfterApiReload() {
         val installation = publishInstallationWithCoreModules()
 
-        """
-        target("demo")
-            on_load(function (target)
-                import("core.base.json")
-                json.encode({})
-            end)
-        target_end()
-        """.trimIndent().let { source ->
-            code { source }.editor {
-                imports().visibleModule("json")
-                    .exposesApis("decode", "encode", "is_marked_as_array", "loadfile", "mark_as_array", "savefile")
+        code {
+            targetHook(
+                body = """
+                    import("core.base.json")
+                    json.encode({})
+                """
+            )
+        }.editor {
+            imports().visibleModule("json")
+                .exposesApis("decode", "encode", "is_marked_as_array", "loadfile", "mark_as_array", "savefile")
 
-                publishXMakeApis(
-                    recordedApis().copy(
-                        installLayout = XMakeInstallLayout(
-                            programDirectory = installation.path,
-                            moduleDirectories = listOf("modules", "core/sandbox/modules/import")
-                                .map { File(installation, it).path },
-                        ),
-                        scriptExtensionModuleApis = listOf("core.base.json.reencoded"),
-                    )
+            publishXMakeApis(
+                recordedApis().copy(
+                    installLayout = XMakeInstallLayout(
+                        programDirectory = installation.path,
+                        moduleDirectories = listOf("modules", "core/sandbox/modules/import")
+                            .map { File(installation, it).path },
+                    ),
+                    scriptExtensionModuleApis = listOf("core.base.json.reencoded"),
                 )
+            )
 
-                imports().visibleModule("json").exposesApis("reencoded")
-            }
+            imports().visibleModule("json").exposesApis("reencoded")
         }
     }
 

@@ -16,11 +16,12 @@ class LocalModuleTextPsiParserTest : XMakeTestCase() {
         assertEquals(text, file.text)
     }
 
-    fun testDefaultProjectSelectionStillProducesXMakePsi() {
+    fun testParsingAlwaysUsesTheCallerProject() {
         val text = "return {}"
 
-        val file = requireNotNull(LocalModuleTextPsiParser.parse(text))
+        val file = requireNotNull(LocalModuleTextPsiParser.parse(text, project))
 
+        assertEquals(project, file.project)
         assertEquals("module.lua", file.name)
         assertSame(XMakeLanguage, file.language)
         assertEquals(text, file.text)

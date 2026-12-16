@@ -29,8 +29,8 @@ class ImportModuleExportResolutionKeyTest : XMakeTestCase() {
 
     fun testIndexedAndAggregateKeysPreserveModuleIdentity() {
         val binding = ImportBinding(ModulePath("core.base.json"))
-        val aggregate = ResolvedImportedModuleExports(
-            identifier = "core.base.json",
+        val aggregate = ModuleExports(
+            modulePathText = "core.base.json",
             apis = emptyList(),
             kind = ImportedObjectKind.MODULE,
         )
@@ -38,7 +38,7 @@ class ImportModuleExportResolutionKeyTest : XMakeTestCase() {
         assertEquals("indexed|core.base.json", binding.indexedResolutionKey())
         val keyed = aggregate.withResolutionKey("resolved|core.base.json|sentinel")
         assertEquals("resolved|core.base.json|sentinel", keyed.resolutionKey)
-        assertEquals(aggregate.identifier, keyed.identifier)
+        assertEquals(aggregate.modulePathText, keyed.modulePathText)
         assertEquals(aggregate.kind, keyed.kind)
     }
 

@@ -4,8 +4,8 @@ import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.imports.lookup.ImportLookupView
-import io.xmake.lang.xmake.analysis.imports.lookup.ResolvedImportModuleView
+import io.xmake.lang.xmake.analysis.imports.lookup.ImportsInScope
+import io.xmake.lang.xmake.analysis.imports.lookup.ModuleInScope
 import io.xmake.lang.xmake.analysis.imports.lookup.testImportLookup
 import io.xmake.lang.xmake.language.XMakeFile
 import io.xmake.lang.xmake.script.modules.ImportedObjectKind
@@ -25,7 +25,7 @@ fun Project.importsAt(file: XMakeFile, place: PsiElement): ImportLookupSubject =
     ImportLookupSubject(testImportLookup().viewAt(file, place))
 
 class ImportLookupSubject internal constructor(
-    private val view: ImportLookupView,
+    private val view: ImportsInScope,
 ) {
     fun visibleName(name: String): VisibleNameSubject =
         VisibleNameSubject(this, view, name)
@@ -34,12 +34,12 @@ class ImportLookupSubject internal constructor(
         InheritedApiSubject(this, view, name)
 
     fun importsExactly(vararg modules: String): ImportLookupSubject {
-        assertEquals(modules.toList(), view.importedModules.map { it.identifier })
+        assertEquals(modules.toList(), view.importedModules.map { it.modulePathText })
         return this
     }
 
     fun inheritsExactly(vararg modules: String): ImportLookupSubject {
-        assertEquals(modules.toList(), view.inheritedModules.map { it.identifier })
+        assertEquals(modules.toList(), view.inheritedModules.map { it.modulePathText })
         return this
     }
 
@@ -50,33 +50,33 @@ class ImportLookupSubject internal constructor(
     }
 
     fun importedModule(modulePath: String): ImportedModuleSubject {
-        val imported = view.importedModules.singleOrNull { it.identifier == modulePath }
-        assertNotNull("Expected imported module `$modulePath` in ${view.importedModules.map { it.identifier }}", imported)
+        val imported = view.importedModules.singleOrNull { it.modulePathText == modulePath }
+        assertNotNull("Expected imported module `$modulePath` in ${view.importedModules.map { it.modulePathText }}", imported)
         return ImportedModuleSubject(modulePath, requireNotNull(imported))
     }
 
-    fun rawImportedModuleView(name: String): ResolvedImportModuleView {
+    fun rawImportedModuleView(name: String): ModuleInScope {
         val imported = resolvedModule(name)
         assertNotNull("Expected imported module for visible name `$name`", imported)
         return requireNotNull(imported)
     }
 
-    fun rawInheritedModuleView(module: String): ResolvedImportModuleView {
+    fun rawInheritedModuleView(module: String): ModuleInScope {
         val inherited = view.inheritedModules.singleOrNull { it.modulePath.value == module }
-        assertNotNull("Expected inherited module `$module` in ${view.inheritedModules.map { it.identifier }}", inherited)
+        assertNotNull("Expected inherited module `$module` in ${view.inheritedModules.map { it.modulePathText }}", inherited)
         return requireNotNull(inherited)
     }
 
-    private fun resolvedModule(name: String): ResolvedImportModuleView? =
-        view.resolveUnqualifiedBindingDestinations(name)?.primary?.module
+    private fun resolvedModule(name: String): ModuleInScope? =
+        view.resolveUnqualifiedName(name)?.primary?.module
 }
 
 class VisibleNameSubject internal constructor(
     private val parent: ImportLookupSubject,
-    private val view: ImportLookupView,
+    private val view: ImportsInScope,
     private val name: String,
 ) {
-    /** `import` and `add_imports` bind a name the same way; each name says what the fixture wrote. */
+    // Both spellings create the same bindings. Keep the fixture's spelling in the assertion.
     fun fromImport(module: String): ImportLookupSubject =
         resolveAs(module, VisibleNameResolutionMode.RECEIVER_AND_UNQUALIFIED)
 
@@ -93,28 +93,31 @@ class VisibleNameSubject internal constructor(
         module: String,
         mode: VisibleNameResolutionMode,
     ): ImportLookupSubject {
+        val unqualified = "unqualified visible name `$name`"
         when (mode) {
             VisibleNameResolutionMode.RECEIVER_AND_UNQUALIFIED -> {
                 assertModule("receiver visible name `$name`", module, view.resolveReceiverModule(name))
-                assertModule("unqualified visible name `$name`", module, view.resolveUnqualifiedBindingDestinations(name)?.primary?.module)
+                assertModule(unqualified, module, unqualifiedModule())
             }
 
-            VisibleNameResolutionMode.UNQUALIFIED -> {
-                assertModule("unqualified visible name `$name`", module, view.resolveUnqualifiedBindingDestinations(name)?.primary?.module)
-            }
+            VisibleNameResolutionMode.UNQUALIFIED ->
+                assertModule(unqualified, module, unqualifiedModule())
 
             VisibleNameResolutionMode.UNQUALIFIED_ONLY -> {
-                assertModule("unqualified visible name `$name`", module, view.resolveUnqualifiedBindingDestinations(name)?.primary?.module)
+                assertModule(unqualified, module, unqualifiedModule())
                 assertNull("Expected no receiver imported module named `$name`", view.resolveReceiverModule(name))
             }
         }
         return parent
     }
 
+    private fun unqualifiedModule(): ModuleInScope? =
+        view.resolveUnqualifiedName(name)?.primary?.module
+
     fun isNotVisible(): ImportLookupSubject {
-        assertNull("Expected no unqualified imported module named `$name`", view.resolveUnqualifiedBindingDestinations(name)?.primary?.module)
+        assertNull("Expected no unqualified imported module named `$name`", unqualifiedModule())
         assertNull("Expected no receiver imported module named `$name`", view.resolveReceiverModule(name))
-        assertNull("Expected no receiver visible-name destination named `$name`", view.resolveReceiverBindingDestinations(name))
+        assertNull("Expected no receiver visible-name destination named `$name`", view.resolveReceiverName(name))
         return parent
     }
 }
@@ -127,7 +130,7 @@ internal enum class VisibleNameResolutionMode {
 
 class InheritedApiSubject internal constructor(
     private val parent: ImportLookupSubject,
-    private val view: ImportLookupView,
+    private val view: ImportsInScope,
     private val name: String,
 ) {
     fun isExposedAs(
@@ -153,18 +156,18 @@ class InheritedApiSubject internal constructor(
 private fun assertModule(
     description: String,
     expectedModule: String,
-    actual: ResolvedImportModuleView?,
+    actual: ModuleInScope?,
 ) {
     assertNotNull("Expected $description to resolve to `$expectedModule`", actual)
-    assertEquals(expectedModule, actual?.identifier)
+    assertEquals(expectedModule, actual?.modulePathText)
 }
 
 class ImportedModuleSubject internal constructor(
     private val name: String,
-    internal val imported: ResolvedImportModuleView,
+    internal val imported: ModuleInScope,
 ) {
     fun resolvesTo(module: String): ImportedModuleSubject {
-        assertEquals(module, imported.identifier)
+        assertEquals(module, imported.modulePathText)
         return this
     }
 
@@ -189,12 +192,12 @@ class ImportedModuleSubject internal constructor(
     }
 
     fun hasReceiverNames(vararg names: String): ImportedModuleSubject {
-        assertEquals(names.toSet(), imported.receiverBindingNames)
+        assertEquals(names.toSet(), imported.namesInScope)
         return this
     }
 
     fun hasNoReceiverNames(): ImportedModuleSubject {
-        assertTrue("Expected `$name` to have no receiver visible names", imported.receiverBindingNames.isEmpty())
+        assertTrue("Expected `$name` to have no receiver visible names", imported.namesInScope.isEmpty())
         return this
     }
 

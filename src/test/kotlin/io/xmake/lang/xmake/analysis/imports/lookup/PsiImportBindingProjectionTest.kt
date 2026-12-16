@@ -16,8 +16,8 @@ class PsiImportBindingProjectionTest : TestCase() {
                 rootDir = "modules",
                 noLocal = true,
             ),
-            returnCaptureName = "localJson",
-        ).toImportBindings()
+            assignmentName = "localJson",
+        ).bindingsInScope()
 
         assertEquals(2, bindings.size)
         with(bindings[0]) {
@@ -42,7 +42,7 @@ class PsiImportBindingProjectionTest : TestCase() {
                 modulePath = ModulePath("core.base.json"),
                 configuredAlias = "js",
             ),
-        ).toImportBindings().single()
+        ).bindingsInScope().single()
 
         assertEquals("js", binding.bindingName)
     }
@@ -50,7 +50,7 @@ class PsiImportBindingProjectionTest : TestCase() {
     fun testAnAnonymousImportBindsNoName() {
         val binding = PsiModuleImport(
             spec = ModuleImportSpec(modulePath = ModulePath("anonymous.module"), anonymous = true),
-        ).toImportBindings().single()
+        ).bindingsInScope().single()
 
         assertFalse(binding.isReturnCapture)
         assertNull(binding.bindingName)
@@ -59,7 +59,7 @@ class PsiImportBindingProjectionTest : TestCase() {
     fun testAnInheritedImportBindsSuperWhateverItsAlias() {
         val binding = PsiModuleImport(
             spec = ModuleImportSpec(modulePath = ModulePath("inherited.module"), inheritsApis = true, configuredAlias = "js"),
-        ).toImportBindings().single()
+        ).bindingsInScope().single()
 
         assertFalse(binding.isReturnCapture)
         assertEquals("_super", binding.bindingName)
@@ -70,10 +70,12 @@ class PsiImportBindingProjectionTest : TestCase() {
         val binding = PsiAddImport(
             modulePath = ModulePath("core.base.json"),
             targetDomainType = ConfigurationDomainType.TARGET,
-        ).toImportBindings().single()
+        ).bindingsInScope().single()
 
         assertEquals(ModulePath("core.base.json"), binding.modulePath)
         assertEquals("json", binding.bindingName)
         assertFalse(binding.isReturnCapture)
+        assertTrue(binding.noLocal)
+        assertFalse(binding.inheritsApis)
     }
 }

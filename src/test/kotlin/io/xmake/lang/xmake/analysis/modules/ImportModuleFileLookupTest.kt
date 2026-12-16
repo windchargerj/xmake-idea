@@ -1,6 +1,7 @@
 package io.xmake.lang.xmake.analysis.modules
 
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.xmake.script.modules.ImportedObjectKind
 
 /**
  * Import lookup integration coverage for imported-module file search/provenance.
@@ -125,7 +126,10 @@ class ImportModuleFileLookupTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         }.imports {
-            visibleModule("quoted").resolvesTo("native.quoted")
+            visibleModule("quoted")
+                .resolvesTo("native.quoted")
+                .hasKind(ImportedObjectKind.NATIVE_BINARY)
+                .exposesNoApis()
         }
     }
 

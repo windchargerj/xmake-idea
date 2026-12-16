@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.analysis.imports.lookup
 
 import io.xmake.lang.xmake.analysis.modules.PsiModuleExport
-import io.xmake.lang.xmake.analysis.modules.ResolvedImportedModuleExports
+import io.xmake.lang.xmake.analysis.modules.ModuleExports
 import io.xmake.lang.xmake.catalog.api.ApiAvailability
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
@@ -13,35 +13,36 @@ import junit.framework.TestCase
 class ImportLookupAssemblyMappingsTest : TestCase() {
 
     fun testInheritedApiProjectionPreservesPrimaryShadowedAndConflictOrder() {
-        val primary = api("module.one", "shared")
-        val shadowed = api("module.one", "shared")
-        val conflict = api("module.two", "shared")
+        val primary = api("module.one.shared", "shared")
+        val shadowed = api("module.one.shared", "shared")
+        val conflict = api("module.two.shared", "shared")
+        val laterConflict = api("module.three.shared", "shared")
         val result = inheritedApiExposuresByName(
             listOf(
-                resolvedBindingWithApis(listOf(primary, shadowed, conflict)),
+                resolvedBindingWithApis(listOf(primary, conflict, shadowed, laterConflict)),
             )
         )
 
         val exposure = requireNotNull(result["shared"])
         assertSame(primary, exposure.primary)
         assertEquals(listOf(shadowed), exposure.shadowed)
-        assertEquals(listOf(conflict), exposure.conflicts)
+        assertEquals(listOf(conflict, laterConflict), exposure.conflicts)
     }
 
     fun testMapValuesNotNullKeepsSourceOrderAndDropsNullResults() {
-        val result = linkedMapOf("first" to 1, "second" to 2, "third" to 3)
+        val result = linkedMapOf("third" to 4, "first" to 1, "second" to 2, "last" to 3)
             .mapValuesNotNull { (key, value) -> if (value % 2 == 0) "$key:$value" else null }
 
-        assertEquals(linkedMapOf("second" to "second:2"), result)
+        assertEquals(listOf("third" to "third:4", "second" to "second:2"), result.toList())
     }
 
     fun testMergeImportedModulesGroupsByResolutionKeyAndCollectsBindingNames() {
         val declaration = PsiModuleExport.detached("open", 7, "open")
-        val exports = ResolvedImportedModuleExports(
-            identifier = "core.base.json",
+        val exports = ModuleExports(
+            modulePathText = "core.base.json",
             resolutionKey = "indexed|core.base.json",
             apis = emptyList(),
-            declarations = listOf(declaration),
+            memberDeclarations = listOf(declaration),
             kind = ImportedObjectKind.MODULE,
         )
         val bindings = listOf(
@@ -50,43 +51,43 @@ class ImportLookupAssemblyMappingsTest : TestCase() {
             resolvedBinding(exports = exports, bindingName = null),
         )
 
-        val result = mergeImportedModules(bindings)
+        val result = modulesByResolutionKey(bindings)
         val module = requireNotNull(result[exports.resolutionKey])
 
         assertEquals(setOf(exports.resolutionKey), result.keys)
         assertEquals("core.base.json", module.modulePath.value)
         assertEquals("indexed|core.base.json", module.resolutionKey)
-        assertEquals(listOf(declaration), module.declarations)
+        assertEquals(listOf(declaration), module.memberDeclarations)
         assertEquals(ImportedObjectKind.MODULE, module.kind)
-        assertEquals(setOf("legacy", "json"), module.receiverBindingNames)
-        assertTrue(module.hasReturnCaptureBinding)
+        assertEquals(setOf("legacy", "json"), module.namesInScope)
+        assertTrue(module.hasReturnCapture)
     }
 
     fun testMergedModuleDefaultsKeepOmittedSetsEmpty() {
-        val exports = ResolvedImportedModuleExports(
-            identifier = "core.base.json",
+        val exports = ModuleExports(
+            modulePathText = "core.base.json",
             apis = emptyList(),
             kind = ImportedObjectKind.MODULE,
         )
 
-        val module = requireNotNull(mergeImportedModules(listOf(resolvedBinding(exports, bindingName = null))).values.single())
+        val module = requireNotNull(modulesByResolutionKey(listOf(resolvedBinding(exports, bindingName = null))).values.single())
 
-        assertTrue(module.receiverBindingNames.isEmpty())
-        assertFalse(module.hasReturnCaptureBinding)
+        assertTrue(module.namesInScope.isEmpty())
+        assertFalse(module.hasReturnCapture)
     }
 
     private fun resolvedBinding(
-        exports: ResolvedImportedModuleExports,
+        exports: ModuleExports,
         bindingName: String?,
         isReturnCapture: Boolean = false,
     ): ResolvedImportBinding = ResolvedImportBinding(
         binding = ImportBinding(
-            modulePath = ModulePath(exports.identifier),
+            modulePath = ModulePath(exports.modulePathText),
             bindingName = bindingName,
             isReturnCapture = isReturnCapture,
         ),
         exports = exports,
-        declarationPointer = null,
+        importCallPointer = null,
     )
 
     private fun resolvedBindingWithApis(apis: List<ApiModel>): ResolvedImportBinding = ResolvedImportBinding(
@@ -94,13 +95,13 @@ class ImportLookupAssemblyMappingsTest : TestCase() {
             modulePath = ModulePath("module"),
             inheritsApis = true,
         ),
-        exports = ResolvedImportedModuleExports(
-            identifier = "module",
+        exports = ModuleExports(
+            modulePathText = "module",
             resolutionKey = "indexed|module",
             apis = apis,
             kind = ImportedObjectKind.MODULE,
         ),
-        declarationPointer = null,
+        importCallPointer = null,
     )
 
     private fun api(fullName: String, name: String): ApiModel = ApiModel(

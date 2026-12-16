@@ -7,33 +7,28 @@ import io.xmake.lang.xmake.script.modules.ModuleImportSpec
 import io.xmake.lang.xmake.script.modules.ModulePath
 
 sealed interface PsiImport {
-    val declarationElement: PsiElement?
     val modulePath: ModulePath
+    val importCall: PsiElement?
+        get() = pointerToImportCall?.element
 }
 
-internal val PsiImport.declarationElementPointer: SmartPsiElementPointer<PsiElement>?
+internal val PsiImport.pointerToImportCall: SmartPsiElementPointer<PsiElement>?
     get() = when (this) {
-        is PsiModuleImport -> declarationPointer
-        is PsiAddImport -> declarationPointer
+        is PsiModuleImport -> importCallPointer
+        is PsiAddImport -> importCallPointer
     }
 
 internal data class PsiModuleImport(
     val spec: ModuleImportSpec,
-    val returnCaptureName: String? = null,
-    internal val declarationPointer: SmartPsiElementPointer<PsiElement>? = null,
+    val assignmentName: String? = null,
+    internal val importCallPointer: SmartPsiElementPointer<PsiElement>? = null,
 ) : PsiImport {
-    override val declarationElement: PsiElement?
-        get() = declarationPointer?.element
-
     override val modulePath: ModulePath
         get() = spec.modulePath
 }
 
 data class PsiAddImport(
     override val modulePath: ModulePath,
-    internal val declarationPointer: SmartPsiElementPointer<PsiElement>? = null,
+    internal val importCallPointer: SmartPsiElementPointer<PsiElement>? = null,
     val targetDomainType: ConfigurationDomainType,
-) : PsiImport {
-    override val declarationElement: PsiElement?
-        get() = declarationPointer?.element
-}
+) : PsiImport

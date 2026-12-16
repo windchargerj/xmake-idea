@@ -3,7 +3,7 @@ package io.xmake.lang.xmake.analysis.imports.lookup
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
-import io.xmake.lang.xmake.analysis.context.PsiDomainFileModel
+import io.xmake.lang.xmake.analysis.context.PsiScopeSnapshot
 import io.xmake.lang.xmake.language.source.SemanticLocation
 
 internal data class ImportScanRootEntry(
@@ -13,49 +13,35 @@ internal data class ImportScanRootEntry(
 
 internal object ImportScanRootProjection {
 
-    /** The scan root a place reads its imports through: the script region it is written in,
-     *  or the whole file where no region of its own stands. */
-    fun rootAt(file: PsiFile, model: PsiDomainFileModel, offset: Int): ImportScanRoot {
+    fun rootAt(file: PsiFile, model: PsiScopeSnapshot, offset: Int): ImportScanRoot {
         val range = model.scriptSearchRootRangeAt(offset) ?: file.textRange
-        return if (range == file.textRange) fileRoot(file, model) else scriptRoot(file, model, range)
+        return if (range == file.textRange) fileRoot(file, model) else scriptRoot(model, range)
     }
 
-    fun scanEntries(file: PsiFile, model: PsiDomainFileModel): List<ImportScanRootEntry> =
+    fun scanEntries(file: PsiFile, model: PsiScopeSnapshot): List<ImportScanRootEntry> =
         buildList {
-            add(
-                ImportScanRootEntry(
-                    root = fileRoot(file, model),
-                    element = file,
-                ),
-            )
-            model.scriptContextRegions.forEach { contextRegion ->
-                val element = contextRegion.resolve() ?: return@forEach
-                add(
-                    ImportScanRootEntry(
-                        root = scriptRoot(file, model, contextRegion.range),
-                        element = element,
-                    ),
-                )
+            add(ImportScanRootEntry(fileRoot(file, model), file))
+            for (region in model.scriptContextRegions) {
+                val element = region.resolve() ?: continue
+                add(ImportScanRootEntry(scriptRoot(model, region.range), element))
             }
         }
 
-    /** The root that is the file itself: every import of it is reachable everywhere in it. */
-    private fun fileRoot(file: PsiFile, model: PsiDomainFileModel): ImportScanRoot =
+    private fun fileRoot(file: PsiFile, model: PsiScopeSnapshot): ImportScanRoot =
         ImportScanRoot(
             id = "${file.textRange.startOffset}:${file.textRange.endOffset}:file",
             location = locationOf(model, file.textRange),
             isFileRoot = true,
         )
 
-    /** The root of one script region of the file, which its imports bind into. */
-    private fun scriptRoot(file: PsiFile, model: PsiDomainFileModel, range: TextRange): ImportScanRoot =
+    private fun scriptRoot(model: PsiScopeSnapshot, range: TextRange): ImportScanRoot =
         ImportScanRoot(
             id = "${range.startOffset}:${range.endOffset}:script",
             location = locationOf(model, range),
             isFileRoot = false,
         )
 
-    private fun locationOf(model: PsiDomainFileModel, range: TextRange): SemanticLocation =
+    private fun locationOf(model: PsiScopeSnapshot, range: TextRange): SemanticLocation =
         SemanticLocation(
             fileIdentity = model.fileScope.fileIdentity,
             offset = range.startOffset,

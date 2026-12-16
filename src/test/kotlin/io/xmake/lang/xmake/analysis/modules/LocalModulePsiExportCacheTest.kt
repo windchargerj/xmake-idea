@@ -28,10 +28,7 @@ class LocalModulePsiExportCacheTest : XMakeTestCase() {
             listOf("exported"),
             first.publicFunctionDeclarations.map { it.name },
         )
-        assertEquals(
-            first.publicFunctionDeclarations.map(PsiModuleExport::name),
-            second.publicFunctionDeclarations.map(PsiModuleExport::name),
-        )
+        assertSame(first, second)
     }
 
     fun testInvalidatesAfterPsiModification() {
@@ -42,16 +39,21 @@ class LocalModulePsiExportCacheTest : XMakeTestCase() {
             """.trimIndent(),
         )
 
+        val before = requireNotNull(LocalModulePsiExportCache.get(file))
+        assertEquals(listOf("first"), before.publicFunctionDeclarations.map { it.name })
+
         replaceEditableModuleText(
             """
             function first()
             end
+            function added() end
             dynamic = make_api()
             """.trimIndent(),
         )
 
         val changed = requireNotNull(LocalModulePsiExportCache.get(myFixture.file))
-        assertEquals(listOf("first"), changed.publicFunctionDeclarations.map { it.name })
+        assertNotSame(before, changed)
+        assertEquals(listOf("first", "added"), changed.publicFunctionDeclarations.map { it.name })
     }
 
     fun testInvalidatesAfterProjectApiReload() {

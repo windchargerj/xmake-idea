@@ -13,81 +13,63 @@ internal class XMakeModuleSearchStrategy(
     private val project: Project? = null,
 ) {
 
-    fun resolve(moduleSubpath: String): ResolvedModuleFile? {
-        searchRoots().forEach { root ->
-            val candidate = ModuleFileFinder.findModule(root, moduleSubpath)
-            if (candidate != null) {
-                return ResolvedModuleFile(candidate.file, candidate.kind, ModuleFileSource.XMAKE, root.source)
-            }
-        }
-        return null
-    }
+    fun resolve(moduleSubpath: String): ResolvedModuleFile? =
+        ModuleFileFinder.resolve(searchRoots(), moduleSubpath, ModuleFileSource.XMAKE)
 
-    /** Finding a root reads the disk, so the catalog's roots are found once per state of the
-     *  catalog, as the environment's are once per process. */
+    // Probing directories touches disk. Cache the roots for the lifetime of each catalog snapshot.
     internal fun searchRoots(): List<ModuleSearchRoot> {
         val project = project ?: return XMakeModuleSearchEnvironment.environmentRoots
-        val cached = project.getUserData(CATALOG_ROOTS)
-            ?: CachedValuesManager.getManager(project)
-                .createCachedValue(
-                    {
-                        CachedValueProvider.Result.create(
-                            XMakeModuleSearchEnvironment.installationFromCatalog(project)
-                                ?.let(::rootsFrom)
-                                ?: XMakeModuleSearchEnvironment.environmentRoots,
-                            project.xmakeApi.apiModificationTracker,
-                        )
-                    },
-                    false,
-                )
-                .also { project.putUserData(CATALOG_ROOTS, it) }
+        project.getUserData(CATALOG_ROOTS)?.let { return it.value }
+        val cached: CachedValue<List<ModuleSearchRoot>> = CachedValuesManager.getManager(project).createCachedValue(
+            {
+                val roots = XMakeModuleSearchEnvironment.installationFromCatalog(project)
+                    ?.let(::rootsFrom)
+                    ?: XMakeModuleSearchEnvironment.environmentRoots
+                CachedValueProvider.Result.create(roots, project.xmakeApi.apiModificationTracker)
+            },
+            false,
+        )
+        project.putUserData(CATALOG_ROOTS, cached)
         return cached.value
     }
 
     private fun rootsFrom(installation: XMakeInstallLayoutFact): List<ModuleSearchRoot> {
-        val programDirectory = installation.programDirectory
-            .takeIf { it.isNotBlank() }
-            ?.let(ModuleSearchFilesystemPaths::normalizePath)
-        val globalDirectory = installation.globalDirectory
-            .takeIf { it.isNotBlank() }
-            ?.let(ModuleSearchFilesystemPaths::normalizePath)
-        val coreImportDirectory = programDirectory?.let {
-            ModuleSearchFilesystemPaths.pathOf(it, XMakeModuleSearchEnvironment.CORE_IMPORT_RELATIVE_PATH)
-        }
-        val programModulesDirectory = programDirectory?.let {
-            ModuleSearchFilesystemPaths.pathOf(it, XMakeModuleSearchEnvironment.MODULES_DIRECTORY_NAME)
-        }
-        val globalModulesDirectory = globalDirectory?.let {
-            ModuleSearchFilesystemPaths.pathOf(it, XMakeModuleSearchEnvironment.MODULES_DIRECTORY_NAME)
-        }
+        val coreImportDirectory = installation.programDirectory
+            .childDirectory(XMakeModuleSearchEnvironment.CORE_IMPORT_RELATIVE_PATH)
+        val programModulesDirectory = installation.programDirectory
+            .childDirectory(XMakeModuleSearchEnvironment.MODULES_DIRECTORY_NAME)
+        val globalModulesDirectory = installation.globalDirectory
+            .childDirectory(XMakeModuleSearchEnvironment.MODULES_DIRECTORY_NAME)
 
         val listed = installation.moduleDirectories.filter(String::isNotBlank)
         val directories = listed.ifEmpty {
             listOfNotNull(globalModulesDirectory, programModulesDirectory, coreImportDirectory)
         }
-        val seen = HashSet<String>()
         return buildList {
-            directories.forEach { directory ->
-                val normalized = ModuleSearchFilesystemPaths.normalizePath(directory)
-                if (!seen.add(pathKey(normalized))) return@forEach
+            val seen = mutableSetOf<String>()
+            for (directory in directories) {
+                val path = ModuleSearchFilesystemPaths.normalizePath(directory)
+                if (!seen.add(pathKey(path))) continue
                 val source = when {
-                    coreImportDirectory != null && samePath(normalized, coreImportDirectory) ->
-                        ModuleSearchRootSource.XMAKE_CORE_IMPORT_MODULES
-                    programModulesDirectory != null && samePath(normalized, programModulesDirectory) ->
-                        ModuleSearchRootSource.XMAKE_MODULES
-                    globalModulesDirectory != null && samePath(normalized, globalModulesDirectory) ->
-                        ModuleSearchRootSource.XMAKE_GLOBAL_MODULES
+                    samePath(path, coreImportDirectory) -> ModuleSearchRootSource.XMAKE_CORE_IMPORT_MODULES
+                    samePath(path, programModulesDirectory) -> ModuleSearchRootSource.XMAKE_MODULES
+                    samePath(path, globalModulesDirectory) -> ModuleSearchRootSource.XMAKE_GLOBAL_MODULES
                     else -> ModuleSearchRootSource.XMAKE_ENV_MODULES
                 }
-                addLocalPathRoot(normalized, source)
+                addLocalPathRoot(path, source)
             }
         }
+    }
+
+    private fun String.childDirectory(relativePath: String): String? {
+        if (isBlank()) return null
+        return ModuleSearchFilesystemPaths.pathOf(ModuleSearchFilesystemPaths.normalizePath(this), relativePath)
     }
 
     private fun pathKey(path: String): String =
         if (SystemInfo.isWindows) path.lowercase() else path
 
-    private fun samePath(first: String, second: String): Boolean =
+    private fun samePath(first: String, second: String?): Boolean =
         first.equals(second, ignoreCase = SystemInfo.isWindows)
 
     private companion object {

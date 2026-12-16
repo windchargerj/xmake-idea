@@ -191,7 +191,7 @@ class LocalModuleExportExtractorTest : XMakeTestCase() {
         val exports = LocalModuleExportExtractor.extractReturnedTableFacts(file)
 
         assertEquals(
-            setOf("decode", "encode", "null", "unrelated_public"),
+            setOf("decode", "encode", "null"),
             exports.map { it.name }.toSet(),
         )
     }
@@ -266,9 +266,10 @@ class LocalModuleExportExtractorTest : XMakeTestCase() {
         assertEquals(listOf("text_api"), declarations.map { it.name })
         assertNotNull(declarations.single().declarationOffset)
         assertEquals("text_api", declarations.single().declarationText)
+        assertNull(declarations.single().resolveDeclarationElement())
     }
 
-    fun testDeclarationElementResolvesViaPsiManagerAfterAttachedSourceEdit() {
+    fun testAttachedDeclarationStopsResolvingAfterRename() {
         val file = configureEditableModule(
             """
             function public_api()
@@ -279,6 +280,7 @@ class LocalModuleExportExtractorTest : XMakeTestCase() {
         val export = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(file)
             .single()
             .attachSourceFile(project, virtualFile)
+        assertEquals("public_api", export.resolveDeclarationElement()?.text)
 
         replaceEditableModuleText(
             """
@@ -367,30 +369,31 @@ class LocalModuleExportExtractorTest : XMakeTestCase() {
     fun testPsiFileExtractionSlicesInvalidateTogether() {
         val file = configureEditableModule(
             """
-            function first()
-            end
+            local m = {}
+            function m.old_member() end
+            function first() end
+            return m
             """.trimIndent()
         )
-
-        assertEquals(
-            listOf("first"),
-            LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(file).map { it.name },
-        )
+        assertEquals(listOf("first"), LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(file).map { it.name })
+        assertEquals(listOf("old_member"), LocalModuleExportExtractor.extractReturnedTableFacts(file).map { it.name })
 
         replaceEditableModuleText(
             """
-            function first()
-            end
-
+            local m = {}
+            function m.new_member() end
+            function first() end
+            function added() end
             second = make_api()
+            return m
             """.trimIndent()
         )
         val changedFile = myFixture.file
-
         assertEquals(
-            listOf("first"),
+            listOf("first", "added"),
             LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(changedFile).map { it.name },
         )
+        assertEquals(listOf("new_member"), LocalModuleExportExtractor.extractReturnedTableFacts(changedFile).map { it.name })
     }
 
     fun testPsiFileExtractionInvalidatesAfterApiReload() {

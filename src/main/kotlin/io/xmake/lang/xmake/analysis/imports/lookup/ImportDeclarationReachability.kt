@@ -1,8 +1,9 @@
 package io.xmake.lang.xmake.analysis.imports.lookup
 
 import com.intellij.psi.PsiElement
-import io.xmake.lang.xmake.analysis.context.DomainRegion
-import io.xmake.lang.xmake.analysis.context.PsiDomainContextQuery
+import io.xmake.lang.xmake.analysis.lookup.DomainRegion
+import io.xmake.lang.xmake.analysis.context.domainState
+import io.xmake.lang.xmake.analysis.context.enclosingConfigurationRegion
 import io.xmake.lang.xmake.analysis.script.imports.PsiAddImport
 import io.xmake.lang.xmake.analysis.script.imports.PsiImport
 import io.xmake.lang.xmake.analysis.script.imports.PsiModuleImport
@@ -20,33 +21,31 @@ internal object ImportDeclarationReachability {
             return declarations
         }
         return declarations.filter { declaration ->
-            val declarationElement = declaration.declarationElement ?: return@filter false
+            val importCall = declaration.importCall ?: return@filter false
             when (declaration) {
                 is PsiModuleImport ->
-                    declarationElement.textRange.endOffset <= lookupOffset &&
-                        declarationElement.reachesFromItsScript(place)
+                    importCall.textRange.endOffset <= lookupOffset &&
+                        importCall.reachesFromItsScript(place)
 
-                is PsiAddImport ->
-                    declaration.targetDomainType == PsiDomainContextQuery.enclosingConfigurationRegion(place)?.configurationType &&
-                        declarationElement.reachesFromItsScope(place)
+                is PsiAddImport -> {
+                    val region = place.enclosingConfigurationRegion()
+                    declaration.targetDomainType == region?.configurationType &&
+                        importCall.reachesFromItsScope(place)
+                }
             }
         }
     }
 
-    /** A module import reaches the script it is written in, once it stands there: xmake has
-     *  `import` in scripts alone, where it binds into the environment of its caller, and every
-     *  script runs in an environment of its own. */
+    // Each script has its own environment, so an import cannot leak into a sibling script.
     private fun PsiElement.reachesFromItsScript(place: PsiElement): Boolean {
-        val state = PsiDomainContextQuery.stateAt(this)
+        val state = this.domainState()
         return state.domain == DomainKind.SCRIPT && state.region?.contains(place.textOffset) == true
     }
 
-    /** `add_imports` reaches the scripts of the scope it is written in and, from the root scope,
-     *  the scripts of every target, whose kind the root scope has (`core/base/interpreter.lua`,
-     *  `interpreter:_api_within_scope`; `core/project/project.lua`, `project.interpreter`). */
+    // Root-level add_imports applies to every target in the same description root.
     private fun PsiElement.reachesFromItsScope(place: PsiElement): Boolean {
-        val declarationState = PsiDomainContextQuery.stateAt(this)
-        val placeState = PsiDomainContextQuery.stateAt(place)
+        val declarationState = this.domainState()
+        val placeState = place.domainState()
         if (declarationState.root != placeState.root) {
             return false
         }

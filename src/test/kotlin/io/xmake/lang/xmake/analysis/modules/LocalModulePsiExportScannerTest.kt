@@ -67,4 +67,43 @@ class LocalModulePsiExportScannerTest : XMakeTestCase() {
         assertEquals(listOf("plain"), extraction.publicFunctionDeclarations.map { it.name })
         assertEquals(listOf("member", "other"), extraction.tableMemberDeclarations.map { it.name })
     }
+
+    /** The module table is read from the local's initializer slot, and a member from its
+     *  assignment-target slot; nearby text that only looks like the same shape stays out. */
+    fun testReadsModuleTableAndMembersFromPsiSlots() {
+        val file = requireNotNull(
+            LocalModuleTextPsiParser.parse(
+                """
+                local M = {}
+                local N = make_table()
+                M.encode = function() end
+                if false then M.dead = function() end end
+                N.hidden = function() end
+                """.trimIndent(),
+                project,
+            ),
+        )
+
+        val extraction = requireNotNull(LocalModulePsiExportScanner.scan(file, emptySet()))
+
+        assertEquals(listOf("encode"), extraction.tableMemberDeclarations.map { it.name })
+    }
+
+    /** Core modules can premerge their returned table with the global it fills. */
+    fun testReadsThePremergedCoreModuleTable() {
+        val file = requireNotNull(
+            LocalModuleTextPsiParser.parse(
+                """
+                local core_base_json = core_base_json or {}
+                function core_base_json.decode() end
+                core_base_json.null = make_null()
+                """.trimIndent(),
+                project,
+            ),
+        )
+
+        val extraction = requireNotNull(LocalModulePsiExportScanner.scan(file, emptySet()))
+
+        assertEquals(setOf("decode", "null"), extraction.tableMemberDeclarations.map { it.name }.toSet())
+    }
 }

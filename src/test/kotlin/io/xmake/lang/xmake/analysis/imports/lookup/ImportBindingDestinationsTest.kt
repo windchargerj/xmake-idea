@@ -7,7 +7,7 @@ import junit.framework.TestCase
 class ImportBindingDestinationsTest : TestCase() {
 
     fun testDestinationKeepsItsModuleAndReturnCapture() {
-        val destination = ImportBindingDestination(
+        val destination = ImportBindingSite(
             module = module("json"),
             isReturnCapture = true,
         )
@@ -20,23 +20,23 @@ class ImportBindingDestinationsTest : TestCase() {
         val primary = destination("latest")
         val shadowed = listOf(destination("same-old"))
         val conflicts = listOf(destination("other"), destination("oldest"))
-        val destinations = ImportBindingDestinations(primary, shadowed, conflicts)
+        val destinations = ImportNameResolution(primary, shadowed, conflicts)
 
         assertSame(primary, destinations.primary)
         assertEquals(listOf("same-old"), destinations.shadowed.map { it.module.resolutionKey })
         assertEquals(listOf("other", "oldest"), destinations.conflicts.map { it.module.resolutionKey })
-        assertEquals(ImportBindingDestinations(primary, shadowed, conflicts), destinations)
+        assertEquals(ImportNameResolution(primary, shadowed, conflicts), destinations)
     }
 
-    private fun destination(key: String): ImportBindingDestination =
-        ImportBindingDestination(module(key))
+    private fun destination(key: String): ImportBindingSite =
+        ImportBindingSite(module(key))
 
-    private fun module(key: String): ResolvedImportModuleView =
-        ResolvedImportModuleView(
+    private fun module(key: String): ModuleInScope =
+        ModuleInScope(
             modulePath = ModulePath(key),
             resolutionKey = key,
             apis = emptyList(),
-            receiverBindingNames = setOf(key),
+            namesInScope = setOf(key),
             kind = ImportedObjectKind.MODULE,
         )
 }

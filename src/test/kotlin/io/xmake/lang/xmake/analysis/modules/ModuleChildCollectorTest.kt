@@ -41,7 +41,7 @@ class ModuleChildCollectorTest : XMakeTestCase() {
                     source = ModuleSearchRootSource.ROOTDIR_ABSOLUTE,
                 ),
                 parentPath = "foo.bar",
-                currentFileStem = "alpha",
+                currentFileStem = "zeta",
             )
 
             assertEquals(listOf("alpha", "zeta"), children)

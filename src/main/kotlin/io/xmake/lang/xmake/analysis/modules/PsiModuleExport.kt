@@ -29,8 +29,8 @@ class PsiModuleExport private constructor(
         if (sourceProject?.isDisposed == true) {
             return null
         }
-        return resolveFromDeclarationPointer()
-            ?: resolveFromFile()
+        return declarationPointer?.sourceElement()?.takeIf(::isCorrelatedDeclaration)
+            ?: declarationFilePointer?.sourceElement()?.let(::resolveFromPsiFile)
             ?: resolveFromSourceVirtualFile()
     }
 
@@ -116,22 +116,9 @@ class PsiModuleExport private constructor(
             )
     }
 
-    private fun resolveFromDeclarationPointer(): PsiElement? {
-        val pointer = declarationPointer ?: return null
-        if (pointer.project.isDisposed || sourceProject?.let { pointer.project !== it } == true) {
-            return null
-        }
-        val declaration = pointer.element ?: return null
-        return declaration.takeIf(::isCorrelatedDeclaration)
-    }
-
-    private fun resolveFromFile(): PsiElement? {
-        val pointer = declarationFilePointer ?: return null
-        if (pointer.project.isDisposed || sourceProject?.let { pointer.project !== it } == true) {
-            return null
-        }
-        val file = pointer.element ?: return null
-        return resolveFromPsiFile(file)
+    private fun <T : PsiElement> SmartPsiElementPointer<T>.sourceElement(): T? {
+        if (project.isDisposed || (sourceProject != null && project !== sourceProject)) return null
+        return element
     }
 
     private fun resolveFromPsiFile(file: PsiFile): PsiElement? {
@@ -148,7 +135,7 @@ class PsiModuleExport private constructor(
             ?: PsiTreeUtil.getParentOfType(leaf, LuaIdentifier::class.java, false)
         return identifier
             ?.takeIf { it.textRange.containsOffset(offset) && isCorrelatedDeclaration(it) }
-            ?: findIdentifierAtRecordedOffset(file)
+            ?: findIdentifierAtRecordedOffset(file, offset)
             ?: leaf.takeIf {
                 it.isValid &&
                     it.project === file.project &&
@@ -201,21 +188,17 @@ class PsiModuleExport private constructor(
         val recordedFile = declarationFilePointer
             ?.takeUnless { it.project.isDisposed }
             ?.element
-        return recordedFile == null ||
-            recordedFile === file ||
-            (
-                    recordedFile.isValid &&
-                    recordedFile.project === project &&
-                    virtualFile != null &&
-                    recordedFile.virtualFile == virtualFile
-            )
+        if (recordedFile == null || recordedFile === file) return true
+        return recordedFile.isValid &&
+            recordedFile.project === project &&
+            virtualFile != null &&
+            recordedFile.virtualFile == virtualFile
     }
 
     private fun matchesDeclarationText(element: PsiElement): Boolean =
         declarationText == null || element.text == declarationText
 
-    private fun findIdentifierAtRecordedOffset(file: PsiFile): PsiElement? {
-        val offset = declarationOffset ?: return null
+    private fun findIdentifierAtRecordedOffset(file: PsiFile, offset: Int): PsiElement? {
         var result: LuaIdentifier? = null
         ProgressManager.checkCanceled()
         PsiTreeUtil.processElements(file) { element ->

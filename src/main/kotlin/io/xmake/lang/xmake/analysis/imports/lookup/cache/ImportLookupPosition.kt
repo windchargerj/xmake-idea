@@ -3,17 +3,25 @@ package io.xmake.lang.xmake.analysis.imports.lookup.cache
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.xmake.analysis.imports.lookup.ImportScanRootKey
+import io.xmake.lang.xmake.analysis.imports.lookup.PsiImportScanRootQuery
 import io.xmake.lang.xmake.language.XMakeFile
 
-internal object ImportLookupAnchorMapper {
+/** The use site in the file being searched. A null place requests the whole file. */
+internal class ImportLookupPosition(file: XMakeFile, place: PsiElement?) {
+    val useSite = place?.let { elementInFile(file, it) }
+    val scanRoot: ImportScanRootKey
+    val offset: Int
 
-    fun mapToFile(file: XMakeFile?, place: PsiElement?): PsiElement? {
-        if (place == null) {
-            return null
-        }
+    init {
+        // A receiver can anchor the scan. Keep the use site's offset for visibility checks.
+        val anchor = useSite?.let(::scopeAnchor) ?: file
+        scanRoot = ImportScanRootKey.from(PsiImportScanRootQuery.rootAt(anchor))
+        offset = useSite?.textOffset ?: anchor.textOffset
+    }
 
+    private fun elementInFile(file: XMakeFile, place: PsiElement): PsiElement {
         return when {
-            file == null -> place
             place.containingFile == file -> place
             file.textLength <= 0 -> file
             else -> {
@@ -23,7 +31,7 @@ internal object ImportLookupAnchorMapper {
         }
     }
 
-    fun anchor(place: PsiElement): PsiElement {
+    private fun scopeAnchor(place: PsiElement): PsiElement {
         (place as? LuaIdentifier)?.let { return it }
         PsiTreeUtil.getParentOfType(place, LuaIdentifier::class.java, false)?.let { return it }
 
@@ -39,7 +47,7 @@ internal object ImportLookupAnchorMapper {
         if (place.text.isBlank()) {
             val nearbyLeaf = PsiTreeUtil.prevVisibleLeaf(place) ?: PsiTreeUtil.nextVisibleLeaf(place)
             if (nearbyLeaf != null) {
-                return anchor(nearbyLeaf)
+                return scopeAnchor(nearbyLeaf)
             }
         }
 

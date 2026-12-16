@@ -1,13 +1,14 @@
 package io.xmake.lang.xmake.analysis.script.imports
 
-import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
-import io.xmake.lang.xmake.analysis.imports.lookup.toImportBindings
+import io.xmake.lang.test.dsl.IdeCodeBuilder
+import io.xmake.lang.xmake.analysis.imports.lookup.bindingsInScope
 import io.xmake.lang.xmake.script.environment.ImportBinding
 import io.xmake.lang.xmake.script.modules.ModuleImportParseException
 import io.xmake.lang.xmake.script.modules.ModuleImportSpec
+import io.xmake.lang.xmake.script.modules.ModulePath
 
 /**
  * Plugin-local parsing of `import()` calls into the repository's
@@ -19,316 +20,210 @@ import io.xmake.lang.xmake.script.modules.ModuleImportSpec
 class PsiScriptImportCallParserTest : XMakeTestCase() {
 
     fun testResolvesLocalVariableAliasFromMatchingAssignmentSlot() {
-        configureXMakeLua(
-            """
-            target("demo")
-                on_load(function (target)
-                    local a, j = 1, import("core.base.json")
-                end)
-            target_end()
-            """.trimIndent()
-        )
+        configureHook("""local a, j = 1, import("core.base.json")""")
 
-        val spec = parseImportSpec("core.base.json")
         val declaration = parseImportDeclaration()
+        val spec = declaration.spec
         val importBinding = declaration.moduleImportBinding()
 
         assertEquals("core.base.json", spec.modulePath.value)
-        assertEquals("j", declaration.returnCaptureName)
+        assertEquals("j", declaration.assignmentName)
         assertEquals("json", importBinding.bindingName)
     }
 
     fun testResolvesConfiguredAliasAsVisibleName() {
-        configureXMakeLua(
-            """
-            target("demo")
-                on_load(function (target)
-                    import("core.base.json", {alias = "js"})
-                end)
-            target_end()
-            """.trimIndent()
-        )
+        configureHook("""import("core.base.json", {alias = "js"})""")
 
-        val spec = parseImportSpec("core.base.json")
         val declaration = parseImportDeclaration()
+        val spec = declaration.spec
         val importBinding = declaration.moduleImportBinding()
 
         assertEquals("js", spec.configuredAlias)
         assertEquals("js", importBinding.bindingName)
-        assertNull(declaration.returnCaptureName)
+        assertNull(declaration.assignmentName)
     }
 
     fun testResolvesAnonymousInheritAndTryFlags() {
-        configureXMakeLua(
-            """
-            target("demo")
-                on_load(function (target)
-                    import("core.base.json", {inherit = true, anonymous = true, try = true})
-                end)
-            target_end()
-            """.trimIndent()
-        )
+        configureHook("""import("core.base.json", {inherit = true, anonymous = true, try = true})""")
 
-        val spec = parseImportSpec("core.base.json")
-        val importBinding = parseImportDeclaration().moduleImportBinding()
+        val declaration = parseImportDeclaration()
+        val spec = declaration.spec
+        val importBinding = declaration.moduleImportBinding()
 
-        assertImportSpecFlags(
+        assertEquals(
+            ModuleImportSpec(ModulePath("core.base.json"), anonymous = true, inheritsApis = true, tryImport = true),
             spec,
-            inherit = true,
-            anonymous = true,
-            tryImport = true
         )
         assertNull(importBinding.bindingName)
     }
 
     fun testBindsInheritedImportsAsSuper() {
-        configureXMakeLua(
-            """
-            target("demo")
-                on_load(function (target)
-                    import("core.base.json", {inherit = true, alias = "js"})
-                end)
-            target_end()
-            """.trimIndent()
-        )
+        configureHook("""import("core.base.json", {inherit = true, alias = "js"})""")
 
-        val inheritedSpec = parseImportSpec("core.base.json")
-        val inheritedImportBinding = parseImportDeclaration().moduleImportBinding()
+        val inherited = parseImportDeclaration()
+        val inheritedSpec = inherited.spec
 
         assertEquals("js", inheritedSpec.configuredAlias)
-        assertModuleBinding(
-            inheritedImportBinding,
-            "_super"
-        )
+        assertEquals("_super", inherited.moduleImportBinding().bindingName)
 
-        configureXMakeLua(
-            """
-            target("demo")
-                on_load(function (target)
-                    inherit("core.base.json")
-                end)
-            target_end()
-            """.trimIndent()
-        )
+        configureHook("""inherit("core.base.json")""")
 
-        val shorthandSpec = parseImportSpec("core.base.json")
-        val shorthandImportBinding = parseImportDeclaration().moduleImportBinding()
+        val shorthand = parseImportDeclaration()
+        val shorthandSpec = shorthand.spec
 
         assertEquals("core.base.json", shorthandSpec.modulePath.value)
-        assertImportSpecFlags(shorthandSpec, inherit = true)
-        assertModuleBinding(
-            shorthandImportBinding,
-            "_super"
-        )
+        assertTrue(shorthandSpec.inheritsApis)
+        assertEquals("_super", shorthand.moduleImportBinding().bindingName)
     }
 
     fun testResolvesRootDirAndNoLocalConfiguration() {
-        configureXMakeLua(
-            """
-            target("demo")
-                on_load(function (target)
-                    import("hello3", {rootdir = "modules", nolocal = true})
-                end)
-            target_end()
-            """.trimIndent()
-        )
+        configureHook("""import("hello3", {rootdir = "modules", nolocal = true})""")
 
-        val call = importCall("hello3")
-        val spec = parseImportSpec("hello3")
+        val call = importCalls().single()
+        val spec = PsiScriptImportCallParser.parse(call).getOrThrow()
 
         assertEquals("hello3", spec.modulePath.value)
         assertEquals("modules", spec.rootDir)
-        assertImportSpecFlags(spec, noLocal = true)
+        assertTrue(spec.noLocal)
         assertEquals("modules", PsiScriptImportCallParser.resolveRootDir(call))
         assertTrue(PsiScriptImportCallParser.resolveNoLocal(call))
     }
 
     fun testIgnoresDynamicAliasAndRootDirOptionValues() {
-        configureXMakeLua(
+        configureHook(
             """
-            target("demo")
-                on_load(function (target)
-                    local prefix = ""
-                    import("core.base.json", {alias = prefix .. "js", rootdir = prefix .. "modules"})
-                end)
-            target_end()
-            """.trimIndent()
+            local prefix = ""
+            import("core.base.json", {alias = prefix .. "js", rootdir = prefix .. "modules"})
+            """
         )
 
-        val spec = parseImportSpec("core.base.json")
+        val spec = parseImportSpec()
 
         assertNull(spec.configuredAlias)
         assertNull(spec.rootDir)
     }
 
     fun testParsesEveryOptionOfAStaticTable() {
-        configureXMakeLua(
+        configureHook(
             """
-            target("demo")
-                on_load(function (target)
-                    import("core.base.json", {
-                        alias = "",
-                        rootdir = nil,
-                        anonymous = false,
-                        inherit = true,
-                        try = "",
-                        always_build = true,
-                        nolocal = false
-                    })
-                end)
-            target_end()
-            """.trimIndent()
+            import("core.base.json", {
+                alias = "",
+                rootdir = nil,
+                anonymous = false,
+                inherit = true,
+                try = "",
+                always_build = true,
+                nolocal = false
+            })
+            """
         )
 
-        val spec = PsiScriptImportCallParser.parse(importCall("core.base.json")).getOrThrow()
+        val spec = parseImportSpec()
 
-        assertNull(spec.configuredAlias)
-        assertNull(spec.rootDir)
-        assertFalse(spec.tryImport)
-        assertTrue(spec.inheritsApis)
+        assertEquals(ModuleImportSpec(ModulePath("core.base.json"), inheritsApis = true), spec)
     }
 
     fun testDynamicOptionValueReadsAsFalse() {
-        configureXMakeLua(
+        configureHook(
             """
-            target("demo")
-                on_load(function (target)
-                    local flag = true
-                    import("core.base.json", {inherit = flag, anonymous = true})
-                end)
-            target_end()
-            """.trimIndent()
+            local flag = true
+            import("core.base.json", {inherit = flag, anonymous = true})
+            """
         )
 
-        val spec = PsiScriptImportCallParser.parse(importCall("core.base.json")).getOrThrow()
+        val spec = parseImportSpec()
 
         assertFalse(spec.inheritsApis)
         assertTrue(spec.anonymous)
     }
 
     fun testInheritCallForcesInheritanceOverAVariableOptionsTable() {
-        configureXMakeLua(
+        configureHook(
             """
-            target("demo")
-                on_load(function (target)
-                    local options = {inherit = false, anonymous = true}
-                    inherit("core.base.json", options)
-                end)
-            target_end()
-            """.trimIndent()
+            local options = {inherit = false, anonymous = true}
+            inherit("core.base.json", options)
+            """
         )
 
-        val spec = PsiScriptImportCallParser.parse(importCall("core.base.json")).getOrThrow()
+        val spec = parseImportSpec()
 
         assertTrue(spec.inheritsApis)
         assertFalse(spec.anonymous)
     }
 
     fun testInheritCallForcesStaticFalseAndDynamicInheritOptions() {
-        configureXMakeLua(
+        configureHook(
             """
-            target("demo")
-                on_load(function (target)
-                    local flag = false
-                    inherit("static.false", {inherit = false})
-                    inherit("dynamic.flag", {inherit = flag})
-                end)
-            target_end()
-            """.trimIndent()
+            local flag = false
+            inherit("static.false", {inherit = false})
+            inherit("dynamic.flag", {inherit = flag})
+            """
         )
 
-        listOf("static.false", "dynamic.flag").forEach { modulePath ->
-            assertTrue(PsiScriptImportCallParser.parse(importCall(modulePath)).getOrThrow().inheritsApis)
-        }
+        val specs = importCalls().map { PsiScriptImportCallParser.parse(it).getOrThrow() }
+        assertEquals(listOf("static.false", "dynamic.flag"), specs.map { it.modulePath.value })
+        assertTrue(specs.all { it.inheritsApis })
     }
 
     fun testDuplicateKeysUseTheLastWrite() {
-        configureXMakeLua(
+        configureHook(
             """
-            target("demo")
-                on_load(function (target)
-                    import("core.base.json", {
-                        inherit = true,
-                        ["inherit"] = false,
-                        alias = "first",
-                        alias = "last"
-                    })
-                end)
-            target_end()
-            """.trimIndent()
+            import("core.base.json", {
+                inherit = true,
+                ["inherit"] = false,
+                alias = "first",
+                alias = "last"
+            })
+            """
         )
 
-        val spec = PsiScriptImportCallParser.parse(importCall("core.base.json")).getOrThrow()
+        val spec = parseImportSpec()
 
         assertTrue(spec.inheritsApis)
         assertEquals("last", spec.configuredAlias)
     }
 
     fun testDynamicComputedKeyLeavesTheStaticKeys() {
-        configureXMakeLua(
+        configureHook(
             """
-            target("demo")
-                on_load(function (target)
-                    local key = "inherit"
-                    import("core.base.json", {
-                        inherit = true,
-                        anonymous = true,
-                        [key] = false,
-                        anonymous = false
-                    })
-                end)
-            target_end()
-            """.trimIndent()
+            local key = "inherit"
+            import("core.base.json", {
+                inherit = true,
+                anonymous = true,
+                [key] = false,
+                anonymous = false
+            })
+            """
         )
 
-        val spec = PsiScriptImportCallParser.parse(importCall("core.base.json")).getOrThrow()
+        val spec = parseImportSpec()
 
         assertTrue(spec.inheritsApis)
         assertFalse(spec.anonymous)
     }
 
     fun testIgnoresNonTableOptionExpressionWithDescendantTable() {
-        configureXMakeLua(
+        configureHook(
             """
-            target("demo")
-                on_load(function (target)
-                    import("core.base.json", ({
-                        alias = "js",
-                        rootdir = "modules",
-                        inherit = true,
-                        anonymous = true,
-                        try = true,
-                        always_build = true,
-                        nolocal = true
-                    }).options)
-                end)
-            target_end()
-            """.trimIndent()
+            import("core.base.json", ({
+                alias = "js",
+                rootdir = "modules",
+                inherit = true,
+                anonymous = true,
+                try = true,
+                always_build = true,
+                nolocal = true
+            }).options)
+            """
         )
 
-        val spec = parseImportSpec("core.base.json")
+        val spec = parseImportSpec()
 
-        assertNull(spec.configuredAlias)
-        assertNull(spec.rootDir)
-        assertImportSpecFlags(
-            spec,
-            inherit = false,
-            anonymous = false,
-            tryImport = false,
-            noLocal = false
-        )
+        assertEquals(ModuleImportSpec(ModulePath("core.base.json")), spec)
     }
 
     fun testAcceptsHyphenatedModulePathSegments() {
-        configureXMakeLua(
-            """
-            target("demo")
-                on_load(function (target)
-                    import("package.manager.kotlin-native.configurations")
-                end)
-            target_end()
-            """.trimIndent()
-        )
+        configureHook("""import("package.manager.kotlin-native.configurations")""")
 
         assertEquals(
             "package.manager.kotlin-native.configurations",
@@ -337,208 +232,143 @@ class PsiScriptImportCallParserTest : XMakeTestCase() {
     }
 
     fun testAcceptsLeadingDotRelativeModulePaths() {
-        configureXMakeLua(
+        configureHook(
             """
-            target("demo")
-                on_load(function (target)
-                    import(".sibling")
-                    inherit("..parent.mod")
-                end)
-            target_end()
-            """.trimIndent()
+            import(".sibling")
+            inherit("..parent.mod")
+            """
         )
 
-        val modulePaths = importCalls()
-            .asSequence()
-            .map { PsiScriptImportCallParser.parse(it).getOrThrow().modulePath.value }
-            .toList()
-
-        assertEquals(listOf(".sibling", "..parent.mod"), modulePaths)
+        assertEquals(listOf(".sibling", "..parent.mod"), parsedImportModulePaths())
     }
 
     fun testRejectsInvalidModulePathArguments() {
-        configureXMakeLua(
+        configureHook(
             """
-            target("demo")
-                on_load(function (target)
-                    local prefix = "core."
-                    local variable = "core.base.json"
-                    import(prefix .. "x")
-                    import({"x"})
-                    import(variable)
-                end)
-            target_end()
-            """.trimIndent()
-        )
-
-        val results = importCalls()
-            .asSequence()
-            .map { PsiScriptImportCallParser.parse(it) }
-            .toList()
-
-        assertEquals(3, results.size)
-        assertTrue(results.all { it.isFailure })
-        assertTrue(results.all { it.exceptionOrNull() is ModuleImportParseException })
-
-        configureXMakeLua(
+            local prefix = "core."
+            local variable = "core.base.json"
+            import(prefix .. "x")
+            import({"x"})
+            import(variable)
+            import()
+            import("")
+            import("   ")
             """
-            target("demo")
-                on_load(function (target)
-                    import("")
-                end)
-            target_end()
-            """.trimIndent()
         )
-
-        assertTrue(PsiScriptImportCallParser.parse(importCall()).isFailure)
+        val invalid = importCalls()
+        assertEquals(6, invalid.size)
+        invalid.forEach { call ->
+            val result = PsiScriptImportCallParser.parse(call)
+            assertTrue(call.text, result.exceptionOrNull() is ModuleImportParseException)
+        }
     }
 
     fun testLocalDeclarationsShadowImportLikeCallsInSameScope() {
-        configureXMakeLua(
+        configureHook(
             """
-            target("demo")
-                on_load(function (target)
-                    local function import()
-                    end
-                    import("core.base.json")
-                end)
-            target_end()
-            """.trimIndent()
+            local function import()
+            end
+            import("core.base.json")
+            """
         )
 
         assertTrue(importCalls().isEmpty())
 
-        configureXMakeLua(
+        configureHook(
             """
-            target("demo")
-                on_load(function (target)
-                    local import = function()
-                    end
-                    import("core.base.json")
-                end)
-            target_end()
-            """.trimIndent()
+            local import = function()
+            end
+            import("core.base.json")
+            """
         )
 
         assertTrue(importCalls().isEmpty())
 
-        configureXMakeLua(
+        configureHook(
             """
-            target("demo")
-                on_load(function (target)
-                    local function inherit()
-                    end
-                    inherit("core.base.json")
-                end)
-            target_end()
-            """.trimIndent()
+            local function inherit()
+            end
+            inherit("core.base.json")
+            """
         )
 
         assertTrue(importCalls().isEmpty())
-
     }
 
     fun testOuterLocalShadowsNestedImportCall() {
-        configureXMakeLua(
+        configureHook(
             """
-            target("demo")
-                on_load(function (target)
-                    local import = function()
-                    end
-                    if true then
-                        import("core.base.json")
-                    end
-                end)
-            target_end()
-            """.trimIndent()
+            local import = function()
+            end
+            if true then
+                import("core.base.json")
+            end
+            """
         )
 
         assertTrue(importCalls().isEmpty())
     }
 
     fun testInnerLocalDoesNotShadowOuterSubsequentImportCall() {
-        configureXMakeLua(
+        configureHook(
             """
-            target("demo")
-                on_load(function (target)
-                    if true then
-                        local import = function()
-                        end
-                    end
-                    import("core.base.json")
-                end)
-            target_end()
-            """.trimIndent()
+            if true then
+                local import = function()
+                end
+            end
+            import("core.base.json")
+            """
         )
 
         assertEquals(listOf("core.base.json"), parsedImportModulePaths())
     }
 
     fun testLaterLocalFunctionDoesNotShadowEarlierImportCall() {
-        configureXMakeLua(
+        configureHook(
             """
-            target("demo")
-                on_load(function (target)
-                    import("core.base.json")
-                    local function import()
-                    end
-                end)
-            target_end()
-            """.trimIndent()
+            import("core.base.json")
+            local function import()
+            end
+            """
         )
 
         assertEquals(listOf("core.base.json"), parsedImportModulePaths())
     }
 
     fun testMemberAndChainedCallsAreNotImportCalls() {
-        configureXMakeLua(
+        configureHook(
             """
-            target("demo")
-                on_load(function (target)
-                    import.helper("core.base.json")
-                    import("core.base.option").helper()
-                end)
-            target_end()
-            """.trimIndent()
+            import.helper("core.base.json")
+            import("core.base.option").helper()
+            """
         )
 
         assertTrue(importCalls().isEmpty())
     }
 
-    private fun importCalls(root: PsiElement = myFixture.file): List<LuaFunctionCall> =
-        PsiTreeUtil.findChildrenOfType(root, LuaFunctionCall::class.java)
+    private fun configureHook(body: String) {
+        configureXMakeLua(IdeCodeBuilder().targetHook(body = body))
+    }
+
+    private fun importCalls(): List<LuaFunctionCall> =
+        PsiTreeUtil.findChildrenOfType(myFixture.file, LuaFunctionCall::class.java)
             .filter(PsiScriptImportCallParser::isImportCall)
 
     private fun parsedImportModulePaths(): List<String> =
         importCalls()
             .map { PsiScriptImportCallParser.parse(it).getOrThrow().modulePath.value }
 
-    private fun importCall(moduleText: String? = null): LuaFunctionCall =
-        importCalls().first { moduleText == null || it.text.contains(moduleText) }
+    private fun parseImportSpec(): ModuleImportSpec =
+        PsiScriptImportCallParser.parse(importCalls().single()).getOrThrow()
 
-    private fun parseImportSpec(moduleText: String? = null): ModuleImportSpec =
-        PsiScriptImportCallParser.parse(importCall(moduleText)).getOrThrow()
-
-    private fun parseImportDeclaration(moduleText: String = "core.base.json"): PsiModuleImport =
-        PsiScriptImportCallParser.parseDeclaration(importCall(moduleText)).getOrThrow()
+    private fun parseImportDeclaration(): PsiModuleImport {
+        val call = importCalls().single()
+        val declaration = PsiScriptImportCallParser.parseDeclaration(call).getOrThrow()
+        assertEquals(PsiScriptImportCallParser.parse(call).getOrThrow(), declaration.spec)
+        assertSame(call, declaration.importCall)
+        return declaration
+    }
 
     private fun PsiImport.moduleImportBinding(): ImportBinding =
-        toImportBindings().first { !it.isReturnCapture }
-
-    private fun assertImportSpecFlags(
-        spec: ModuleImportSpec,
-        inherit: Boolean? = null,
-        anonymous: Boolean? = null,
-        tryImport: Boolean? = null,
-        noLocal: Boolean? = null,
-    ) {
-        inherit?.let { assertEquals(it, spec.inheritsApis) }
-        anonymous?.let { assertEquals(it, spec.anonymous) }
-        tryImport?.let { assertEquals(it, spec.tryImport) }
-        noLocal?.let { assertEquals(it, spec.noLocal) }
-    }
-
-    private fun assertModuleBinding(binding: ImportBinding, bindingName: String?) {
-        assertEquals(bindingName, binding.bindingName)
-    }
+        bindingsInScope().single { !it.isReturnCapture }
 }

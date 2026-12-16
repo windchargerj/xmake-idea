@@ -11,9 +11,9 @@ class IndexedModuleExportsTest : XMakeTestCase() {
         val lookup = project.service<ProjectApiIndex>()
         val expectedApis = lookup.importableModuleApis("core.base.json")
 
-        val result = requireNotNull(lookup.findIndexedResolvedImportedModuleExports("core.base.json"))
+        val result = requireNotNull(lookup.findIndexedModuleExports("core.base.json"))
 
-        assertEquals("core.base.json", result.identifier)
+        assertEquals("core.base.json", result.modulePathText)
         assertEquals(ImportedObjectKind.MODULE, result.kind)
         assertEquals(expectedApis, result.apis)
     }
@@ -24,7 +24,7 @@ class IndexedModuleExportsTest : XMakeTestCase() {
             lookup.importableModuleApis(path).isEmpty() && lookup.hasExtensionModuleOrChildren(path)
         }
 
-        val result = requireNotNull(lookup.findIndexedResolvedImportedModuleExports(modulePath))
+        val result = requireNotNull(lookup.findIndexedModuleExports(modulePath))
 
         assertTrue(result.apis.isEmpty())
     }
@@ -32,6 +32,6 @@ class IndexedModuleExportsTest : XMakeTestCase() {
     fun testMissingModuleWithoutChildrenReturnsNull() {
         val lookup = project.service<ProjectApiIndex>()
 
-        assertNull(lookup.findIndexedResolvedImportedModuleExports("core.base.missing"))
+        assertNull(lookup.findIndexedModuleExports("core.base.missing"))
     }
 }

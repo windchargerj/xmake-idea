@@ -6,7 +6,7 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.context.FileScope
-import io.xmake.lang.xmake.analysis.context.PsiDomainFileModel
+import io.xmake.lang.xmake.analysis.context.PsiScopeSnapshot
 import io.xmake.lang.xmake.analysis.context.PsiScriptContextRegion
 import io.xmake.lang.xmake.analysis.context.XMakePsiDomainInterpreter
 import io.xmake.lang.xmake.language.source.FileIdentity
@@ -48,7 +48,7 @@ class ImportScanRootProjectionTest : XMakeTestCase() {
             .single { it.text == "remove_me" }
         val invalidRegion = PsiScriptContextRegion.from(identifier.textRange, identifier)
         val survivingRegion = PsiScriptContextRegion.from(file.textRange, file)
-        val model = PsiDomainFileModel(
+        val model = PsiScopeSnapshot(
             fileScope = FileScope(
                 fileIdentity = FileIdentity("xmake.lua"),
                 regions = emptyList(),

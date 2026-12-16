@@ -15,3 +15,17 @@ data class InheritedApiExposures(
     val shadowed: List<ApiModel> = emptyList(),
     val conflicts: List<ApiModel> = emptyList()
 )
+
+internal fun inheritedApiExposuresByName(
+    bindings: List<ResolvedImportBinding>
+): Map<String, InheritedApiExposures> =
+    bindings.asSequence()
+        .filter { it.binding.inheritsApis }
+        .flatMap { it.exports.apis }
+        .groupBy { it.name }
+        .mapValues { (_, candidates) ->
+            // Xmake's table.inherit2 keeps the first function for each name.
+            val primary = candidates.first()
+            val (shadowed, conflicts) = candidates.drop(1).partition { it.fullName == primary.fullName }
+            InheritedApiExposures(primary, shadowed, conflicts)
+        }

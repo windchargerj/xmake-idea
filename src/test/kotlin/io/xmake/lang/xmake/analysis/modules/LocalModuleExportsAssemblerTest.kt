@@ -24,13 +24,13 @@ class LocalModuleExportsAssemblerTest : XMakeTestCase() {
             """.trimIndent(),
         )
 
-        val result = LocalModuleExportsAssembler(project).extract(
+        val result = LuaModuleExports(project).extract(
             sandboxedModule(requireNotNull(psiFile.virtualFile)),
             "modules.hello",
         )
 
         assertLocalFunctionExport(result, "modules.hello", "greet")
-        assertNotNull(result.declarations.single().resolveDeclarationElement())
+        assertNotNull(result.memberDeclarations.single().resolveDeclarationElement())
     }
 
     fun testPlainTextFileUsesDocumentFallback() {
@@ -40,10 +40,10 @@ class LocalModuleExportsAssemblerTest : XMakeTestCase() {
             "function from_document()\nend",
         )
 
-        val result = LocalModuleExportsAssembler(project).extract(sandboxedModule(file), "modules.document")
+        val result = LuaModuleExports(project).extract(sandboxedModule(file), "modules.document")
 
         assertLocalFunctionExport(result, "modules.document", "from_document")
-        val resolved = requireNotNull(result.declarations.single().resolveDeclarationElement())
+        val resolved = requireNotNull(result.memberDeclarations.single().resolveDeclarationElement())
         assertEquals(file, resolved.containingFile?.virtualFile)
     }
 
@@ -55,7 +55,7 @@ class LocalModuleExportsAssemblerTest : XMakeTestCase() {
         )
         assertNull(FileDocumentManager.getInstance().getDocument(file))
 
-        val result = LocalModuleExportsAssembler(project).extract(sandboxedModule(file), "modules.stream")
+        val result = LuaModuleExports(project).extract(sandboxedModule(file), "modules.stream")
 
         assertLocalFunctionExport(result, "modules.stream", "from_stream")
     }
@@ -66,28 +66,65 @@ class LocalModuleExportsAssemblerTest : XMakeTestCase() {
             PlainTextLanguage.INSTANCE,
             "function from_stream()\nend",
         )
+        val assembler = LuaModuleExports(project)
+        val module = sandboxedModule(file)
+        assertLocalFunctionExport(assembler.extract(module, "modules.unsaved"), "modules.unsaved", "from_stream")
         val document = requireNotNull(FileDocumentManager.getInstance().getDocument(file))
         WriteCommandAction.runWriteCommandAction(project) {
             document.setText("function from_document()\nend")
         }
         assertTrue(file.inputStream.bufferedReader().use { it.readText() }.contains("from_stream"))
 
-        val result = LocalModuleExportsAssembler(project).extract(sandboxedModule(file), "modules.unsaved")
+        val result = assembler.extract(module, "modules.unsaved")
 
         assertLocalFunctionExport(result, "modules.unsaved", "from_document")
     }
+
+    fun testCoreImportRootReadsOnlyReturnedTableMembers() {
+        val file = moduleWithBothExportForms()
+
+        val result = LuaModuleExports(project).extract(
+            ResolvedModuleFile(file, ModuleFileKind.LUA_FILE, ModuleFileSource.LOCAL, ModuleSearchRootSource.XMAKE_CORE_IMPORT_MODULES),
+            "core.imported",
+        )
+
+        assertLocalFunctionExport(result, "core.imported", "export")
+    }
+
+    fun testOtherRootsReadSandboxedPublicFunctionsOnly() {
+        val file = moduleWithBothExportForms()
+
+        val result = LuaModuleExports(project).extract(
+            ResolvedModuleFile(file, ModuleFileKind.LUA_FILE, ModuleFileSource.LOCAL, ModuleSearchRootSource.MODULE_DIRECTORY),
+            "modules.imported",
+        )
+
+        assertLocalFunctionExport(result, "modules.imported", "public_helper")
+    }
+
+    private fun moduleWithBothExportForms(): VirtualFile =
+        myFixture.addFileToProject(
+            "module.lua",
+            """
+            local module = {}
+            function module.export() end
+            function public_helper() end
+            function _private_helper() end
+            return module
+            """.trimIndent(),
+        ).virtualFile
 
     private fun sandboxedModule(file: VirtualFile): ResolvedModuleFile =
         ResolvedModuleFile(file, ModuleFileKind.LUA_FILE, ModuleFileSource.LOCAL, ModuleSearchRootSource.SCRIPT_DIRECTORY)
 
     private fun assertLocalFunctionExport(
-        result: ResolvedImportedModuleExports,
+        result: ModuleExports,
         modulePath: String,
         name: String,
     ) {
-        assertEquals(modulePath, result.identifier)
+        assertEquals(modulePath, result.modulePathText)
         assertEquals(ImportedObjectKind.MODULE, result.kind)
-        assertEquals(listOf(name), result.declarations.map(PsiModuleExport::name))
+        assertEquals(listOf(name), result.memberDeclarations.map(PsiModuleExport::name))
 
         val api = result.apis.single()
         assertEquals("$modulePath.$name", api.fullName)

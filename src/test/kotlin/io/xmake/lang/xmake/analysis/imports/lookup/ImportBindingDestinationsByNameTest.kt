@@ -4,7 +4,7 @@ import com.intellij.openapi.application.ReadAction
 import com.intellij.psi.PsiElement
 import com.intellij.psi.SmartPointerManager
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.modules.ResolvedImportedModuleExports
+import io.xmake.lang.xmake.analysis.modules.ModuleExports
 import io.xmake.lang.xmake.script.environment.ImportBinding
 import io.xmake.lang.xmake.script.modules.ImportedObjectKind
 import io.xmake.lang.xmake.script.modules.ModulePath
@@ -12,13 +12,13 @@ import io.xmake.lang.xmake.script.modules.ModulePath
 class ImportBindingDestinationsByNameTest : XMakeTestCase() {
 
     fun testEmptyAndMissingResolutionKeysProduceNoDestinations() {
-        val empty = bindingDestinationsByName(
+        val empty = resolveImportNames(
             bindings = emptyList(),
             importedModulesByResolutionKey = emptyMap(),
         )
         assertTrue(empty.isEmpty())
 
-        val missing = bindingDestinationsByName(
+        val missing = resolveImportNames(
             bindings = listOf(binding("missing", "unknown", "name")),
             importedModulesByResolutionKey = emptyMap(),
         )
@@ -41,7 +41,7 @@ class ImportBindingDestinationsByNameTest : XMakeTestCase() {
             isReturnCapture = true,
             pointer = pointer,
         )
-        val result = bindingDestinationsByName(
+        val result = resolveImportNames(
             bindings = listOf(resolved),
             importedModulesByResolutionKey = mapOf("json" to module("json", "first")),
         )
@@ -51,7 +51,7 @@ class ImportBindingDestinationsByNameTest : XMakeTestCase() {
         assertTrue(first.primary.isReturnCapture)
         assertSame(
             file,
-            ReadAction.computeBlocking<Any?, RuntimeException> { first.primary.declarationPointer?.element }
+            ReadAction.computeBlocking<Any?, RuntimeException> { first.primary.importCallPointer?.element }
         )
     }
 
@@ -62,7 +62,7 @@ class ImportBindingDestinationsByNameTest : XMakeTestCase() {
             binding("other", "other", "shared"),
             binding("same", "same", "shared"),
         )
-        val result = bindingDestinationsByName(
+        val result = resolveImportNames(
             bindings = bindings,
             importedModulesByResolutionKey = mapOf(
                 "old" to module("old", "old"),
@@ -89,8 +89,8 @@ class ImportBindingDestinationsByNameTest : XMakeTestCase() {
             bindingName = name,
             isReturnCapture = isReturnCapture,
         )
-        val exports = ResolvedImportedModuleExports(
-            identifier = path,
+        val exports = ModuleExports(
+            modulePathText = path,
             resolutionKey = key,
             apis = emptyList(),
             kind = ImportedObjectKind.MODULE,
@@ -98,11 +98,11 @@ class ImportBindingDestinationsByNameTest : XMakeTestCase() {
         return ResolvedImportBinding(importBinding, exports, pointer)
     }
 
-    private fun module(key: String, name: String): ResolvedImportModuleView =
-        ResolvedImportModuleView(
+    private fun module(key: String, name: String): ModuleInScope =
+        ModuleInScope(
             modulePath = ModulePath(key),
             resolutionKey = key,
             apis = emptyList(),
-            receiverBindingNames = setOf(name),
+            namesInScope = setOf(name),
         )
 }

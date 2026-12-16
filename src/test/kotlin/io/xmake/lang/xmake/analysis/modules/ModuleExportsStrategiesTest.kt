@@ -17,7 +17,7 @@ class ModuleExportsStrategiesTest : TestCase() {
             apis = listOf(api("core.base.json.encode")),
         )
         var receivedPath: String? = null
-        val strategy = IndexedModuleExportsStrategy { modulePath ->
+        val strategy = IndexedModuleImport { modulePath ->
             receivedPath = modulePath
             expected
         }
@@ -25,18 +25,18 @@ class ModuleExportsStrategiesTest : TestCase() {
         val result = requireNotNull(strategy.resolve(ImportBinding(ModulePath("core.base.json"))))
 
         assertEquals("core.base.json", receivedPath)
-        assertEquals(expected.identifier, result.identifier)
+        assertEquals(expected.modulePathText, result.modulePathText)
         assertEquals(expected.apis, result.apis)
         assertEquals(expected.kind, result.kind)
         assertEquals("indexed|core.base.json", result.resolutionKey)
-        assertNull(IndexedModuleExportsStrategy { null }.resolve(ImportBinding(ModulePath("missing"))))
+        assertNull(IndexedModuleImport { null }.resolve(ImportBinding(ModulePath("missing"))))
     }
 
     fun testNonLuaResolvedKindWinsThoughIndexedFactsExist() {
         val file = resolvedFile(ModuleFileKind.NATIVE_BINARY, ModuleFileSource.XMAKE)
-        val strategy = ResolvedModuleFileExportsStrategy(
+        val strategy = ModuleFileImport(
             moduleFileLookup = ImportedModuleFileLookup { file },
-            localExportsExtraction = LocalModuleExportsExtraction { _, _ -> error("local extraction is not allowed") },
+            luaModules = LuaModuleReader { _, _ -> error("local extraction is not allowed") },
             indexedExportsLookup = IndexedModuleExportsLookup { modulePath ->
                 resolvedExports(modulePath, apis = listOf(api("$modulePath.encode")))
             },
@@ -57,9 +57,9 @@ class ModuleExportsStrategiesTest : TestCase() {
             ModuleFileKind.LUA_DIRECTORY to ImportedObjectKind.DIRECTORY,
             ModuleFileKind.NATIVE_SHARED to ImportedObjectKind.NATIVE_SHARED
         ).forEach { (fileKind, importedKind) ->
-            val strategy = ResolvedModuleFileExportsStrategy(
+            val strategy = ModuleFileImport(
                 moduleFileLookup = ImportedModuleFileLookup { resolvedFile(fileKind, ModuleFileSource.XMAKE) },
-                localExportsExtraction = LocalModuleExportsExtraction { _, _ ->
+                luaModules = LuaModuleReader { _, _ ->
                     error("local extraction is not allowed")
                 },
                 indexedExportsLookup = IndexedModuleExportsLookup { modulePath ->
@@ -83,9 +83,9 @@ class ModuleExportsStrategiesTest : TestCase() {
             api("core.base.json.encode"),
             api("core.base.json.mark_as_array"),
         )
-        val strategy = ResolvedModuleFileExportsStrategy(
+        val strategy = ModuleFileImport(
             moduleFileLookup = ImportedModuleFileLookup { resolvedFile(ModuleFileKind.LUA_FILE, ModuleFileSource.XMAKE) },
-            localExportsExtraction = LocalModuleExportsExtraction { _, _ ->
+            luaModules = LuaModuleReader { _, _ ->
                 resolvedExports(modulePath = "core.base.json", apis = localValues)
             },
             indexedExportsLookup = IndexedModuleExportsLookup { modulePath ->
@@ -104,9 +104,9 @@ class ModuleExportsStrategiesTest : TestCase() {
 
     fun testLocalLuaModuleNeverConsultsIndexedFacts() {
         var consulted = false
-        val strategy = ResolvedModuleFileExportsStrategy(
+        val strategy = ModuleFileImport(
             moduleFileLookup = ImportedModuleFileLookup { resolvedFile(ModuleFileKind.LUA_FILE, ModuleFileSource.LOCAL) },
-            localExportsExtraction = LocalModuleExportsExtraction { _, _ -> resolvedExports("local.module") },
+            luaModules = LuaModuleReader { _, _ -> resolvedExports("local.module") },
             indexedExportsLookup = IndexedModuleExportsLookup { modulePath ->
                 consulted = true
                 resolvedExports(modulePath, apis = listOf(api("$modulePath.encode")))
@@ -126,14 +126,14 @@ class ModuleExportsStrategiesTest : TestCase() {
             declarations = listOf(PsiModuleExport.detached("json")),
         )
         val parentFile = resolvedFile(ModuleFileKind.LUA_FILE, ModuleFileSource.LOCAL)
-        val strategy = InterfaceModuleExportsStrategy(
+        val strategy = ExportedMemberImport(
             moduleFileLookup = ImportedModuleFileLookup { binding ->
                 if (binding.modulePath.value == "core.base") parentFile else null
             },
             indexedExportsLookup = IndexedModuleExportsLookup { modulePath ->
                 if (modulePath == "core.base") parent else null
             },
-            localExportsExtraction = LocalModuleExportsExtraction { _, _ -> parent }
+            luaModules = LuaModuleReader { _, _ -> parent }
         )
 
         val result = requireNotNull(strategy.resolve(ImportBinding(ModulePath("core.base.json"))))
@@ -151,14 +151,14 @@ class ModuleExportsStrategiesTest : TestCase() {
             modulePath = "core.base",
             apis = listOf(api("core.base.json")),
         )
-        val strategy = InterfaceModuleExportsStrategy(
+        val strategy = ExportedMemberImport(
             moduleFileLookup = ImportedModuleFileLookup { binding ->
                 if (binding.modulePath.value == "core.base") resolvedFile(ModuleFileKind.LUA_FILE, ModuleFileSource.LOCAL) else null
             },
             indexedExportsLookup = IndexedModuleExportsLookup { modulePath ->
                 if (modulePath == "core.base") indexedParent else null
             },
-            localExportsExtraction = LocalModuleExportsExtraction { _, _ -> localParent }
+            luaModules = LuaModuleReader { _, _ -> localParent }
         )
 
         assertNull(strategy.resolve(ImportBinding(ModulePath("core.base.json"))))
@@ -168,11 +168,11 @@ class ModuleExportsStrategiesTest : TestCase() {
         modulePath: String,
         apis: List<ApiModel> = emptyList(),
         declarations: List<PsiModuleExport> = emptyList(),
-    ): ResolvedImportedModuleExports =
-        ResolvedImportedModuleExports(
-            identifier = modulePath,
+    ): ModuleExports =
+        ModuleExports(
+            modulePathText = modulePath,
             apis = apis,
-            declarations = declarations,
+            memberDeclarations = declarations,
             kind = ImportedObjectKind.MODULE
         )
 

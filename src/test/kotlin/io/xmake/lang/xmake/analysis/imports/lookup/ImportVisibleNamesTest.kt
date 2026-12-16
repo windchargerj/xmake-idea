@@ -15,14 +15,12 @@ class ImportVisibleNamesTest : XMakeTestCase() {
 
     fun testTracksConfiguredAliasAndDefaultVisibleName() {
         code {
-            """
-            target("demo")
-                on_load(function (target)
+            targetHook(
+                body = """
                     import("core.base.json", {alias = "js"})
                     import("core.base.option")
-                end)
-            target_end()
-            """.trimIndent()
+                """
+            )
         }.imports {
             visibleName("js").fromImport("core.base.json")
                 .visibleName("json").isNotVisible()
@@ -32,15 +30,16 @@ class ImportVisibleNamesTest : XMakeTestCase() {
 
     fun testAnonymousImportDoesNotExposeDefaultName() {
         code {
-            """
-            target("demo")
-                on_load(function (target)
+            targetHook(
+                body = """
                     import("core.base.json", {anonymous = true})
                     import("core.base.option", {anonymous = true})
-                end)
-            target_end()
-            """.trimIndent()
+                """
+            )
         }.imports {
+            importsExactly("core.base.json", "core.base.option")
+            importedModule("core.base.json").hasNoReceiverNames()
+            importedModule("core.base.option").hasNoReceiverNames()
             visibleName("json").isNotVisible()
                 .visibleName("option").isNotVisible()
         }
@@ -48,18 +47,17 @@ class ImportVisibleNamesTest : XMakeTestCase() {
 
     fun testDuplicateImportsPreserveAllVisibleNamesForSameModule() {
         code {
-            """
-            target("demo")
-                on_load(function (target)
+            targetHook(
+                body = """
                     local json1 = import("core.base.json")
                     local json2 = import("core.base.json")
-                end)
-            target_end()
-            """.trimIndent()
+                """
+            )
         }.imports {
-            visibleName("json1").isUnqualifiedFrom("core.base.json")
-                .visibleName("json2").isUnqualifiedFrom("core.base.json")
-                .visibleName("json").isUnqualifiedFrom("core.base.json")
+            importsExactly("core.base.json")
+                .visibleName("json1").isOnlyUnqualifiedFrom("core.base.json")
+                .visibleName("json2").isOnlyUnqualifiedFrom("core.base.json")
+                .visibleName("json").fromImport("core.base.json")
         }
     }
 
@@ -67,13 +65,7 @@ class ImportVisibleNamesTest : XMakeTestCase() {
         code {
             file("mods/a/hello.lua", luaModule("greet"))
 
-            """
-            target("demo")
-                on_load(function (target)
-                    import("hello", {rootdir = "mods/a", alias = "h"})
-                end)
-            target_end()
-            """.trimIndent()
+            targetHook(body = """import("hello", {rootdir = "mods/a", alias = "h"})""")
         }.imports {
             visibleName("h").fromImport("hello")
             visibleModule("h").exposesApis("greet")

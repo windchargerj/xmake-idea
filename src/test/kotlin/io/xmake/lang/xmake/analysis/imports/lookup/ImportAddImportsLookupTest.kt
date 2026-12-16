@@ -39,7 +39,7 @@ class ImportAddImportsLookupTest : XMakeTestCase() {
         }
     }
 
-    fun testTracksSupportedAddImportsBindingAndOrigin() {
+    fun testTracksSupportedAddImportsBinding() {
         code {
             """
             target("demo")
@@ -66,6 +66,29 @@ class ImportAddImportsLookupTest : XMakeTestCase() {
             """.trimIndent()
         }.atCaret().imports {
             visibleName("json").fromAddImports("core.base.json")
+        }
+    }
+
+    fun testTargetAddImportsIsLimitedToItsOwnTarget() {
+        code {
+            """
+            target("first")
+                add_imports("core.base.json")
+                on_load(function (target)
+                    json.encode({})
+                end)
+            target_end()
+            target("second")
+                on_load(function (target)
+                    json.encode({})
+                end)
+            target_end()
+            """
+        }.editor {
+            val uses = identifiers("json")
+            assertEquals(2, uses.size)
+            importsAt(uses.first()).visibleName("json").fromAddImports("core.base.json")
+            importsAt(uses.last()).visibleName("json").isNotVisible()
         }
     }
 
@@ -158,7 +181,7 @@ class ImportAddImportsLookupTest : XMakeTestCase() {
             option("demo")
                 add_imports("core.base.json")
                 on_check(function (option)
-                    json.encode({})
+                    ${caret}json.encode({})
                 end)
             option_end()
             """.trimIndent(),
@@ -166,7 +189,7 @@ class ImportAddImportsLookupTest : XMakeTestCase() {
             rule("demo")
                 add_imports("core.base.json")
                 on_load(function (target)
-                    json.encode({})
+                    ${caret}json.encode({})
                 end)
             rule_end()
             """.trimIndent(),
@@ -174,14 +197,14 @@ class ImportAddImportsLookupTest : XMakeTestCase() {
             package("demo")
                 add_imports("core.base.json")
                 on_load(function (package)
-                    json.encode({})
+                    ${caret}json.encode({})
                 end)
             package_end()
             """.trimIndent()
         )
 
         cases.forEach { source ->
-            code { source.replace("json.encode", "${caret}json.encode") }.atCaret().imports {
+            code { source }.atCaret().imports {
                 visibleName("json").fromAddImports("core.base.json")
             }
         }

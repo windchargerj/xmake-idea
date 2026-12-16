@@ -17,6 +17,18 @@ internal object ModuleFileFinder {
 
     private val LOG = logger<ModuleFileFinder>()
 
+    fun resolve(
+        roots: List<ModuleSearchRoot>,
+        moduleSubpath: String,
+        source: ModuleFileSource
+    ): ResolvedModuleFile? {
+        for (root in roots) {
+            val candidate = findModule(root, moduleSubpath) ?: continue
+            return ResolvedModuleFile(candidate.file, candidate.kind, source, root.source)
+        }
+        return null
+    }
+
     fun findModule(root: ModuleSearchRoot, moduleSubpath: String): ModuleFileCandidate? =
         root.virtualFile?.let { findVirtualModule(it, moduleSubpath) }
             ?: root.localPath?.let { findLocalModule(it, moduleSubpath) }
@@ -41,14 +53,8 @@ internal object ModuleFileFinder {
             ?: return null
         val projectFile = moduleDirectory.findChild(XMAKE_LUA_FILE_NAME)
             ?.takeIf { it.exists() && !it.isDirectory }
-        if (projectFile != null) {
-            return when (nativeModuleKind(projectFile)) {
-                ModuleFileKind.NATIVE_BINARY -> ModuleFileCandidate(moduleDirectory, ModuleFileKind.NATIVE_BINARY)
-                ModuleFileKind.NATIVE_SHARED -> ModuleFileCandidate(moduleDirectory, ModuleFileKind.NATIVE_SHARED)
-                else -> null
-            }
-        }
-        return ModuleFileCandidate(moduleDirectory, ModuleFileKind.LUA_DIRECTORY)
+            ?: return ModuleFileCandidate(moduleDirectory, ModuleFileKind.LUA_DIRECTORY)
+        return nativeModuleKind(projectFile)?.let { ModuleFileCandidate(moduleDirectory, it) }
     }
 
     private fun findLocalModule(root: String, moduleSubpath: String): ModuleFileCandidate? {
@@ -63,27 +69,18 @@ internal object ModuleFileFinder {
         }
         val moduleDirectory = findFile(ModuleSearchFilesystemPaths.normalizePath(moduleDirectoryFile.path)) ?: return null
         val projectFile = File(moduleDirectoryFile, XMAKE_LUA_FILE_NAME)
-        if (projectFile.isFile) {
-            return when (nativeModuleKind(projectFile)) {
-                ModuleFileKind.NATIVE_BINARY -> ModuleFileCandidate(moduleDirectory, ModuleFileKind.NATIVE_BINARY)
-                ModuleFileKind.NATIVE_SHARED -> ModuleFileCandidate(moduleDirectory, ModuleFileKind.NATIVE_SHARED)
-                else -> null
-            }
-        }
-        return ModuleFileCandidate(moduleDirectory, ModuleFileKind.LUA_DIRECTORY)
+        if (!projectFile.isFile) return ModuleFileCandidate(moduleDirectory, ModuleFileKind.LUA_DIRECTORY)
+        return nativeModuleKind(projectFile)?.let { ModuleFileCandidate(moduleDirectory, it) }
     }
 
     private fun findRelativeVirtualFile(root: VirtualFile, relativePath: String): VirtualFile? {
-        var current: VirtualFile? = root
-        relativePath.split('/', '\\').forEach { segment ->
+        var current = root
+        for (segment in relativePath.split('/', '\\')) {
             current = when (segment) {
-                "", "." -> current
-                ".." -> current?.parent
-                else -> current?.findChild(segment)
-            }
-            if (current == null) {
-                return null
-            }
+                "", "." -> continue
+                ".." -> current.parent
+                else -> current.findChild(segment)
+            } ?: return null
         }
         return current
     }
