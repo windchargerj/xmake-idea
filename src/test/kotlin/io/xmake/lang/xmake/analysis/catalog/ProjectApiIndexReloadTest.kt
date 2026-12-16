@@ -45,9 +45,13 @@ class ProjectApiIndexReloadTest : XMakeTestCase() {
 
         assertNull(scopeAtCall())
         val initial = api.apiDeclarationSnapshot()
-        val replacement = FakeXMakeCatalogSource()
-        replacement.publishApi(recordedApis().toTestCatalog())
-        assertEquals(project.xmakeCatalogSource.apiCatalog(), replacement.apiCatalog())
+        val snapshot = project.xmakeCatalogSource.apiSnapshot()
+        val replacement = FakeXMakeCatalogSource(
+            allowHostFallback = snapshot.allowHostFallback,
+            localProjectDirectory = snapshot.localProjectDirectory,
+        )
+        replacement.publishApi((snapshot.catalog as CatalogSnapshot.Ready).value)
+        assertEquals(snapshot, replacement.apiSnapshot())
         project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, replacement, testRootDisposable)
 
         assertNull(scopeAtCall())
@@ -59,6 +63,11 @@ class ProjectApiIndexReloadTest : XMakeTestCase() {
         }.toTestCatalog())
         assertEquals(ConfigurationScopeKind.Custom("custom_scope"), scopeAtCall())
         assertTrue(api.findByName("replacement_global").isNotEmpty())
+
+        publishRuntimeApiTypes()
+        assertNull(scopeAtCall())
+        assertTrue(api.findByName("replacement_global").isEmpty())
+        assertTrue(api.findByName("set_project").isNotEmpty())
     }
 
     fun testLookupRefreshesAfterApiReload() {

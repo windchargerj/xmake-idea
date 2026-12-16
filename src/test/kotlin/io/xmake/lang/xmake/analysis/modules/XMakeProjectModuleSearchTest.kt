@@ -24,7 +24,9 @@ class XMakeProjectModuleSearchTest : XMakeTestCase() {
     fun testConfiguredRuntimeNeverBorrowsHostDirectoriesWhileWaitingForItsLayout() {
         val source = project.xmakeCatalogSource as FakeXMakeCatalogSource
         val search = XMakeModuleSearchStrategy(project)
+        source.allowHostFallback = true
         clearApiCatalog()
+        assertSame(ModuleInstallation.HostFallback, XMakeModuleSearchEnvironment.installation(project))
         assertEquals(XMakeModuleSearchEnvironment.environmentRoots, search.searchRoots())
 
         source.allowHostFallback = false
@@ -232,20 +234,31 @@ class XMakeProjectModuleSearchTest : XMakeTestCase() {
         }
     }
 
-    /** A catalog that is not there, or that names no installation, leaves the roots of the
-     *  environment of this process in use. */
     fun testUnavailableOrLayoutlessCatalogFallsBackToEnvironmentRoots() {
         val fallback = XMakeModuleSearchStrategy().searchRoots()
+        val search = XMakeModuleSearchStrategy(project)
 
-        // Default XMakeTestCase fixture publishes a Ready catalog with installation == null.
-        assertEquals(fallback, XMakeModuleSearchStrategy(project).searchRoots())
+        fun checkFallback() {
+            // A host with no Xmake has the same empty roots as a disabled fallback.
+            assertSame(ModuleInstallation.HostFallback, XMakeModuleSearchEnvironment.installation(project))
+            assertEquals(fallback, search.searchRoots())
+        }
+
+        val source = project.xmakeCatalogSource as FakeXMakeCatalogSource
+        source.allowHostFallback = true
+        val installation = publishInstallation("modules/installed.lua" to "function main() end")
+        val modules = ModuleSearchFilesystemPaths.normalizePath(installation.resolve("modules").path)
+        assertEquals(listOf(modules), search.searchRoots().map { it.localPath })
+
+        publishXMakeApis(XMakeApis())
+        checkFallback()
 
         project.registerOrReplaceServiceInstance(
             XMakeCatalogSource::class.java,
-            FakeXMakeCatalogSource(),
+            FakeXMakeCatalogSource(allowHostFallback = true),
             testRootDisposable,
         )
-        assertEquals(fallback, XMakeModuleSearchStrategy(project).searchRoots())
+        checkFallback()
     }
 
     fun testWslMappedModuleDirectoriesEnterSearchAndUnmappableOrSshRootsStaySilent() {

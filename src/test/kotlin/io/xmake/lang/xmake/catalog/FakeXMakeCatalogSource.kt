@@ -4,7 +4,7 @@ import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
 import io.xmake.lang.xmake.catalog.policy.XMakePolicyCatalog
 
 class FakeXMakeCatalogSource(
-    allowHostFallback: Boolean = true,
+    allowHostFallback: Boolean = false,
     localProjectDirectory: String? = null,
 ) : XMakeCatalogSource {
     @Volatile
