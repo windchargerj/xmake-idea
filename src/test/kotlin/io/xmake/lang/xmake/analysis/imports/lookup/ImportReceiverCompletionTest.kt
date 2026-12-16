@@ -29,14 +29,22 @@ class ImportReceiverCompletionTest : XMakeTestCase() {
         code {
             targetHook(body = """
                 inherit("core.base.json")
+                beforeAliases()
                 import("core.base.option", {alias = "encode"})
                 import("core.base.semver", {alias = "path"})
                 local decode = 42
                 probe()
             """)
         }.editor {
-            val place = identifiers("probe").single()
             val script = ApiLookupView.SCRIPT_GLOBAL_ROOT
+            val before = identifiers("beforeAliases").single()
+            for (name in listOf("decode", "encode")) {
+                val symbol = VisibleSymbolResolver.find(before, name, context = script) as VisibleSymbol.InheritedApi
+                assertEquals("core.base.json.$name", symbol.api.fullName)
+            }
+            assertTrue(VisibleSymbolResolver.find(before, "path", context = script) is VisibleSymbol.BuiltinModule)
+
+            val place = identifiers("probe").single()
             val candidates = XMakeIdentifierCompletionSource.identifierCompletions(project, script, xmakeFile, place)
             val modules = candidates.filterIsInstance<XMakeCompletionCandidate.Module>()
             val locals = candidates.filterIsInstance<XMakeCompletionCandidate.VisibleDeclaration>()
@@ -62,17 +70,21 @@ class ImportReceiverCompletionTest : XMakeTestCase() {
                     local second = import("core.base.json", {alias = "codec"})
                     local options = import("core.base.option", {anonymous = true})
                     probe()
+                    <caret>
                 """
             )
         }.editor {
-            val place = identifiers("probe").single()
-            val imports = xmakeFile.importsAt(place)
-            val names = imports.importedNames
-            assertEquals(listOf("codec", "first", "options", "second"), names.sorted())
+            val imports = xmakeFile.importsAt(identifiers("probe").single())
+            val expected = listOf("codec", "first", "options", "second")
+            assertEquals(expected, imports.importedNames.sorted())
             assertNotNull(imports.resolveReceiver("codec"))
             assertNull(imports.resolveReceiver("first"))
             assertNull(imports.resolveReceiver("second"))
             assertNull(imports.resolveReceiver("options"))
+
+            val completion = completeBasic()
+            for (name in expected) completion.item(name)
+            completion.hides("json", "option")
         }
     }
 }

@@ -6,6 +6,7 @@ import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.test.dsl.ImportLookupSubject
 import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
+import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
 import io.xmake.lang.xmake.analysis.names.VisibleSymbolResolver
 import io.xmake.lang.xmake.analysis.project.XMakeProjectAnalysis
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
@@ -16,7 +17,6 @@ import java.io.File
 class ImportLookupCacheViewTest : XMakeTestCase() {
 
     fun testMissingNameAndInheritedFunctionShareTheSameModuleRead() {
-        publishXMakeApis(recordedApis { it.copy(scriptExtensionModuleApis = listOf("core.base.json.encode")) })
         code {
             targetHook(body = """
                 import("core.base.json", {inherit = true})
@@ -24,19 +24,18 @@ class ImportLookupCacheViewTest : XMakeTestCase() {
                 encode({})
             """)
         }.editor {
+            publishXMakeApis(recordedApis().copy(scriptExtensionModuleApis = listOf("core.base.json.encode")))
             val modulesRead = recordModuleApiReads()
             val missing = identifiers("missing_name").single()
             assertNull(VisibleSymbolResolver.resolve(missing))
             assertEquals(listOf("core.base.json"), modulesRead)
-            assertNotNull(VisibleSymbolResolver.resolve(identifiers("encode").single()))
+            val inherited = VisibleSymbolResolver.resolve(identifiers("encode").single()) as VisibleSymbol.InheritedApi
+            assertEquals("core.base.json.encode", inherited.api.fullName)
             assertEquals(listOf("core.base.json"), modulesRead)
         }
     }
 
     fun testImportLookupsAvoidUnrelatedAndRepeatedModuleReads() {
-        publishXMakeApis(
-            recordedApis().copy(scriptExtensionModuleApis = listOf("core.base.json.encode", "core.base.option.get"))
-        )
         code {
             targetHook(
                 body = """
@@ -50,6 +49,9 @@ class ImportLookupCacheViewTest : XMakeTestCase() {
         }.editor {
             val uses = identifiers("json")
             assertEquals(2, uses.size)
+            publishXMakeApis(
+                recordedApis().copy(scriptExtensionModuleApis = listOf("core.base.json.encode", "core.base.option.get"))
+            )
             val modulesRead = recordModuleApiReads()
             val first = importsAt(uses.first())
             val second = importsAt(uses.last())
@@ -63,7 +65,7 @@ class ImportLookupCacheViewTest : XMakeTestCase() {
             }
 
             first.assertOnlyJsonIsVisible()
-            assertTrue("Unexpected reads for json: $modulesRead", modulesRead.all { it == "core.base.json" })
+            assertEquals(listOf("core.base.json"), modulesRead)
 
             modulesRead.clear()
             second.assertOnlyJsonIsVisible()
@@ -73,7 +75,7 @@ class ImportLookupCacheViewTest : XMakeTestCase() {
 
             afterOptionImport.visibleName("option").fromImport("core.base.option")
                 .visibleModule("option").exposesApis("get")
-            assertTrue("Unexpected reads for option: $modulesRead", modulesRead.all { it == "core.base.option" })
+            assertEquals(listOf("core.base.option"), modulesRead)
         }
     }
 
@@ -107,12 +109,14 @@ class ImportLookupCacheViewTest : XMakeTestCase() {
 
     fun testRepeatedQueriesRespectTheAliasAtEachUseSite() {
         code {
+            file("core/base/json.lua", luaModule("encode"))
+            file("core/base/option.lua", luaModule("get"))
             targetHook(
                 body = """
                     import("core.base.json")
                     json.encode({})
                     import("core.base.option", {alias = "json"})
-                    json.showmenu()
+                    json.get("mode")
                 """
             )
         }.editor {
@@ -120,9 +124,11 @@ class ImportLookupCacheViewTest : XMakeTestCase() {
             assertEquals(2, uses.size)
             repeat(2) {
                 importsAt(uses.first()).visibleName("json").fromImport("core.base.json")
-                importsAt(uses.first()).visibleName("option").isNotVisible()
+                    .visibleName("option").isNotVisible()
+                    .visibleModule("json").exposesApis("encode")
                 importsAt(uses.last()).visibleName("json").fromImport("core.base.option")
-                importsAt(uses.last()).visibleName("option").isNotVisible()
+                    .visibleName("option").isNotVisible()
+                    .visibleModule("json").exposesApis("get")
             }
         }
     }

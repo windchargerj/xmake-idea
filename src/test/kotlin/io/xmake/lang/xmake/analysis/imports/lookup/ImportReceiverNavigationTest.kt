@@ -7,6 +7,8 @@ import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiElement
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierReferenceQuery
+import io.xmake.lang.xmake.analysis.identifiers.ReferenceTarget
 import io.xmake.lang.xmake.analysis.imports.importsAt
 
 class ImportReceiverNavigationTest : XMakeTestCase() {
@@ -156,42 +158,57 @@ class ImportReceiverNavigationTest : XMakeTestCase() {
 
     fun testSameAliasWithDifferentRootDirsNavigatesToTheLaterImport() {
         code {
-            file("mods/a/hello.lua", luaModule("from_a"))
-            file("mods/b/hello.lua", luaModule("from_b"))
+            file("mods/a/hello.lua", luaModule("from_a", "shared"))
+            file("mods/b/hello.lua", luaModule("from_b", "shared"))
             targetHook(
                 body = """
                     import("hello", {rootdir = "mods/a", alias = "h"})
+                    h.shared()
                     import("hello", {rootdir = "mods/b", alias = "h"})
+                    h.shared()
+                    h.from_a()
                 """
             )
         }.editor {
             val view = xmakeFile.importsAt()
-            val modules = view.importedModules
-            assertEquals(listOf(listOf("from_a"), listOf("from_b")), modules.map { module -> module.apis.map { it.name } })
+            assertEquals(
+                listOf(setOf("from_a", "shared"), setOf("from_b", "shared")),
+                view.importedModules.map { module -> module.apis.map { it.name }.toSet() },
+            )
             val receiver = requireNotNull(view.resolveReceiverModule("h"))
-            assertEquals(listOf("from_b"), receiver.apis.map { it.name })
-            assertEquals(modules.last().resolutionKey, receiver.resolutionKey)
-            assertEquals("""import("hello", {rootdir = "mods/b", alias = "h"})""", view.resolveReceiver("h")?.declaration?.text)
+            assertEquals(listOf("from_b", "shared"), receiver.apis.map { it.name }.sorted())
+            val importCall = view.resolveReceiver("h")?.declaration
+            assertEquals("""import("hello", {rootdir = "mods/b", alias = "h"})""", importCall?.text)
+
+            val targets = identifiers("shared").map { use ->
+                val target = IdentifierReferenceQuery.resolve(use) as ReferenceTarget.Api
+                target.importedDeclaration?.containingFile?.virtualFile
+            }
+            val files = listOf("mods/a/hello.lua", "mods/b/hello.lua").map { projectFile(it).virtualFile }
+            assertEquals(files, targets)
+            assertNull(IdentifierReferenceQuery.resolve(identifiers("from_a").single()))
         }
     }
 
-    fun testEquivalentRootDirSpellingsShareIdentity() {
+    fun testEquivalentRootDirSpellingsExposeOneModuleAndNavigateToTheLatestImport() {
         code {
             file("mods/a/hello.lua", luaModule("from_a"))
             targetHook(
                 body = """
                     import("hello", {rootdir = "mods/a", alias = "h"})
                     import("hello", {rootdir = "./mods/a", alias = "h"})
+                    h.from_a()
                 """
             )
         }.editor {
             val view = xmakeFile.importsAt()
-            val module = view.importedModules.single()
-            assertEquals(listOf("from_a"), module.apis.map { it.name })
-            val receiver = requireNotNull(view.resolveReceiverModule("h"))
-            assertEquals(listOf("from_a"), receiver.apis.map { it.name })
-            assertEquals(module.resolutionKey, receiver.resolutionKey)
-            assertEquals("""import("hello", {rootdir = "./mods/a", alias = "h"})""", view.resolveReceiver("h")?.declaration?.text)
+            assertEquals(1, view.importedModules.size)
+            assertEquals(listOf("from_a"), view.resolveReceiverModule("h")?.apis?.map { it.name })
+            val importCall = view.resolveReceiver("h")?.declaration
+            assertEquals("""import("hello", {rootdir = "./mods/a", alias = "h"})""", importCall?.text)
+            val target = IdentifierReferenceQuery.resolve(identifiers("from_a").single()) as ReferenceTarget.Api
+            val source = projectFile("mods/a/hello.lua").virtualFile
+            assertEquals(source, target.importedDeclaration?.containingFile?.virtualFile)
         }
     }
 
