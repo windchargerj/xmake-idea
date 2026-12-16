@@ -1,14 +1,14 @@
 package io.xmake.lang.xmake.analysis.scopes
 
 import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.util.Key
 import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.SmartPointerManager
 import com.intellij.psi.SmartPsiElementPointer
-import com.intellij.psi.util.CachedValueProvider
-import com.intellij.psi.util.CachedValuesManager
+import com.intellij.psi.util.CachedValue
 import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaFunctionBody
@@ -18,6 +18,7 @@ import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
 import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
+import io.xmake.lang.xmake.analysis.project.cachedWithCatalog
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.scopes.model.DomainRegion
@@ -67,20 +68,23 @@ internal fun <T> Map<LuaStatement, T>.forArgument(element: PsiElement): T? {
 internal fun <T> PsiElement.withScopeSnapshot(query: (PsiFile, PsiScopeSnapshot) -> T): T =
     ReadAction.computeBlocking<T, RuntimeException> {
         val file = this as? PsiFile ?: containingFile ?: error("Element has no containing file")
-        query(file, file.scopeRegions().snapshot)
+        // Resolving the snapshot can follow calls into other files' structural caches.
+        file.project.xmakeAnalysis.catalog.withSnapshot {
+            query(file, file.scopeRegions().snapshot)
+        }
     }
 
+private val SCOPE_REGIONS = Key.create<CachedValue<ScopeRegions>>("xmake.scope.regions")
+
 // Cache only the structural pass here. Following a caller must never ask for its resolved snapshot.
-internal fun PsiFile.scopeRegions(): ScopeRegions =
-    CachedValuesManager.getCachedValue(this) {
-        CachedValueProvider.Result.create(
-            XMakePsiDomainInterpreter.collectRegions(this, projectScopeKinds(this), descriptionBindings()),
-            this,
-            PsiModificationTracker.MODIFICATION_COUNT,
-            VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
-            project.xmakeAnalysis.catalog.apiModificationTracker,
-        )
-    }
+internal fun PsiFile.scopeRegions(): ScopeRegions = cachedWithCatalog(
+    SCOPE_REGIONS,
+    this,
+    PsiModificationTracker.MODIFICATION_COUNT,
+    VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
+) {
+    XMakePsiDomainInterpreter.collectRegions(this, projectScopeKinds(this), descriptionBindings())
+}
 
 internal fun PsiFile.descriptionBindings(): DescriptionBindings =
     if (virtualFile == null) DescriptionBindings.EMPTY else project.xmakeAnalysis.descriptionBindings(this)

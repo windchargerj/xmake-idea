@@ -4,15 +4,13 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.util.Key
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.psi.util.CachedValue
-import com.intellij.psi.util.CachedValueProvider
-import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.PsiModificationTracker
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.names.classification.CallClassification
 import io.xmake.lang.xmake.analysis.names.classification.IdentifierClassification
 import io.xmake.lang.xmake.analysis.names.classification.IdentifierKind
 import io.xmake.lang.xmake.analysis.names.classification.NameResolutionIssue
-import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.project.cachedWithCatalog
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 
 internal data class IdentifierFacts(
@@ -35,13 +33,12 @@ internal data class IdentifierFacts(
 
         fun forElement(element: LuaIdentifier): IdentifierFacts {
             ApplicationManager.getApplication().assertReadAccessAllowed()
-            return CachedValuesManager.getCachedValue(element, CACHE_KEY) {
-                CachedValueProvider.Result.create(
-                    IdentifierClassifier(element).classify(),
-                    PsiModificationTracker.MODIFICATION_COUNT,
-                    VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
-                    element.project.xmakeAnalysis.catalog.apiModificationTracker
-                )
+            return element.cachedWithCatalog(
+                CACHE_KEY,
+                PsiModificationTracker.MODIFICATION_COUNT,
+                VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
+            ) {
+                IdentifierClassifier(element).classify()
             }
         }
     }

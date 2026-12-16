@@ -3,8 +3,6 @@ package io.xmake.lang.xmake.analysis.validation.identifier
 import com.intellij.openapi.util.Key
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.CachedValue
-import com.intellij.psi.util.CachedValueProvider
-import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaFunctionBody
@@ -13,7 +11,7 @@ import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
 import io.xmake.lang.lua.psi.shape.LuaLiteralKind
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
 import io.xmake.lang.xmake.analysis.modules.XMakeModuleSearchEnvironment
-import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.project.cachedWithCatalog
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 
 /**
@@ -21,14 +19,8 @@ import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
  * For example, `platform("android")` puts the whole file in a scope absent from the API catalog.
  */
 internal fun shouldSkipDescriptionChecks(file: PsiFile): Boolean =
-    CachedValuesManager.getCachedValue(file, SKIP_DESCRIPTION_CHECKS) {
-        val project = file.project
-        val skipChecks = opensUnmodelledScopeKind(file) || isOutsideDescriptions(file)
-        CachedValueProvider.Result.create(
-            skipChecks,
-            PsiModificationTracker.MODIFICATION_COUNT,
-            project.xmakeAnalysis.catalog.apiModificationTracker,
-        )
+    file.cachedWithCatalog(SKIP_DESCRIPTION_CHECKS, PsiModificationTracker.MODIFICATION_COUNT) {
+        opensUnmodelledScopeKind(file) || isOutsideDescriptions(file)
     }
 
 private fun isOutsideDescriptions(file: PsiFile): Boolean {

@@ -1,9 +1,9 @@
 package io.xmake.lang.xmake.analysis.modules
 
 import com.intellij.openapi.project.Project
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.catalog.api.XMakeInstallLayoutFact
 import io.xmake.lang.xmake.catalog.api.XMakeRuntimeEnvironment
-import io.xmake.lang.xmake.language.xmakeCatalogSource
 import java.io.File
 
 internal sealed interface ModuleInstallation {
@@ -60,7 +60,7 @@ internal object XMakeModuleSearchEnvironment {
 
     fun installation(project: Project): ModuleInstallation {
         if (project.isDisposed) return ModuleInstallation.Unavailable
-        val snapshot = project.xmakeCatalogSource.apiSnapshot()
+        val snapshot = project.xmakeAnalysis.catalog.snapshot
         return installation(snapshot.environment?.installation, snapshot.allowHostFallback)
     }
 
@@ -112,7 +112,7 @@ internal object XMakeModuleSearchEnvironment {
      *  description wherever it lies. */
     fun isOutsideDescriptions(project: Project, path: String): Boolean {
         if (project.isDisposed) return false
-        val snapshot = project.xmakeCatalogSource.apiSnapshot()
+        val snapshot = project.xmakeAnalysis.catalog.snapshot
         return isOutsideDescriptions(path, snapshot.environment, snapshot.allowHostFallback, ignoreCase = isWindows)
     }
 

@@ -4,11 +4,18 @@ import com.intellij.openapi.util.ModificationTracker
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.types.XMakeType
+import io.xmake.lang.xmake.catalog.ProjectApiSnapshot
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.script.instances.InstanceType
 
 /** Queries the latest runtime catalog for this project. */
 internal interface ProjectApiCatalog {
+    /** Project paths and runtime facts without materializing the API index. */
+    val snapshot: ProjectApiSnapshot
+
+    /** Nested synchronous queries and cache dependency checks share one publication. */
+    fun <T> withSnapshot(query: () -> T): T
+
     /** Changes whenever the catalog behind the answers changes. */
     val apiModificationTracker: ModificationTracker
 

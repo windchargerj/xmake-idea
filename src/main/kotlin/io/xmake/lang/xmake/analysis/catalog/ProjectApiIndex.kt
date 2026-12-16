@@ -2,8 +2,8 @@ package io.xmake.lang.xmake.analysis.catalog
 
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.ModificationTracker
-import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.ProjectApiSnapshot
@@ -13,7 +13,6 @@ import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
 import io.xmake.lang.xmake.language.xmakeCatalogSource
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
-import java.util.concurrent.atomic.AtomicReference
 
 /** The API index of one project, built from the catalog xmake answered. One instance per
  *  project, reached through `project.xmakeAnalysis.catalog`; nothing builds a second.
@@ -24,6 +23,10 @@ internal class ProjectApiIndex(project: Project) : ProjectApiCatalog {
     private val tracker = ApiCatalogTracker(project)
 
     override val apiModificationTracker: ModificationTracker get() = tracker
+
+    override val snapshot: ProjectApiSnapshot get() = tracker.current().snapshot
+
+    override fun <T> withSnapshot(query: () -> T): T = tracker.withSnapshot(query)
 
     private fun catalogState(): CachedProjectApiIndex = tracker.current()
 
@@ -36,7 +39,7 @@ internal class ProjectApiIndex(project: Project) : ProjectApiCatalog {
 
     // Scope discovery reads the runtime directly, without forcing a model index rebuild.
     override val projectScopeKinds: List<String>
-        get() = catalogState().snapshot.environment?.projectScopeKinds.orEmpty()
+        get() = snapshot.environment?.projectScopeKinds.orEmpty()
 
     override val sandboxBuiltinNames: Set<String>
         get() = index().sandboxBuiltinNames
@@ -93,22 +96,31 @@ internal class ProjectApiIndex(project: Project) : ProjectApiCatalog {
 /** A replacement source can reuse a revision. The selected environment can also change
  *  while the runtime still has no answer. Neither transition requires building any models. */
 private class ApiCatalogTracker(private val project: Project) : ModificationTracker {
-    private val latest = AtomicReference<CachedProjectApiIndex?>(null)
+    private var latest: CachedProjectApiIndex? = null
+    private val reading = ScopedValue.newInstance<CachedProjectApiIndex>()
+
+    // CachedValue reads its dependency stamps after the provider returns. Bind the whole
+    // lookup, including those reads, without retaining a file or a callback in the index.
+    fun <T> withSnapshot(query: () -> T): T {
+        if (reading.isBound) return query()
+        return ScopedValue.where(reading, current()).call<T, RuntimeException> { query() }
+    }
 
     override fun getModificationCount(): Long = current().modificationCount
 
-    fun current(): CachedProjectApiIndex {
-        while (true) {
-            val previous = latest.get()
-            val source = project.xmakeCatalogSource
-            val snapshot = source.apiSnapshot()
-            if (previous != null && previous.source === source && previous.snapshot == snapshot) return previous
+    fun current(): CachedProjectApiIndex =
+        if (reading.isBound) reading.get() else observe(project.xmakeCatalogSource)
 
-            val count = previous?.let { Math.incrementExact(it.modificationCount) } ?: snapshot.catalog.revision.value
-            val current = CachedProjectApiIndex(source, snapshot, count)
-            // A concurrent reader may already have indexed a newer publication. Never overwrite it.
-            if (latest.compareAndSet(previous, current)) return current
-        }
+    // Order the single publication read and its generation assignment together. Service
+    // lookup, PSI queries and lazy model construction all run outside this short section.
+    @Synchronized
+    private fun observe(source: XMakeCatalogSource): CachedProjectApiIndex {
+        val previous = latest
+        val snapshot = source.apiSnapshot()
+        if (previous != null && previous.source === source && previous.snapshot == snapshot) return previous
+
+        val count = previous?.let { Math.incrementExact(it.modificationCount) } ?: snapshot.catalog.revision.value
+        return CachedProjectApiIndex(source, snapshot, count).also { latest = it }
     }
 }
 

@@ -2,16 +2,19 @@ package io.xmake.lang.xmake.analysis.description.project
 
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.xmake.analysis.description.ownership.DescriptionProjects
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierFacts
 import io.xmake.lang.xmake.analysis.names.classification.NameResolutionIssue
 import io.xmake.lang.xmake.analysis.names.classification.ScopeCallKind
 import io.xmake.lang.xmake.analysis.scopes.ScopeTable
 import io.xmake.lang.xmake.analysis.scopes.xmakeScopes
-import io.xmake.lang.xmake.analysis.description.ownership.DescriptionProjects
-import io.xmake.lang.xmake.analysis.identifiers.IdentifierFacts
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
+import io.xmake.lang.xmake.catalog.ProjectApiSnapshot
+import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.ide.isScopeEntryByName
 import io.xmake.lang.xmake.language.xmakeCatalogSource
@@ -71,6 +74,74 @@ class DescriptionProjectTest : XMakeTestCase() {
         source.localProjectDirectory = other.virtualFile.parent.path
         checkOwner(first, false)
         checkOwner(other, true)
+    }
+
+    fun testOwnershipDoesNotCacheThePreviousRootUnderTheNextPublication() {
+        val file = myFixture.addFileToProject("outer/inner/xmake.lua", "target('inner')")
+        val outer = myFixture.addFileToProject("outer/xmake.lua", "includes('inner')")
+        clearApiCatalog()
+        changeRootAfterFirstRead(outer, file)
+
+        assertEquals(outer.virtualFile.parent, DescriptionProjects.rootDirectory(file))
+        assertEquals(file.virtualFile.parent, DescriptionProjects.rootDirectory(file))
+    }
+
+    fun testLoadWalkUsesTheCustomScopesOfTheProjectThatStartedIt() {
+        val file = myFixture.addFileToProject("main/xmake.lua", "custom_scope('load', function () includes('extra') end)")
+        val extra = myFixture.addFileToProject("main/extra/xmake.lua", "target('extra')")
+        val other = myFixture.addFileToProject("other/xmake.lua", "target('other')")
+        publishRuntimeApiTypes(projectScopeKinds = listOf("custom_scope"))
+        changeRootAfterFirstRead(file, other)
+
+        assertTrue(requireNotNull(DescriptionModel.forPlace(file)).hasLoaded(extra.virtualFile))
+        assertFalse(requireNotNull(DescriptionModel.forPlace(file)).hasLoaded(extra.virtualFile))
+    }
+
+    fun testScopeCacheDoesNotKeepAScopeFromThePreviousProject() {
+        val file = myFixture.addFileToProject("main/xmake.lua", "custom_scope('demo')\ncustom_scope_end()")
+        val other = myFixture.addFileToProject("other/xmake.lua", "target('other')")
+        publishRuntimeApiTypes(projectScopeKinds = listOf("custom_scope"))
+        changeRootAfterFirstRead(file, other)
+
+        fun hasCustomScope() = file.xmakeScopes().regions.any {
+            it.configurationScopeKind == ConfigurationScopeKind.Custom("custom_scope")
+        }
+        assertTrue(hasCustomScope())
+        assertFalse(hasCustomScope())
+    }
+
+    fun testUnresolvedCallUsesTheLoadStatusOfTheSameProjectAsItsScope() {
+        val file = myFixture.addFileToProject("main/xmake.lua", "unknown_call()")
+        val other = myFixture.addFileToProject("other/xmake.lua", "target('other')")
+        val call = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java).single { it.text == "unknown_call" }
+        publishRuntimeApiTypes(projectDescriptionLoaded = true)
+        changeRootAfterFirstRead(file, other)
+
+        assertEquals(NameResolutionIssue.UNRESOLVED_FUNCTION, IdentifierFacts.forElement(call).nameIssue)
+        assertNull(IdentifierFacts.forElement(call).nameIssue)
+    }
+
+    /** Reproduce a publication immediately after the query reads A, before IntelliJ stamps
+     *  the result. Only the querying thread triggers the switch, so background reads can't
+     *  consume A. Neither the API revision nor any file changes. */
+    private fun changeRootAfterFirstRead(first: PsiFile, next: PsiFile) {
+        val original = source
+        original.localProjectDirectory = first.virtualFile.parent.path
+        val nextRoot = next.virtualFile.parent.path
+        val switching = object : XMakeCatalogSource by original {
+            var reader: Thread? = null
+
+            override fun apiSnapshot(): ProjectApiSnapshot {
+                val snapshot = original.apiSnapshot()
+                if (Thread.currentThread() === reader) {
+                    reader = null
+                    original.localProjectDirectory = nextRoot
+                }
+                return snapshot
+            }
+        }
+        project.registerOrReplaceServiceInstance(XMakeCatalogSource::class.java, switching, testRootDisposable)
+        switching.reader = Thread.currentThread()
     }
 
     fun testReportedExternalIncludeSeesOnlyTheConfiguredProjectsTargets() {

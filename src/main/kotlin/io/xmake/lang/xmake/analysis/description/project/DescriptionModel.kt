@@ -7,14 +7,13 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.util.CachedValue
-import com.intellij.psi.util.CachedValueProvider
-import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.PsiModificationTracker
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
 import io.xmake.lang.xmake.analysis.description.ownership.DescriptionProjects
 import io.xmake.lang.xmake.analysis.location.storedFileOrNull
+import io.xmake.lang.xmake.analysis.project.cachedWithCatalog
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.shared.XMAKE_LUA_FILE_NAME
 
@@ -96,21 +95,27 @@ internal class DescriptionModel(
             return bindings.builtinCandidate(call) != null
         }
 
-        fun forPlace(place: PsiElement): DescriptionModel? {
+        fun forPlace(place: PsiElement): DescriptionModel? = withModel(place) { it }
+
+        /** Lazy declaration indexing also interprets scopes and must see the load walk's catalog. */
+        fun <T> withModel(place: PsiElement, query: (DescriptionModel) -> T): T? {
             val file = place.storedFileOrNull() ?: return null
             if (file.project.isDisposed) return null
+            return file.project.xmakeAnalysis.catalog.withSnapshot { query(forFile(file)) }
+        }
+
+        private fun forFile(file: PsiFile): DescriptionModel {
             val root = DescriptionProjects.rootDirectory(file)?.findChild(XMAKE_LUA_FILE_NAME) ?: file.virtualFile
             val owner = if (root == file.virtualFile) file else PsiManager.getInstance(file.project).findFile(root)
             // A plain Lua root without editor PSI can still be read from its virtual file.
             if (owner == null || !owner.isValid) return DescriptionTracer(file).build(root)
 
-            return CachedValuesManager.getCachedValue(owner, KEY) {
-                CachedValueProvider.Result.create(
-                    DescriptionTracer(owner).build(root),
-                    PsiModificationTracker.MODIFICATION_COUNT,
-                    VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
-                    owner.project.xmakeAnalysis.catalog.apiModificationTracker,
-                )
+            return owner.cachedWithCatalog(
+                KEY,
+                PsiModificationTracker.MODIFICATION_COUNT,
+                VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
+            ) {
+                DescriptionTracer(owner).build(root)
             }
         }
     }

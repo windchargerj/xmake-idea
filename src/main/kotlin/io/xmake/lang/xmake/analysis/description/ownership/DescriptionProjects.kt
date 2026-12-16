@@ -7,12 +7,10 @@ import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.CachedValue
-import com.intellij.psi.util.CachedValueProvider
-import com.intellij.psi.util.CachedValuesManager
 import io.xmake.lang.xmake.analysis.location.storedFileOrNull
+import io.xmake.lang.xmake.analysis.project.cachedWithCatalog
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.catalog.api.XMakeRuntimeEnvironment
-import io.xmake.lang.xmake.language.xmakeCatalogSource
 import io.xmake.shared.XMAKE_LUA_FILE_NAME
 
 /** Scope construction and include tracing both need ownership, so it must depend only on paths and catalog data. */
@@ -29,18 +27,12 @@ internal object DescriptionProjects {
     private fun owner(place: PsiElement): Owner? {
         val file = place.storedFileOrNull() ?: return null
         if (file.project.isDisposed) return null
-        return CachedValuesManager.getCachedValue(file, OWNER) {
-            CachedValueProvider.Result.create(
-                findOwner(file),
-                VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
-                file.project.xmakeAnalysis.catalog.apiModificationTracker,
-            )
-        }
+        return file.cachedWithCatalog(OWNER, VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS) { findOwner(file) }
     }
 
     /** Search for the outermost xmake.lua up to the configured root. Only reported includes can cross that boundary. */
     private fun findOwner(file: PsiFile): Owner {
-        val snapshot = file.project.xmakeCatalogSource.apiSnapshot()
+        val snapshot = file.project.xmakeAnalysis.catalog.snapshot
         val configured = snapshot.localProjectDirectory?.takeIf { it.isNotBlank() }?.let(FileUtil::toCanonicalPath)
         val environment = snapshot.environment
         val loaded = environment?.descriptionFiles.orEmpty()

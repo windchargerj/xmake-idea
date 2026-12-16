@@ -6,12 +6,11 @@ import com.intellij.openapi.util.Key
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.psi.util.CachedValue
-import com.intellij.psi.util.CachedValueProvider
-import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.util.concurrency.ThreadingAssertions
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.xmake.lang.lua.psi.LuaFunctionCall
+import io.xmake.lang.xmake.analysis.project.cachedWithCatalog
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.language.source.FileIdentity
 import java.util.concurrent.ConcurrentHashMap
@@ -68,7 +67,12 @@ internal object IncludePathResolver {
     fun resolve(call: LuaFunctionCall, caller: VirtualFile): List<PathResolution>? {
         ThreadingAssertions.assertReadAccess()
         ProgressManager.checkCanceled()
-        if (!call.isValid || !DescriptionModel.mayCallXMakeBuiltin(call)) return null
+        if (!call.isValid || call.project.isDisposed) return null
+        return call.project.xmakeAnalysis.catalog.withSnapshot { resolveAtOrigins(call, caller) }
+    }
+
+    private fun resolveAtOrigins(call: LuaFunctionCall, caller: VirtualFile): List<PathResolution>? {
+        if (!DescriptionModel.mayCallXMakeBuiltin(call)) return null
         if (caller != call.containingFile?.virtualFile) return resolveBuiltin(call, caller)
 
         // A helper's source directory only applies when the call has no observed execution.
@@ -96,15 +100,13 @@ internal object IncludePathResolver {
         val directory = caller.parent?.takeIf { it.isValid && it.isDirectory } ?: return null
         val callerPath = caller.path.ifBlank { caller.url }
 
-        val cache = CachedValuesManager.getCachedValue(file, CACHE_KEY) {
-            // The runtime catalog names the builtin includes directory an `@builtin/` load
-            // resolves under, so catalog changes invalidate the cached path resolutions.
-            CachedValueProvider.Result.create(
-                ConcurrentHashMap<CacheKey, List<PathResolution>>(),
-                PsiModificationTracker.MODIFICATION_COUNT,
-                VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
-                project.xmakeAnalysis.catalog.apiModificationTracker,
-            )
+        // The runtime catalog supplies the directory for `@builtin/` loads.
+        val cache = file.cachedWithCatalog(
+            CACHE_KEY,
+            PsiModificationTracker.MODIFICATION_COUNT,
+            VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
+        ) {
+            ConcurrentHashMap<CacheKey, List<PathResolution>>()
         }
         val key = CacheKey(callerPath, call.textRange.startOffset, call.textRange.endOffset)
         cache[key]?.let { return it }
