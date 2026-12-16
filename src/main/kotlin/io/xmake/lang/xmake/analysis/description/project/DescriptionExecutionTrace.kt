@@ -4,10 +4,10 @@ import com.intellij.openapi.vfs.VirtualFile
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
 
-/** After [endOffset] in this load, the first [eventIndex] global writes have run. */
+/** After [endOffset] in this load, the first [writeCount] global writes have run. */
 internal data class GlobalWriteCheckpoint(
     val endOffset: Int,
-    val eventIndex: Int,
+    val writeCount: Int,
 )
 
 /** One load, including a skipped cycle. Loading the same source again creates a new occurrence. */
@@ -17,14 +17,14 @@ internal class DescriptionLoadEvent(
     val namespacePath: List<String>?,
     /** Declaration indexing visits a call before its arguments and callbacks within this load. */
     val callsInPreorder: List<LuaFunctionCall>,
-    private val entryEvent: Int,
+    private val writesAtEntry: Int,
     private val timeline: List<GlobalWriteCheckpoint>,
 ) {
     val virtualFile: VirtualFile get() = file.virtualFile
 
     /** Checkpoints follow execution order. Several writes can share the same outer call site. */
-    internal fun eventIndexAt(offset: Int): Int =
-        timeline.lastOrNull { it.endOffset <= offset }?.eventIndex ?: entryEvent
+    fun writeCountAt(offset: Int): Int =
+        timeline.lastOrNull { it.endOffset <= offset }?.writeCount ?: writesAtEntry
 }
 
 /** Both the source and the identifier matter for includes parsed on demand. */
@@ -50,7 +50,7 @@ internal class DescriptionExecutionTrace(
         // into earlier ones. Outside the trace the whole timeline is available.
         val reached = loads.asSequence()
             .filter { it.virtualFile == placeSource }
-            .minOfOrNull { it.eventIndexAt(offset) }
+            .minOfOrNull { it.writeCountAt(offset) }
             ?: globalWrites.size
 
         return globalWrites.subList(0, reached).asReversed().asSequence()

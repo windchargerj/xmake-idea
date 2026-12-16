@@ -1,7 +1,6 @@
 package io.xmake.lang.xmake.analysis.description.project
 
 import com.intellij.openapi.progress.ProgressManager
-import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
@@ -58,7 +57,7 @@ private class DescriptionTracer(private val placeFile: PsiFile) {
         ProgressManager.checkCanceled()
         if (!source.isValid) return
         val file = files.getOrPut(source) {
-            val psi = readDescriptionPsi(placeFile.project, source, placeFile) ?: return
+            val psi = readDescriptionPsi(source, placeFile) ?: return
             DescriptionSource(source, psi)
         }
 
@@ -75,13 +74,13 @@ private class DescriptionTracer(private val placeFile: PsiFile) {
     }
 
     /** Writes inside a named function become visible at the outer call site, even on nested calls. */
-    private class WriteScope(private val callEndOffset: Int? = null) {
+    private class WriteScope(private val outerCallEnd: Int? = null) {
         fun atCall(call: LuaFunctionCall): WriteScope = WriteScope(endOffsetOf(call))
 
         fun checkpointAfter(element: PsiElement, writeCount: Int): GlobalWriteCheckpoint =
             GlobalWriteCheckpoint(endOffsetOf(element), writeCount)
 
-        private fun endOffsetOf(element: PsiElement): Int = callEndOffset ?: element.textRange.endOffset
+        private fun endOffsetOf(element: PsiElement): Int = outerCallEnd ?: element.textRange.endOffset
     }
 
     private inner class LoadExecution(
@@ -222,12 +221,12 @@ private class DescriptionTracer(private val placeFile: PsiFile) {
 }
 
 /** Reuse the editor PSI for unsaved changes and parse plain Lua includes as Xmake on demand. */
-internal fun readDescriptionPsi(project: Project, source: VirtualFile, placeFile: PsiFile): PsiFile? =
+private fun readDescriptionPsi(source: VirtualFile, placeFile: PsiFile): PsiFile? =
     when {
         source == placeFile.virtualFile -> placeFile
         !source.name.endsWith(".lua") -> null
-        else -> PsiManager.getInstance(project).findFile(source) as? XMakeFile
-            ?: PsiFileFactory.getInstance(project)
+        else -> PsiManager.getInstance(placeFile.project).findFile(source) as? XMakeFile
+            ?: PsiFileFactory.getInstance(placeFile.project)
                 .createFileFromText(XMAKE_LUA_FILE_NAME, XMakeFileType.INSTANCE, VfsUtilCore.loadText(source))
     }
 
