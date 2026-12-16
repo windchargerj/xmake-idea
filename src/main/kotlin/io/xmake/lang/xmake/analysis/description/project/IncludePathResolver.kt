@@ -69,7 +69,21 @@ internal object IncludePathResolver {
         ThreadingAssertions.assertReadAccess()
         ProgressManager.checkCanceled()
         if (!call.isValid || DescriptionModel.isAlwaysShadowed(call)) return null
-        return resolveBuiltin(call, caller)
+        if (caller != call.containingFile?.virtualFile) return resolveBuiltin(call, caller)
+
+        // A helper's source directory only applies when the call has no observed execution.
+        val origins = DescriptionModel.forPlace(call)?.originsOf(call).orEmpty()
+        if (origins.size <= 1) return resolveBuiltin(call, origins.singleOrNull() ?: caller)
+        val visits = origins.map { resolveBuiltin(call, it) ?: return null }
+        return visits.first().mapIndexed { index, path ->
+            val outcomes = visits.map { it[index].outcome }.distinct()
+            val outcome = outcomes.singleOrNull() ?: run {
+                val files = outcomes.filterIsInstance<Outcome.Matched>().flatMap { it.files }.distinct()
+                if (files.isEmpty()) return null
+                Outcome.Matched(files)
+            }
+            path.copy(outcome = outcome)
+        }
     }
 
     /** Cache only the path expansion. A repeated load can bind the same call differently. */

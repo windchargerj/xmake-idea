@@ -41,6 +41,16 @@ internal class DescriptionScopeFlow private constructor(
         private const val MAX_PATHS = 32
 
         val global = DescriptionScopeFlow(setOf(Path(ExecutionScope.Description())), DomainRoot.Global)
+        /** Start an execution with the caller's resolved roots. Source offsets and saved
+         *  ranges belong to the caller and cannot be reused in this block. */
+        fun atEntry(view: ApiLookupView): DescriptionScopeFlow {
+            val paths = view.possibleScopes.mapTo(linkedSetOf()) { scope ->
+                val root = Path(ExecutionScope.Description(scope.root))
+                if (scope.isConfiguration) Path(scope, parent = root) else root
+            }
+            return DescriptionScopeFlow(paths, view.primary.root)
+        }
+
         private val unknownRoot = Path(ExecutionScope.Description(DomainRoot.Unknown))
         private val unknownConfiguration = Path(
             ExecutionScope.Configuration(emptySet(), DomainRoot.Unknown), parent = unknownRoot
@@ -181,7 +191,7 @@ internal class DescriptionScopeFlow private constructor(
         val possible = orderedRoots(groups.keys).flatMap { root ->
             val group = groups.getValue(root)
             val configurations = group.filterIsInstance<ExecutionScope.Configuration>()
-            buildList<ExecutionScope> {
+            buildList {
                 if (configurations.isNotEmpty()) add(combinedScope(configurations, root))
                 group.filterNotTo(this) { it.isConfiguration }
             }

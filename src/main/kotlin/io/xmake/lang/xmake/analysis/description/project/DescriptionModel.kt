@@ -10,8 +10,10 @@ import com.intellij.psi.util.CachedValue
 import com.intellij.psi.util.CachedValueProvider
 import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.PsiModificationTracker
+import io.xmake.lang.lua.psi.LuaBlock
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.xmake.analysis.calls.CallBindings
 import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
 import io.xmake.lang.xmake.analysis.description.ownership.DescriptionProjects
 import io.xmake.lang.xmake.analysis.location.storedFileOrNull
@@ -25,6 +27,7 @@ internal class DescriptionModel(
     private val globalWrites: List<LuaIdentifier>,
     private val writeCountAtRead: Map<LuaIdentifier, Int>,
     moduleDirectoryAdditions: List<ModuleDirectoryAddition>,
+    private val includeOrigins: Map<LuaFunctionCall, Set<VirtualFile>>,
 ) {
     private val loadsBySource = loads.filterNot { it.skippedByCycle }.groupBy { it.virtualFile }
     private val bindingsByFile = loadsBySource.values.associate { visits ->
@@ -32,6 +35,8 @@ internal class DescriptionModel(
     }
 
     fun bindingsFor(file: PsiFile): DescriptionBindings = bindingsByFile[file] ?: DescriptionBindings.EMPTY
+
+    fun originsOf(call: LuaFunctionCall): Set<VirtualFile> = includeOrigins[call].orEmpty()
 
     fun hasLoaded(source: VirtualFile?): Boolean = source in loadsBySource
 
@@ -104,18 +109,29 @@ internal data class GlobalWriteCheckpoint(
     fun appliesAt(offset: Int): Boolean = visibleFrom <= offset && (visibleUntil == null || offset < visibleUntil)
 }
 
-/** The parent occurrence, not just the parent file, determines the inherited namespace. */
-internal class DescriptionInclude(val parent: DescriptionLoadEvent, val call: LuaFunctionCall)
+/** A file body starts in its own directory. A function keeps its lexical load and runs
+ *  in the caller's directory. An inline entry body belongs to the enclosing execution. */
+internal class DescriptionExecution(
+    val load: DescriptionLoadEvent,
+    val block: LuaBlock,
+    val caller: ExecutedCall? = null,
+) {
+    val workingFile: VirtualFile = caller?.execution?.workingFile ?: load.virtualFile
+    val calls = mutableMapOf<LuaFunctionCall, CallBindings>()
+}
+
+/** The same PSI call can run in distinct environments, even within one load. */
+internal class ExecutedCall(val execution: DescriptionExecution, val call: LuaFunctionCall)
 
 /** One load, including a skipped cycle. Loading the same source again creates a new occurrence. */
 internal class DescriptionLoadEvent(
     val file: DescriptionSource,
-    val includedBy: DescriptionInclude?,
+    val includedBy: ExecutedCall?,
     val bindings: DescriptionBindings,
     /** A recursive include records the edge without entering the file again. */
     val skippedByCycle: Boolean,
     /** Declaration indexing visits a call before its arguments and callbacks within this load. */
-    val builtinCallsInPreorder: List<LuaFunctionCall>,
+    val builtinCallsInPreorder: List<ExecutedCall>,
     private val writesAtEntry: Int,
     private val timeline: List<GlobalWriteCheckpoint>,
 ) {

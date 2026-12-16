@@ -2,8 +2,11 @@ package io.xmake.lang.xmake.analysis.scopes
 
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.psi.PsiDocumentManager
+import com.intellij.psi.PsiFile
+import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticKind
@@ -179,12 +182,25 @@ class ShadowedScopeTest : XMakeTestCase() {
     }
 
     fun testEditorCopyResolvesTheAssignmentWithoutBorrowingOriginalCallSites() {
-        val file = configureXMakeLua(
-            "local configure\nconfigure = function() set_kind('binary') end\ntarget('app')\nconfigure()",
-        )
-        val copy = file.copy()
-        val call = PsiTreeUtil.findChildrenOfType(copy, LuaIdentifier::class.java).single { it.name == "set_kind" }
-        assertEquals(ConfigurationScopeKind.TARGET, LookupContext.forIdentifier(call).commonDescriptionApiScopeKind)
+        val source = "local configure\nconfigure = function() set_kind('binary') end\ntarget('app')\nconfigure()"
+        val original = configureXMakeLua(source)
+        fun scope(file: PsiFile): ConfigurationScopeKind? {
+            val call = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java).single { it.name == "set_kind" }
+            return LookupContext.forIdentifier(call).commonDescriptionApiScopeKind
+        }
+
+        assertEquals(ConfigurationScopeKind.TARGET, scope(original))
+        val copy = original.copy() as PsiFile
+        assertSame(original, copy.originalFile)
+        val target = PsiTreeUtil.findChildrenOfType(copy, LuaFunctionCall::class.java).single { it.calleeName == "target" }
+        val snippet = PsiFileFactory.getInstance(project).createFileFromText(original.name, original.fileType, "option('app')")
+        val option = requireNotNull(PsiTreeUtil.findChildOfType(snippet, LuaFunctionCall::class.java))
+        WriteCommandAction.runWriteCommandAction(project) { target.replace(option) }
+
+        assertEquals(source.replace("target('app')", "option('app')"), copy.text)
+        assertEquals(source, original.text)
+        assertEquals(ConfigurationScopeKind.OPTION, scope(copy))
+        assertEquals(ConfigurationScopeKind.TARGET, scope(original))
     }
 
     fun testCrossFileFunctionReadsTheReplacementAtTheCallSite() {
@@ -248,6 +264,55 @@ class ShadowedScopeTest : XMakeTestCase() {
         )
         val paths = XMakeDeclarations.keys(file, "target").associate { it.name to it.namespacePath }
         assertEquals(mapOf("inside" to listOf("n"), "after" to emptyList()), paths)
+    }
+
+    fun testNamedCallbackThenArrayKeepsBothReturnPaths() {
+        checkMixedBody("function body() end", "body = {'item'}")
+    }
+
+    fun testArrayThenNamedCallbackKeepsBothReturnPaths() {
+        checkMixedBody("body = {'item'}", "function body() end")
+    }
+
+    private fun checkMixedBody(first: String, second: String) {
+        val file = myFixture.addFileToProject("shared/xmake.lua", "option('f', body)\nset_kind('binary')")
+        configureXMakeLua("$first\nincludes('shared')\n$second\nincludes('shared')")
+        val call = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java).single { it.name == "set_kind" }
+        assertEquals(
+            setOf(ExecutionScope.Description(), ExecutionScope.Configuration(setOf(ConfigurationScopeKind.OPTION))),
+            LookupContext.forIdentifier(call).possibleScopes.toSet(),
+        )
+        assertTrue(requireNotNull(IdentifierSemanticQuery.view(call)).diagnostics.isEmpty())
+    }
+
+    fun testNamedTableUsesItsFirstIndexAtEachWrite() {
+        val file = configureXMakeLua(
+            """
+            local body = {}
+            option("empty", body)
+            first()
+            body = {showmenu = true}
+            option("dictionary", body)
+            second()
+            body = {[1] = true, showmenu = true}
+            option("array", body)
+            third()
+            """.trimIndent(),
+        )
+        val names = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java)
+        fun view(name: String) = LookupContext.forIdentifier(names.single { it.name == name })
+        assertEquals(ApiLookupView.DESCRIPTION_GLOBAL_ROOT, view("first"))
+        assertEquals(ApiLookupView.DESCRIPTION_GLOBAL_ROOT, view("second"))
+        assertEquals(ConfigurationScopeKind.OPTION, view("third").commonDescriptionApiScopeKind)
+    }
+
+    fun testUnknownNamedBodyDoesNotProveThatTheOptionStaysOpen() {
+        val call = identifierAtCaret("local body = get_body()\noption('f', body)\nset_ki<caret>nd('binary')")
+        assertEquals(
+            setOf(ExecutionScope.Description(), ExecutionScope.Configuration(setOf(ConfigurationScopeKind.OPTION))),
+            LookupContext.forIdentifier(call).possibleScopes.toSet(),
+        )
+        assertTrue(requireNotNull(IdentifierSemanticQuery.view(call)).diagnostics.isEmpty())
     }
 
     private fun checkSetKind(inBuiltinOption: Boolean) {

@@ -4,6 +4,7 @@ import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import io.xmake.lang.lua.psi.LuaFunctionBody
+import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
 import io.xmake.lang.xmake.analysis.location.semanticFileIdentity
@@ -38,6 +39,9 @@ internal class ScopeRegions(
     init {
         add(0, fileLength, ApiLookupView.DESCRIPTION_GLOBAL_ROOT)
     }
+
+    fun inputFor(call: LuaFunctionCall, current: DescriptionScopeFlow): DescriptionScopeFlow =
+        entryInputs.forArgument(call) ?: current
 
     private data class OpenRegion(val start: Int, val flow: DescriptionScopeFlow)
 

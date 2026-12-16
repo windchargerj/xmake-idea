@@ -15,7 +15,9 @@ import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
 import io.xmake.lang.xmake.analysis.calls.CallBindings
 import io.xmake.lang.xmake.analysis.calls.ConfigurationEntryCallParser
 import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
+import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
 import io.xmake.lang.xmake.analysis.scopes.ScopeRegions.Cursor
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 
@@ -24,6 +26,7 @@ internal class XMakePsiDomainInterpreter private constructor(
     private val file: PsiFile,
     private val scopeKinds: Collection<String>,
     private val bindings: DescriptionBindings,
+    private val execution: MutableMap<LuaFunctionCall, ApiLookupView>? = null,
 ) {
     companion object {
         fun interpret(
@@ -31,6 +34,22 @@ internal class XMakePsiDomainInterpreter private constructor(
             scopeKinds: Collection<String> = emptyList(),
             bindings: DescriptionBindings = file.descriptionBindings(),
         ): PsiScopeSnapshot = collectRegions(file, scopeKinds, bindings).snapshot
+
+        /** Apply the same statement and branch rules to one executing block. Nested named
+         *  functions have their own executions. Only inline description bodies run here. */
+        fun projectExecution(
+            block: LuaBlock,
+            bindings: DescriptionBindings,
+            entry: ApiLookupView,
+        ): Map<LuaFunctionCall, ApiLookupView> {
+            val views = mutableMapOf<LuaFunctionCall, ApiLookupView>()
+            val file = block.containingFile
+            val interpreter = XMakePsiDomainInterpreter(file, projectScopeKinds(file), bindings, views)
+            with(interpreter) {
+                regions.Cursor(DescriptionScopeFlow.atEntry(entry)).visitChildren(block)
+            }
+            return views
+        }
 
         fun collectRegions(file: PsiFile, scopeKinds: Collection<String>, bindings: DescriptionBindings): ScopeRegions =
             XMakePsiDomainInterpreter(file, scopeKinds, bindings).build()
@@ -52,6 +71,12 @@ internal class XMakePsiDomainInterpreter private constructor(
             ProgressManager.checkCanceled()
             when (child) {
                 is LuaStatement if mode == WalkMode.DESCRIPTION -> visitStatement(child)
+                is LuaFunctionCall -> {
+                    if (execution != null && child in bindings.calls) {
+                        execution[child] = regions.inputFor(child, flow).lookupView()
+                    }
+                    visitChildren(child, mode)
+                }
                 is LuaFunctionBody -> visitFunctionBody(child, mode)
                 else -> visitChildren(child, mode)
             }
@@ -115,8 +140,10 @@ internal class XMakePsiDomainInterpreter private constructor(
 
                 enter(statement, flow.configure(entry, range.startOffset))
                 visitChildren(statement)
-                if (entry.closesScopeOnReturn || targets.namedCallback != null) {
-                    moveTo(flow.clearConfiguration(), range.endOffset)
+                if (entry.closesScopeOnReturn || targets.closesScope) {
+                    val closed = flow.clearConfiguration()
+                    val next = if (targets.keepsScope) flow.join(listOf(flow, closed)) else closed
+                    moveTo(next, range.endOffset)
                 }
             }
 
@@ -156,7 +183,9 @@ internal class XMakePsiDomainInterpreter private constructor(
         // Inside a hook, even a call spelled target(...) is ordinary Lua.
         if (mode == WalkMode.SCRIPT) return visitLocalFunction(body, block, WalkMode.CALLBACKS_ONLY)
 
-        when (val role = XMakeCallbackRoles.of(body, scopeKinds, bindings)) {
+        val role = XMakeCallbackRoles.of(body, scopeKinds, bindings)
+        if (execution != null && role !is XMakeCallbackRole.DescriptionBody) return
+        when (role) {
             is XMakeCallbackRole.DescriptionBody -> visitChildren(block, mode)
             is XMakeCallbackRole.ScriptHook -> {
                 regions.script(body.textRange, block, flow.scriptView())

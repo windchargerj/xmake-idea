@@ -10,22 +10,27 @@ import io.xmake.lang.lua.psi.LuaIdentifier
 @ConsistentCopyVisibility
 internal data class CallBindings private constructor(
     val lua: Boolean = false,
-    val builtinWithoutNamedCallback: Boolean = false,
+    val builtin: Boolean = false,
+    val keepsScope: Boolean = false,
+    val closesScope: Boolean = false,
     val namedCallback: LuaIdentifier? = null,
 ) {
-    val builtin: Boolean get() = builtinWithoutNamedCallback || namedCallback != null
-
     fun merge(other: CallBindings): CallBindings =
         if (this == other) this else CallBindings(
             lua || other.lua,
-            builtinWithoutNamedCallback || other.builtinWithoutNamedCallback,
+            builtin || other.builtin,
+            keepsScope || other.keepsScope,
+            closesScope || other.closesScope,
             namedCallback ?: other.namedCallback,
         )
 
     companion object {
         val LUA = CallBindings(lua = true)
-        val BUILTIN = CallBindings(builtinWithoutNamedCallback = true)
-        fun withCallback(name: LuaIdentifier) = CallBindings(namedCallback = name)
+        val BUILTIN = CallBindings(builtin = true)
+        val PERSISTENT = CallBindings(builtin = true, keepsScope = true)
+        val DICTIONARY = CallBindings(builtin = true, closesScope = true)
+        val UNCERTAIN = CallBindings(builtin = true, keepsScope = true, closesScope = true)
+        fun withCallback(name: LuaIdentifier) = CallBindings(builtin = true, closesScope = true, namedCallback = name)
     }
 }
 

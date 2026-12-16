@@ -193,22 +193,46 @@ internal class FunctionScopePropagation(
         DomainRegionSelection.innermostAt(structuralRegions, offset, fileLength)
 
     private fun resolveCallingScopes(callers: Map<LuaFunctionBody, List<Caller>>): CallingScopes {
-        var scopes: CallingScopes = callers.keys.associateWith { emptySet() }
-        while (true) {
-            ProgressManager.checkCanceled()
-            val next = callers.mapValues { (function, sources) ->
-                if (scopes.getValue(function) == null) null else collectScopes(sources, scopes)
+        val scopes = mutableMapOf<LuaFunctionBody, Set<ExecutionScope>?>()
+        val dependents = mutableMapOf<LuaFunctionBody, MutableSet<LuaFunctionBody>>()
+        for ((function, sites) in callers) {
+            scopes[function] = emptySet()
+            for (site in sites) if (site is Caller.InFunction) {
+                dependents.getOrPut(site.body) { mutableSetOf() } += function
             }
-            if (next != scopes) {
-                scopes = next
-                continue
-            }
-
-            // Once recursion settles, propagate unknown callers from unreachable functions.
-            val unreached = callers.keys.filter { scopes.getValue(it)?.isEmpty() == true }
-            if (unreached.isEmpty()) return scopes
-            scopes = scopes + unreached.associateWith { null }
         }
+
+        // Only a change at a caller can change its callees. Coalesce pending updates
+        // when several paths enter the same recursive component.
+        val pending = ArrayDeque(callers.keys)
+        val queued = callers.keys.toMutableSet()
+        fun scheduleDependents(function: LuaFunctionBody) {
+            for (dependent in dependents[function].orEmpty()) {
+                if (queued.add(dependent)) pending += dependent
+            }
+        }
+        fun propagate() {
+            while (pending.isNotEmpty()) {
+                ProgressManager.checkCanceled()
+                val function = pending.removeFirst()
+                queued.remove(function)
+                val previous = scopes[function] ?: continue
+                val next = collectScopes(callers.getValue(function), scopes)
+                if (previous == next) continue
+                scopes[function] = next
+                scheduleDependents(function)
+            }
+        }
+
+        propagate()
+        // Recursion with no reachable caller is unknown, even if a callee also has a known caller.
+        for (function in callers.keys) {
+            if (scopes[function]?.isEmpty() != true) continue
+            scopes[function] = null
+            scheduleDependents(function)
+        }
+        propagate()
+        return scopes
     }
 
     private fun collectScopes(callers: List<Caller>, scopes: CallingScopes): Set<ExecutionScope>? {

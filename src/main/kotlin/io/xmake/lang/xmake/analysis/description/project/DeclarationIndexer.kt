@@ -3,19 +3,22 @@ package io.xmake.lang.xmake.analysis.description.project
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
+import io.xmake.lang.lua.psi.LuaBlock
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaString
 import io.xmake.lang.lua.psi.LuaTableConstructor
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
 import io.xmake.lang.lua.psi.shape.LuaStaticTableConstructors
+import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
 import io.xmake.lang.xmake.analysis.description.project.ProjectDeclarationIndex.ReferenceOccurrence
 import io.xmake.lang.xmake.analysis.description.project.ProjectDeclarationIndex.ScopedReference
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationKey
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationSite
 import io.xmake.lang.xmake.analysis.scopes.LookupContext
+import io.xmake.lang.xmake.analysis.scopes.XMakePsiDomainInterpreter
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
-import io.xmake.lang.xmake.analysis.scopes.scopesFor
+import io.xmake.lang.xmake.analysis.scopes.model.ExecutionScope
 import io.xmake.lang.xmake.description.scope.XMakeDeclaredNameArguments
 import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull
 
@@ -29,24 +32,22 @@ internal object DeclarationIndexer {
         val declarations = mutableListOf<DeclarationSite>()
         val references = mutableListOf<PendingReference>()
 
-        val contexts = mutableMapOf<DescriptionLoadEvent, LoadContext>()
+        val scopes = ExecutionScopes()
         // Keep the first declaration in load order, even when an include interrupts its parent.
         for (load in loads) {
             ProgressManager.checkCanceled()
             if (load.skippedByCycle) continue
-            val include = load.includedBy
-            val inherited = if (include == null) emptyList() else {
-                contexts[include.parent]?.namespaceAt(include.call) ?: continue
-            }
-            val context = LoadContext(load, inherited)
-            contexts[load] = context
-            for (call in load.builtinCallsInPreorder) {
+            for (site in load.builtinCallsInPreorder) {
                 ProgressManager.checkCanceled()
+                val call = site.call
                 if (!call.isValid) continue
                 val callee = call.calleeName ?: continue
-                when (callee) {
-                    in declarationKeywords -> context.declarationSite(call, callee)?.let { declarations += it }
-                    in referenceApis -> references += context.pendingReferences(call)
+                if (callee !in declarationKeywords && callee !in referenceApis) continue
+                val view = scopes.viewAt(site) ?: continue
+                if (callee in declarationKeywords) {
+                    declarationSite(load, call, callee, view)?.let { declarations += it }
+                } else {
+                    references += pendingReferences(load, call, view)
                 }
             }
         }
@@ -54,19 +55,44 @@ internal object DeclarationIndexer {
         return ProjectDeclarationIndex(loads, declarations, references)
     }
 
-    private class LoadContext(val load: DescriptionLoadEvent, val inherited: List<String>) {
-        private val scopes by lazy(LazyThreadSafetyMode.NONE) { load.file.psi.scopesFor(load.bindings) }
+    /** Only the dynamic parent supplies an incoming environment. A function keeps the
+     *  calling configuration. An include starts a fresh description in the same namespace. */
+    private class ExecutionScopes {
+        private data class Projection(val block: LuaBlock, val bindings: DescriptionBindings, val entry: ApiLookupView)
 
-        fun viewAt(call: LuaFunctionCall): ApiLookupView = scopes.viewAt(call)
+        private val byExecution = mutableMapOf<DescriptionExecution, Map<LuaFunctionCall, ApiLookupView>>()
+        private val projections = mutableMapOf<Projection, Map<LuaFunctionCall, ApiLookupView>>()
 
-        fun namespaceAt(call: LuaFunctionCall): List<String>? =
-            declarationNamespace(viewAt(call))?.let { inherited + it }
+        fun viewAt(site: ExecutedCall): ApiLookupView? {
+            val execution = site.execution
+            val views = byExecution.getOrPut(execution) {
+                val entry = entryView(execution) ?: return null
+                val bindings = DescriptionBindings(execution.calls)
+                projections.getOrPut(Projection(execution.block, bindings, entry)) {
+                    XMakePsiDomainInterpreter.projectExecution(execution.block, bindings, entry)
+                }
+            }
+            return views[site.call]
+        }
+
+        private fun entryView(execution: DescriptionExecution): ApiLookupView? {
+            execution.caller?.let { return viewAt(it) }
+            val include = execution.load.includedBy ?: return ApiLookupView.DESCRIPTION_GLOBAL_ROOT
+            val parent = viewAt(include) ?: return null
+            val roots = parent.possibleScopes.map { ExecutionScope.Description(it.root) }.distinct()
+            return roots.singleOrNull()?.let { ApiLookupView.Direct(it) } ?: ApiLookupView.Branches(roots)
+        }
     }
 
-    private fun LoadContext.declarationSite(call: LuaFunctionCall, kind: String): DeclarationSite? {
+    private fun declarationSite(
+        load: DescriptionLoadEvent,
+        call: LuaFunctionCall,
+        kind: String,
+        view: ApiLookupView,
+    ): DeclarationSite? {
         val string = exactFirstStringArgument(call) ?: return null
         val content = LuaStaticStringLiterals.exactUnescapedStaticContentText(string) ?: return null
-        val namespace = namespaceAt(call) ?: return null
+        val namespace = declarationNamespace(view) ?: return null
         val name = qualifiedNameOrNull(content) ?: return null
         val key = name.declarationKey(kind, namespace)
         return DeclarationSite(
@@ -101,8 +127,12 @@ internal object DeclarationIndexer {
         return call.takeIf { exactFirstStringArgument(it) === string }
     }
 
-    private fun LoadContext.pendingReferences(call: LuaFunctionCall): List<PendingReference> {
-        val scopes = referenceScopes(call, inherited, viewAt(call)) ?: return emptyList()
+    private fun pendingReferences(
+        load: DescriptionLoadEvent,
+        call: LuaFunctionCall,
+        view: ApiLookupView,
+    ): List<PendingReference> {
+        val scopes = referenceScopes(call, view) ?: return emptyList()
         return referenceStringsOf(call).mapNotNull { string ->
             val content = LuaStaticStringLiterals.exactUnescapedStaticContentText(string) ?: return@mapNotNull null
             PendingReference(load, string, scopes.map { it.lookup(content) })
@@ -126,7 +156,7 @@ internal object DeclarationIndexer {
         val call = PsiTreeUtil.getParentOfType(string, LuaFunctionCall::class.java, false) ?: return null
         if (call.calleeName !in referenceApis) return null
         if (!call.isXMakeCallCandidate() || DescriptionModel.isAlwaysShadowed(call)) return null
-        val scopes = referenceScopes(call, emptyList(), LookupContext.at(call)) ?: return null
+        val scopes = referenceScopes(call, LookupContext.at(call)) ?: return null
         if (referenceStringsOf(call).none { it === string }) return null
         val content = LuaStaticStringLiterals.exactUnescapedStaticContentText(string) ?: return null
         return scopes.map { it.lookup(content) }
@@ -139,7 +169,6 @@ internal object DeclarationIndexer {
     /** A single unknown caller prevents a reliable interpretation of the argument. */
     private fun referenceScopes(
         call: LuaFunctionCall,
-        inherited: List<String>,
         view: ApiLookupView,
     ): List<ReferenceScope>? {
         val calleeName = call.calleeName ?: return null
@@ -151,7 +180,7 @@ internal object DeclarationIndexer {
             val scopeKind = scope.descriptionApiScopeKind?.toDescriptionKeywordOrNull()
             val kind = XMakeDeclaredNameArguments.entryKeywordOf(calleeName, scopeKind) ?: return null
             val local = scope.root.localNamespacePath() ?: return null
-            ReferenceScope(kind, inherited + local)
+            ReferenceScope(kind, local)
         }.distinct()
     }
 

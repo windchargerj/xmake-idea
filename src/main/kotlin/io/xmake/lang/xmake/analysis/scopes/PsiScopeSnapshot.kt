@@ -72,13 +72,6 @@ internal fun PsiFile.scopeRegions(): ScopeRegions =
 internal fun PsiFile.descriptionBindings(): DescriptionBindings =
     if (virtualFile == null) DescriptionBindings.EMPTY else project.xmakeAnalysis.descriptionBindings(this)
 
-/** A declaration belongs to one load. The editor projection combines all visits to this PSI. */
-internal fun PsiFile.scopesFor(bindings: DescriptionBindings): PsiScopeSnapshot {
-    val shared = scopeRegions()
-    if (shared.bindings == bindings) return shared.snapshot
-    return XMakePsiDomainInterpreter.interpret(this, projectScopeKinds(this), bindings)
-}
-
 /** All execution regions and diagnostics in this file, independent of a query position. */
 internal fun PsiFile.xmakeScopes(): FileScope =
     withScopeSnapshot { _, snapshot -> snapshot.fileScope }
