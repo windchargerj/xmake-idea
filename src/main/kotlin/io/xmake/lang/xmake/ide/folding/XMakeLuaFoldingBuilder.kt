@@ -7,14 +7,16 @@ import com.intellij.openapi.editor.Document
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaString
-import io.xmake.lang.xmake.analysis.lookup.DomainRegion
 import io.xmake.lang.xmake.analysis.context.DomainRegionCalls
-import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 import io.xmake.lang.xmake.analysis.context.xmakeScopes
+import io.xmake.lang.xmake.analysis.lookup.DomainRegion
 import io.xmake.lang.xmake.catalog.api.DomainKind
+import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 import io.xmake.lang.xmake.description.scope.toDescriptionKeywordOrNull
+import io.xmake.lang.xmake.ide.declaredNamespace
 
 class XMakeLuaFoldingBuilder : CustomFoldingBuilder(), DumbAware {
 
@@ -29,59 +31,27 @@ class XMakeLuaFoldingBuilder : CustomFoldingBuilder(), DumbAware {
         quick: Boolean
     ) {
         val file = element.containingFile ?: return
-        file.xmakeScopes().regions.forEach { region ->
-            when (region.domain) {
-                DomainKind.CONFIGURATION -> addConfigurationDescriptor(descriptors, file, region)
-                DomainKind.SCRIPT -> addScriptDescriptor(descriptors, file, region)
-                DomainKind.DESCRIPTION -> addNamespaceDescriptor(descriptors, file, region)
-                DomainKind.UNKNOWN -> Unit
-            }
-        }
+        file.xmakeScopes().regions.mapNotNullTo(descriptors) { it.foldDescriptor(file) }
     }
 
-    private fun addConfigurationDescriptor(
-        descriptors: MutableList<FoldingDescriptor>,
-        root: PsiElement,
-        region: DomainRegion
-    ) {
-        val range = region.toTextRange() ?: return
-        if (range.length <= 0) {
-            return
+    // A recovered scope needs a nonempty range and an opener, but no explicit end call.
+    private fun DomainRegion.foldDescriptor(file: PsiFile): FoldingDescriptor? {
+        val range = toTextRange() ?: return null
+        if (range.length <= 0) return null
+        if (domain == DomainKind.SCRIPT) {
+            if (range.length <= SCRIPT_SCOPE_FOLD_THRESHOLD) return null
+            return FoldingDescriptor(findAnchor(file, range).node, range)
         }
-        val call = DomainRegionCalls.opening(root.containingFile, region) ?: return
-        val anchor = findAnchor(root, range) ?: return
-        val keyword = region.configurationType?.toDescriptionKeywordOrNull() ?: return
-        val firstString = PsiTreeUtil.findChildOfType(call, LuaString::class.java)?.text ?: ""
-        val placeholder = "$keyword($firstString)"
-        descriptors.add(FoldingDescriptor(anchor.node, range, null, placeholder))
-    }
 
-    private fun addNamespaceDescriptor(
-        descriptors: MutableList<FoldingDescriptor>,
-        root: PsiElement,
-        region: DomainRegion
-    ) {
-        val range = region.toTextRange() ?: return
-        if (range.length <= 0 || region.root !is DomainRoot.Namespace) {
-            return
+        val keyword = when {
+            domain == DomainKind.CONFIGURATION -> configurationType?.toDescriptionKeywordOrNull() ?: return null
+            declaredNamespace != null -> DescriptionScopeCallClassifier.NAMESPACE_ENTRY_NAME
+            else -> return null
         }
-        val call = DomainRegionCalls.opening(root.containingFile, region) ?: return
-        val anchor = findAnchor(root, range) ?: return
-        val firstString = PsiTreeUtil.findChildOfType(call, LuaString::class.java)?.text ?: ""
-        descriptors.add(FoldingDescriptor(anchor.node, range, null, "namespace($firstString)"))
-    }
-
-    private fun addScriptDescriptor(
-        descriptors: MutableList<FoldingDescriptor>,
-        root: PsiElement,
-        region: DomainRegion
-    ) {
-        val range = region.toTextRange() ?: return
-        if (range.length <= SCRIPT_SCOPE_FOLD_THRESHOLD) {
-            return
-        }
-        val anchor = findAnchor(root, range) ?: return
-        descriptors.add(FoldingDescriptor(anchor.node, range))
+        val call = DomainRegionCalls.opening(file, this) ?: return null
+        // Preserve the first string's source spelling, including quotes.
+        val firstString = PsiTreeUtil.findChildOfType(call, LuaString::class.java)?.text.orEmpty()
+        return FoldingDescriptor(findAnchor(file, range).node, range, null, "$keyword($firstString)")
     }
 
     override fun getLanguagePlaceholderText(node: ASTNode, range: TextRange): String = "..."
@@ -94,8 +64,7 @@ class XMakeLuaFoldingBuilder : CustomFoldingBuilder(), DumbAware {
         return TextRange(start, end)
     }
 
-    private fun findAnchor(root: PsiElement, range: TextRange): PsiElement? {
-        val file = root.containingFile
+    private fun findAnchor(file: PsiFile, range: TextRange): PsiElement {
         val start = file.findElementAt(range.startOffset) ?: return file
         val endOffset = (range.endOffset - 1).coerceAtLeast(range.startOffset)
         val end = file.findElementAt(endOffset) ?: return start

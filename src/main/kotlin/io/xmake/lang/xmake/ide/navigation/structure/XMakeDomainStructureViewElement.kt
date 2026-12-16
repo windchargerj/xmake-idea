@@ -7,14 +7,15 @@ import com.intellij.navigation.ItemPresentation
 import com.intellij.navigation.NavigationItem
 import com.intellij.psi.PsiElement
 import io.xmake.lang.lua.psi.LuaFunctionCall
-import io.xmake.lang.xmake.analysis.lookup.DomainRegion
 import io.xmake.lang.xmake.analysis.context.DomainRegionCalls
-import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 import io.xmake.lang.xmake.analysis.context.xmakeScopes
-import io.xmake.lang.xmake.analysis.project.xmakeApi
-import io.xmake.lang.xmake.catalog.api.DomainKind
+import io.xmake.lang.xmake.analysis.lookup.DomainRegion
+import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
-import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
+import io.xmake.lang.xmake.ide.declaredNamespace
+import io.xmake.lang.xmake.ide.isScopeEntryByName
+import io.xmake.lang.xmake.ide.scopeCallByName
+import io.xmake.lang.xmake.ide.scopeParentRoot
 import io.xmake.lang.xmake.language.XMakeFile
 
 open class XMakeDomainStructureViewElement(
@@ -38,8 +39,7 @@ open class XMakeDomainStructureViewElement(
     }
 
     override fun getPresentation(): ItemPresentation {
-        val name = (element as? LuaFunctionCall)?.calleeName ?: return XMakeStructureItemPresentation(element)
-        return if (DescriptionScopeCallClassifier.isStructuralEntry(name, element.project.xmakeApi.projectScopeKinds)) {
+        return if (element is LuaFunctionCall && element.isScopeEntryByName()) {
             XMakeDomainRegionItemPresentation(element)
         } else {
             XMakeStructureItemPresentation(element)
@@ -48,10 +48,11 @@ open class XMakeDomainStructureViewElement(
 
     override fun getChildren(): Array<out TreeElement?> {
         val file = element.containingFile as? XMakeFile ?: return emptyArray()
-        // A configuration shares its namespace root with its siblings but never owns them.
+        // Keep recovered regions with a live opener. Only a namespace can own other entries.
         val parent = when {
             element is XMakeFile -> null
-            region != null && isNamespaceNode(element, region) -> region
+            region?.declaredNamespace != null && element is LuaFunctionCall &&
+                element.scopeCallByName() == DescriptionScopeCall.NamespaceEntry -> region
             else -> return emptyArray()
         }
 
@@ -68,27 +69,12 @@ open class XMakeDomainStructureViewElement(
 
     private fun DomainRegion.isDirectChildOf(parentRegion: DomainRegion?): Boolean {
         val parentRoot = parentRegion?.root ?: DomainRoot.Global
-        val matches = when (domain) {
-            DomainKind.CONFIGURATION -> root == parentRoot
-            DomainKind.DESCRIPTION -> root is DomainRoot.Namespace && root.parent == parentRoot
-            DomainKind.SCRIPT, DomainKind.UNKNOWN -> false
-        }
-        if (!matches) return false
+        if (scopeParentRoot != parentRoot) return false
         if (parentRegion == null) return true
         val parentStart = parentRegion.rangeStartOffset ?: return true
         val parentEnd = parentRegion.rangeEndOffset ?: return true
         val start = rangeStartOffset ?: return false
         val end = rangeEndOffset ?: return false
         return start > parentStart && end <= parentEnd
-    }
-
-    private fun isNamespaceNode(element: PsiElement, region: DomainRegion): Boolean {
-        if (element !is LuaFunctionCall || region.domain != DomainKind.DESCRIPTION) return false
-        if (region.root !is DomainRoot.Namespace) return false
-        val calleeName = element.calleeName ?: return false
-        return DescriptionScopeCallClassifier.classify(
-            calleeName,
-            element.project.xmakeApi.projectScopeKinds,
-        ) is DescriptionScopeCall.NamespaceEntry
     }
 }

@@ -1,6 +1,5 @@
 package io.xmake.lang.xmake.ide.highlighting
 
-import com.intellij.codeInsight.highlighting.BraceHighlightingHandler
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
@@ -12,6 +11,7 @@ import com.intellij.openapi.editor.event.CaretEvent
 import com.intellij.openapi.editor.event.CaretListener
 import com.intellij.openapi.editor.event.DocumentEvent
 import com.intellij.openapi.editor.event.DocumentListener
+import com.intellij.openapi.editor.markup.HighlighterLayer
 import com.intellij.openapi.editor.markup.HighlighterTargetArea
 import com.intellij.openapi.editor.markup.RangeHighlighter
 import com.intellij.openapi.fileEditor.FileEditor
@@ -28,6 +28,9 @@ import io.xmake.lang.xmake.language.XMakeFile
 import io.xmake.lang.xmake.language.XMakeFileType
 import io.xmake.lang.xmake.language.xmakeCatalogSource
 import java.util.concurrent.atomic.AtomicBoolean
+
+// Match the platform's brace layer without depending on its internal handler.
+private const val SCOPE_PAIR_LAYER = HighlighterLayer.LAST + 1
 
 /** Highlights the two calls that open and close a scope when the caret is on either, the way the
  *  editor's own brace highlighting does for brackets and block keywords. The pair comes from the
@@ -105,28 +108,27 @@ class XMakeScopePairHighlighter(private val project: Project) : FileEditorManage
 
         override fun documentChanged(event: DocumentEvent) = update()
 
-        /** Typing reaches here before the PSI behind the document is committed, and the pair is
-         *  read from the PSI. So the highlight waits for the commit instead of waiting for the
-         *  next move of the caret. Every change registers its own wait, so each one clears what
-         *  the one before it drew. */
+        /** Clear stale offsets immediately. Several callbacks can run for one commit, so each
+         *  replaces the previous marks using the current caret and catalog. */
         fun update() {
-            clear()
-            PsiDocumentManager.getInstance(project)
-                .performForCommittedDocument(editor.document, Runnable { highlight() })
-        }
-
-        private fun highlight() {
             if (disposed) return
             clear()
-            val psiFile = PsiDocumentManager.getInstance(project)
-                .getPsiFile(editor.document) as? XMakeFile ?: return
+            val documents = PsiDocumentManager.getInstance(project)
+            documents.performForCommittedDocument(editor.document) { highlight(documents) }
+        }
+
+        private fun highlight(documents: PsiDocumentManager) {
+            if (disposed) return
+            clear()
+            val psiFile = documents.getPsiFile(editor.document) as? XMakeFile ?: return
+            // Only a parsed pair qualifies. Recovered or still-open regions get no marks.
             val pair = ScopePairs.at(psiFile, editor.caretModel.offset) ?: return
             for (range in listOf(pair.opening, pair.closing)) {
                 highlighters += editor.markupModel.addRangeHighlighter(
                     CodeInsightColors.MATCHED_BRACE_ATTRIBUTES,
                     range.startOffset,
                     range.endOffset,
-                    BraceHighlightingHandler.LAYER,
+                    SCOPE_PAIR_LAYER,
                     HighlighterTargetArea.EXACT_RANGE,
                 )
             }

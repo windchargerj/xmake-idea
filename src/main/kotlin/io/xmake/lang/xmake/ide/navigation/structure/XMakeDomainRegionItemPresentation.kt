@@ -6,36 +6,33 @@ import com.intellij.psi.PsiElement
 import io.xmake.icons.XMakeIcons
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
-import io.xmake.lang.xmake.analysis.project.xmakeApi
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
-import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
+import io.xmake.lang.xmake.ide.scopeCallByName
 import java.util.Locale
 import javax.swing.Icon
 
-class XMakeDomainRegionItemPresentation(private val element: PsiElement): ItemPresentation {
+class XMakeDomainRegionItemPresentation(private val element: PsiElement) : ItemPresentation {
+    // The catalog or the PSI can change while the tree keeps this presentation.
+    private val call: LuaFunctionCall? get() = element as? LuaFunctionCall
+
     override fun getPresentableText(): String =
-        when (val call = structuralCall()) {
+        when (val entry = call?.scopeCallByName()) {
             DescriptionScopeCall.NamespaceEntry -> "Namespace"
-            is DescriptionScopeCall.ConfigurationEntry -> call.type.displayName()
+            is DescriptionScopeCall.ConfigurationEntry -> entry.type.displayName()
             else -> element.text
         }
 
     override fun getLocationString(): String =
-        (element as? LuaFunctionCall)?.let(LuaCallArgumentShapes::firstArgumentDisplayText).orEmpty()
+        call?.let(LuaCallArgumentShapes::firstArgumentDisplayText).orEmpty()
 
     override fun getIcon(unused: Boolean): Icon =
-        when (val call = structuralCall()) {
+        when (val entry = call?.scopeCallByName()) {
             DescriptionScopeCall.NamespaceEntry -> AllIcons.Nodes.Folder
-            is DescriptionScopeCall.ConfigurationEntry -> iconFor(call.type)
+            is DescriptionScopeCall.ConfigurationEntry -> iconFor(entry.type)
             else -> XMakeIcons.TARGET
         }
-
-    private fun structuralCall(): DescriptionScopeCall? {
-        val name = (element as? LuaFunctionCall)?.calleeName ?: return null
-        return DescriptionScopeCallClassifier.classify(name, element.project.xmakeApi.projectScopeKinds)
-    }
 }
 
 private fun iconFor(type: ConfigurationDomainType): Icon =

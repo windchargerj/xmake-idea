@@ -8,20 +8,20 @@ import com.intellij.psi.TokenType
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.parents
 import com.intellij.ui.breadcrumbs.BreadcrumbsProvider
-import io.xmake.lang.lua.analysis.calls.isDirectGlobalCall
+import io.xmake.lang.lua.analysis.calls.LuaGlobalCall
+import io.xmake.lang.lua.analysis.calls.classifyGlobalCall
 import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaFunctionDefinition
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
 import io.xmake.lang.xmake.analysis.context.DomainRegionCalls
 import io.xmake.lang.xmake.analysis.context.DomainRegionSelection
-import io.xmake.lang.xmake.analysis.lookup.DomainRoot
 import io.xmake.lang.xmake.analysis.context.xmakeScopes
-import io.xmake.lang.xmake.analysis.project.xmakeApi
-import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
+import io.xmake.lang.xmake.ide.scopeCallByName
+import io.xmake.lang.xmake.ide.scopeParentRoot
 import io.xmake.lang.xmake.language.XMakeFile
 import io.xmake.lang.xmake.language.XMakeLanguage
 import javax.swing.Icon
@@ -58,17 +58,16 @@ class XMakeBreadcrumbsProvider : BreadcrumbsProvider {
 
     private class Crumb(val text: String, val icon: Icon?, val tooltip: String?)
 
-    private fun crumbOf(element: PsiElement): Crumb? = when {
-        element is XMakeFile -> Crumb(element.name, element.getIcon(0), null)
-        element is LuaFunctionCall -> callCrumb(element)
+    private fun crumbOf(element: PsiElement): Crumb? = when (element) {
+        is XMakeFile -> Crumb(element.name, element.getIcon(0), null)
+        is LuaFunctionCall -> callCrumb(element)
         else -> functionStatementCrumb(element)
     }
 
     private fun callCrumb(call: LuaFunctionCall): Crumb? {
-        val name = call.calleeName ?: return null
-        if (!call.isDirectGlobalCall()) return null
-        val scopeKinds = call.project.xmakeApi.projectScopeKinds
-        val kind = when (val structural = DescriptionScopeCallClassifier.classify(name, scopeKinds)) {
+        // A recovered region can guide parent lookup, but an uncertain call gets no crumb.
+        val name = (classifyGlobalCall(call) as? LuaGlobalCall.Direct)?.name ?: return null
+        val kind = when (val structural = call.scopeCallByName(name)) {
             is DescriptionScopeCall.ConfigurationEntry -> structural.type.toDescriptionKeyword()
             DescriptionScopeCall.NamespaceEntry -> DescriptionScopeCallClassifier.NAMESPACE_ENTRY_NAME
             else -> null
@@ -102,10 +101,7 @@ class XMakeBreadcrumbsProvider : BreadcrumbsProvider {
         val regions = file.xmakeScopes().regions
         return DomainRegionSelection.regionsAt(regions, element.textRange.startOffset, file.textLength)
             .asSequence()
-            .filter { region ->
-                region.domain == DomainKind.CONFIGURATION ||
-                    (region.domain == DomainKind.DESCRIPTION && region.root is DomainRoot.Namespace)
-            }
+            .filter { it.scopeParentRoot != null }
             .mapNotNull { region -> DomainRegionCalls.opening(file, region) }
             // Skip the element's own opening call to avoid a cycle.
             .firstOrNull { call -> !PsiTreeUtil.isAncestor(call, element, false) }
