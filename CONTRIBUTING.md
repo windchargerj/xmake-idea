@@ -66,6 +66,7 @@ Thank you to all our sponsors! (please ask your company to also support this ope
 * 请先更新你的本地分支到最新，再进行提交代码请求，确保没有合并冲突
 * 编写友好可读的提交信息
 * 请使用与工程代码相同的代码规范
+* 参阅[测试指南](docs/testing.md)，选择测试层并在本地验证改动
 * 确保提交的代码缩进是四个空格，而不是tab
 * 请提交代码到 `dev` 分支；通过审核后，变更会合入 `dev`，发布也从 `dev` 准备
 * 为了规范化提交日志的格式，commit消息，不要用中文，请用英文描述
