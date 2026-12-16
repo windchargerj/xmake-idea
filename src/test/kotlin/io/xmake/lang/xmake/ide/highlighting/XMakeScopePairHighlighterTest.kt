@@ -20,16 +20,35 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import org.junit.Assert.assertEquals
+
+private val targetScript = """
+    target("core")
+        set_kind("binary")
+    target_end()
+""".trimIndent()
+
+private val targetPair = listOf(rangeOf(targetScript, "target"), rangeOf(targetScript, "target_end"))
+
+class XMakeScopePairHighlighterStartupTest : XMakeTestCase() {
+
+    fun testTypingKeepsBothEndsHighlighted() {
+        configureXMakeLua(targetScript)
+        val editor = myFixture.editor
+        editor.caretModel.moveToOffset(targetScript.indexOf("target_end") + 3)
+        assertHighlights(editor, targetPair)
+
+        WriteCommandAction.runWriteCommandAction(project) {
+            editor.document.insertString(targetScript.length, "\n")
+            assertTrue(matchedScopes(editor).isEmpty())
+        }
+        PsiDocumentManager.getInstance(project).commitDocument(editor.document)
+        assertHighlights(editor, targetPair)
+    }
+}
 
 class XMakeScopePairHighlighterTest : XMakeTestCase() {
 
-    private val text = """
-        target("core")
-            set_kind("binary")
-        target_end()
-    """.trimIndent()
-
-    private val targetPair = listOf(rangeOf(text, "target"), rangeOf(text, "target_end"))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val serviceLifetime = Disposer.newDisposable()
 
@@ -49,50 +68,36 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
     }
 
     fun testTheCaretOnAScopeCallHighlightsBothEnds() {
-        configureXMakeLua(text)
+        configureXMakeLua(targetScript)
         val caret = myFixture.editor.caretModel
 
-        caret.moveToOffset(text.indexOf("target_end") + 3)
-        assertHighlights(targetPair)
-        caret.moveToOffset(text.indexOf("target") + 2)
-        assertHighlights(targetPair)
-        caret.moveToOffset(text.indexOf("set_kind") + 2)
+        caret.moveToOffset(targetScript.indexOf("target_end") + 3)
+        assertHighlights(myFixture.editor, targetPair)
+        caret.moveToOffset(targetScript.indexOf("target") + 2)
+        assertHighlights(myFixture.editor, targetPair)
+        caret.moveToOffset(targetScript.indexOf("set_kind") + 2)
         assertNoHighlights()
     }
 
     fun testRapidMovesOnlyShowTheLastPair() {
-        val source = "$text\noption(\"debug\")\noption_end()"
+        val source = "$targetScript\noption(\"debug\")\noption_end()"
         configureXMakeLua(source)
         val caret = myFixture.editor.caretModel
-        caret.moveToOffset(text.indexOf("target_end"))
-        caret.moveToOffset(text.indexOf("binary"))
+        caret.moveToOffset(targetScript.indexOf("target_end"))
+        caret.moveToOffset(targetScript.indexOf("binary"))
         caret.moveToOffset(rangeOf(source, "option").endOffset)
         val optionPair = listOf(rangeOf(source, "option"), rangeOf(source, "option_end"))
-        assertHighlights(optionPair)
+        assertHighlights(myFixture.editor, optionPair)
         // Earlier lookups must not overwrite the final pair even if they finish later.
         waitCoroutinesBlocking(scope)
         assertEquals(optionPair, matchedScopes(myFixture.editor))
     }
 
-    fun testTypingKeepsBothEndsHighlighted() {
-        configureXMakeLua(text)
-        val editor = myFixture.editor
-        editor.caretModel.moveToOffset(text.indexOf("target_end") + 3)
-        assertHighlights(targetPair)
-
-        WriteCommandAction.runWriteCommandAction(project) {
-            editor.document.insertString(text.length, "\n")
-            assertTrue(matchedScopes(editor).isEmpty())
-        }
-        PsiDocumentManager.getInstance(project).commitDocument(editor.document)
-        assertHighlights(targetPair)
-    }
-
     fun testOnlyTheLatestCaretAndCommittedOffsetsAreHighlighted() {
-        configureXMakeLua(text)
+        configureXMakeLua(targetScript)
         val editor = myFixture.editor
         editor.caretModel.moveToOffset(2)
-        assertHighlights(targetPair)
+        assertHighlights(editor, targetPair)
 
         WriteCommandAction.runWriteCommandAction(project) {
             editor.document.insertString(0, "-- header\n")
@@ -104,22 +109,22 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
         assertNoHighlights()
         editor.caretModel.moveToOffset(editor.document.text.indexOf("target_end"))
         val edited = editor.document.text
-        assertHighlights(listOf(rangeOf(edited, "target"), rangeOf(edited, "target_end")))
+        assertHighlights(editor, listOf(rangeOf(edited, "target"), rangeOf(edited, "target_end")))
     }
 
     fun testADisposedHighlighterFollowsTheCaretNoLonger() {
-        configureXMakeLua(text)
+        configureXMakeLua(targetScript)
         val editor = myFixture.editor
         editor.caretModel.moveToOffset(2)
-        assertHighlights(targetPair)
+        assertHighlights(editor, targetPair)
 
         WriteCommandAction.runWriteCommandAction(project) {
-            editor.document.insertString(text.length, "\n")
+            editor.document.insertString(targetScript.length, "\n")
             Disposer.dispose(serviceLifetime)
         }
         PsiDocumentManager.getInstance(project).commitDocument(editor.document)
         assertNoHighlights()
-        editor.caretModel.moveToOffset(text.indexOf("target_end"))
+        editor.caretModel.moveToOffset(targetScript.indexOf("target_end"))
         assertNoHighlights()
     }
 
@@ -137,7 +142,7 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
         val stamp = myFixture.editor.document.modificationStamp
         publishXMakeApis(recordedApis { it.copy(projectScopeKinds = it.projectScopeKinds + "xpack") })
         assertTrue(matchedScopes(myFixture.editor).isEmpty())
-        assertHighlights(listOf(rangeOf(xpack, "xpack"), rangeOf(xpack, "xpack_end")))
+        assertHighlights(myFixture.editor, listOf(rangeOf(xpack, "xpack"), rangeOf(xpack, "xpack_end")))
         publishXMakeApis(recordedApis())
         assertNoHighlights()
         assertEquals(offset, myFixture.editor.caretModel.offset)
@@ -145,39 +150,26 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
     }
 
     fun testReleasingOneSplitLeavesTheOtherEditorAttached() {
-        configureXMakeLua(text)
+        configureXMakeLua(targetScript)
         val editor = myFixture.editor
         val factory = EditorFactory.getInstance()
         val second = factory.createEditor(editor.document, project, EditorKind.MAIN_EDITOR)
         try {
-            second.caretModel.moveToOffset(text.indexOf("binary"))
-            editor.caretModel.moveToOffset(text.indexOf("target_end") + 3)
-            assertHighlights(targetPair, editor)
+            second.caretModel.moveToOffset(targetScript.indexOf("binary"))
+            editor.caretModel.moveToOffset(targetScript.indexOf("target_end") + 3)
+            assertHighlights(editor, targetPair)
             assertNoHighlights(second)
 
             second.caretModel.moveToOffset(2)
-            assertHighlights(targetPair, second)
-            assertHighlights(targetPair, editor)
+            assertHighlights(second, targetPair)
+            assertHighlights(editor, targetPair)
         } finally {
             factory.releaseEditor(second)
         }
-        editor.caretModel.moveToOffset(text.indexOf("set_kind") + 2)
+        editor.caretModel.moveToOffset(targetScript.indexOf("set_kind") + 2)
         assertNoHighlights(editor)
         editor.caretModel.moveToOffset(1)
-        assertHighlights(targetPair, editor)
-    }
-
-    private fun assertHighlights(expected: List<TextRange>, editor: Editor = myFixture.editor) {
-        PlatformTestUtil.waitWithEventsDispatching(
-            {
-                val committed = PsiDocumentManager.getInstance(project).isCommitted(editor.document)
-                "Expected $expected, matchedScopes(editor)=${matchedScopes(editor)}, " +
-                    "caret=${editor.caretModel.offset}, stamp=${editor.document.modificationStamp}, committed=$committed"
-            },
-            { matchedScopes(editor) == expected },
-            10,
-        )
-        assertEquals(expected, matchedScopes(editor))
+        assertHighlights(editor, targetPair)
     }
 
     private fun assertNoHighlights(editor: Editor = myFixture.editor) {
@@ -185,13 +177,26 @@ class XMakeScopePairHighlighterTest : XMakeTestCase() {
         waitCoroutinesBlocking(scope)
         assertEquals(emptyList<TextRange>(), matchedScopes(editor))
     }
-
-    private fun matchedScopes(editor: Editor): List<TextRange> =
-        editor.markupModel.allHighlighters
-            .filter { it.textAttributesKey == CodeInsightColors.MATCHED_BRACE_ATTRIBUTES }
-            .map { it.textRange }
-            .sortedBy { it.startOffset }
-
-    private fun rangeOf(source: String, name: String): TextRange =
-        TextRange.from(source.indexOf(name), name.length)
 }
+
+private fun assertHighlights(editor: Editor, expected: List<TextRange>) {
+    PlatformTestUtil.waitWithEventsDispatching(
+        {
+            val committed = editor.project?.let { PsiDocumentManager.getInstance(it).isCommitted(editor.document) }
+            "Expected $expected, matchedScopes(editor)=${matchedScopes(editor)}, " +
+                "caret=${editor.caretModel.offset}, stamp=${editor.document.modificationStamp}, committed=$committed"
+        },
+        { matchedScopes(editor) == expected },
+        10,
+    )
+    assertEquals(expected, matchedScopes(editor))
+}
+
+private fun matchedScopes(editor: Editor): List<TextRange> =
+    editor.markupModel.allHighlighters
+        .filter { it.textAttributesKey == CodeInsightColors.MATCHED_BRACE_ATTRIBUTES }
+        .map { it.textRange }
+        .sortedBy { it.startOffset }
+
+private fun rangeOf(source: String, name: String): TextRange =
+    TextRange.from(source.indexOf(name), name.length)
