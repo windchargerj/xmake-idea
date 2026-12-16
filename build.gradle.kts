@@ -73,11 +73,8 @@ sourceSets {
 
 tasks {
     generateGrammarSource {
-        outputDirectory = outputDirectory.resolve("io/xmake/lang/lua/grammar")
-        arguments = listOf(
-            "-package", "io.xmake.lang.lua.grammar",
-            "-long-messages",
-        )
+        packageName.set("io.xmake.lang.lua.grammar")
+        arguments = listOf("-long-messages")
     }
 
     compileKotlin {
