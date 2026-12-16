@@ -25,6 +25,24 @@ class DescriptionExecutionContextTest : XMakeTestCase() {
         assertSame(strings(root).single { it.text == "\"lib\"" }, XMakeDeclarations.navigationTarget(project, use))
     }
 
+    fun testGlobalDependencyTakesPriorityOverTheCallingNamespace() {
+        val defs = myFixture.addFileToProject("defs/xmake.lua", "function wire() add_deps('lib') end")
+        val root = configureXMakeLua(
+            """
+            target("lib")
+            target_end()
+            includes("defs")
+            namespace("p")
+                target("lib")
+                target("app")
+                wire()
+            namespace_end()
+            """.trimIndent(),
+        )
+        val global = strings(root).filter { it.text == "\"lib\"" }.minBy { it.textOffset }
+        assertSame(global, XMakeDeclarations.navigationTarget(project, strings(defs).single()))
+    }
+
     fun testEachCallUsesItsOwnNamespaceAndAmbiguousUsesDoNotNavigate() {
         val defs = myFixture.addFileToProject("defs/xmake.lua", "function wire() add_deps('lib') end")
         val root = configureXMakeLua(
@@ -104,6 +122,37 @@ class DescriptionExecutionContextTest : XMakeTestCase() {
             listOf(DeclarationKey("target", listOf("a"), "core"), DeclarationKey("target", listOf("b"), "core")),
             XMakeDeclarations.keys(file),
         )
+    }
+
+    fun testOneInvocationClosesItsOptionAndTheNextKeepsItOpen() {
+        val file = configureXMakeLua(
+            """
+            option("dep")
+            option_end()
+            target("dep")
+            target_end()
+            local function configure()
+                option("f", body)
+                add_deps("dep")
+            end
+            function body() end
+            configure()
+            body = {"item"}
+            configure()
+            """.trimIndent(),
+        )
+        val use = strings(file).filter { it.text == "\"dep\"" }.maxBy { it.textOffset }
+        val references = XMakeDeclarations.resolvedReferences(file).filter { it.string === use }
+        assertEquals(setOf("target", "option"), references.map { it.key.kind }.toSet())
+        assertNull(XMakeDeclarations.navigationTarget(project, use))
+    }
+
+    fun testDirectoryAdditionsUseTheCallerOfTheIncludedFunction() {
+        myFixture.addFileToProject("defs/xmake.lua", "function register() add_moduledirs('modules') end")
+        myFixture.addFileToProject("defs/modules/wrong.lua", "return {}")
+        val module = myFixture.addFileToProject("modules/right.lua", "return {}")
+        val root = configureXMakeLua("includes('defs')\nregister()")
+        assertEquals(listOf(module.virtualFile.parent), requireNotNull(DescriptionModel.forPlace(root)).moduleDirectories)
     }
 
     private fun strings(file: PsiFile): List<LuaString> = PsiTreeUtil.findChildrenOfType(file, LuaString::class.java).toList()

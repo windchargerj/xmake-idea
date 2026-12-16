@@ -7,6 +7,7 @@ import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.analysis.LuaLiteralBranches
 import io.xmake.lang.lua.analysis.LuaNameVisibility
+import io.xmake.lang.lua.analysis.LuaWrites
 import io.xmake.lang.lua.psi.LuaBlock
 import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaFunctionCall
@@ -14,11 +15,9 @@ import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 import io.xmake.lang.lua.psi.LuaStatement
-import io.xmake.lang.lua.psi.shape.LuaAssignmentInitializerShapes
-import io.xmake.lang.lua.psi.shape.LuaCallArgumentKind
-import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
-import io.xmake.lang.lua.psi.shape.LuaFirstIndexShape
 import io.xmake.lang.lua.psi.shape.LuaStaticTableConstructors
+import io.xmake.lang.lua.psi.shape.directFunctionBody
+import io.xmake.lang.lua.psi.shape.unparenthesized
 import io.xmake.lang.xmake.analysis.calls.CallBindings
 import io.xmake.lang.xmake.analysis.calls.ConfigurationEntryCallParser
 import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
@@ -26,6 +25,7 @@ import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
 import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
+import io.xmake.lang.xmake.description.scope.XMakeConfigurationEntryCall.BodyShape
 
 internal class DescriptionTracer(private val placeFile: PsiFile) {
     private val scopeKinds = projectScopeKinds(placeFile)
@@ -262,15 +262,13 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
             val argument = arguments.getOrNull(1)
 
             // Capture a named callback now, before later arguments can rebind it.
-            val inlineBody = if (LuaCallArgumentShapes.argumentKind(call, 1) == LuaCallArgumentKind.FUNCTION) {
-                PsiTreeUtil.findChildOfType(argument, LuaFunctionBody::class.java)
-            } else null
-            val name = argument?.let(::callbackName)
+            val inlineBody = argument?.directFunctionBody()
+            val name = argument?.unparenthesized()?.let(::callbackName)
             val binding = name?.let(::bindingAtRead)
             val callback = binding?.let(::functionValue)
             val outcome = when {
                 callback != null -> CallBindings.withCallback(name)
-                name != null && call.calleeName != DescriptionScopeCallClassifier.NAMESPACE_ENTRY_NAME -> tableArgument(binding)
+                name != null -> namedBody(call, binding)
                 else -> CallBindings.BUILTIN
             }
             scope.observe(call, outcome)
@@ -285,15 +283,16 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
             }
         }
 
-        private fun tableArgument(binding: LuaIdentifier?): CallBindings {
+        private fun namedBody(call: LuaFunctionCall, binding: LuaIdentifier?): CallBindings {
             if (binding == null) return CallBindings.UNCERTAIN
             val write = localWrites[binding] ?: binding
-            val value = LuaAssignmentInitializerShapes.initializerExpression(write) ?: return CallBindings.UNCERTAIN
-            val table = LuaStaticTableConstructors.table(value) ?: return CallBindings.UNCERTAIN
-            return when (LuaStaticTableConstructors.firstIndexShape(table)) {
-                LuaFirstIndexShape.NIL -> CallBindings.DICTIONARY
-                LuaFirstIndexShape.NON_NIL -> CallBindings.PERSISTENT
-                LuaFirstIndexShape.UNKNOWN -> CallBindings.UNCERTAIN
+            val value = LuaWrites.forFile(write.containingFile)[write]?.value ?: return CallBindings.UNCERTAIN
+            val table = LuaStaticTableConstructors.table(value.unparenthesized()) ?: return CallBindings.UNCERTAIN
+            if (call.calleeName == DescriptionScopeCallClassifier.NAMESPACE_ENTRY_NAME) return CallBindings.PERSISTENT
+            return when (ConfigurationEntryCallParser.tableBodyShape(table)) {
+                BodyShape.TABLE -> CallBindings.DICTIONARY
+                BodyShape.ARRAY -> CallBindings.PERSISTENT
+                else -> CallBindings.UNCERTAIN
             }
         }
 

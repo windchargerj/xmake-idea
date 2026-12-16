@@ -141,9 +141,7 @@ internal class XMakePsiDomainInterpreter private constructor(
                 enter(statement, flow.configure(entry, range.startOffset))
                 visitChildren(statement)
                 if (entry.closesScopeOnReturn || targets.closesScope) {
-                    val closed = flow.clearConfiguration()
-                    val next = if (targets.keepsScope) flow.join(listOf(flow, closed)) else closed
-                    moveTo(next, range.endOffset)
+                    closeEntry(targets, flow.clearConfiguration(), range.endOffset)
                 }
             }
 
@@ -157,10 +155,10 @@ internal class XMakePsiDomainInterpreter private constructor(
             DescriptionScopeCall.NamespaceEntry -> {
                 val name = DomainRegionCalls.declaredName(call)
                 enter(statement, flow.enterNamespace(name, range.startOffset))
-                val hasBody = targets.namedCallback != null ||
-                    LuaCallArgumentShapes.argumentKind(call, 1) == LuaCallArgumentKind.FUNCTION
                 visitChildren(statement)
-                if (hasBody) moveTo(flow.leaveNamespace(opening = range.startOffset), range.endOffset)
+                if (targets.closesScope || LuaCallArgumentShapes.argumentKind(call, 1) == LuaCallArgumentKind.FUNCTION) {
+                    closeEntry(targets, flow.leaveNamespace(opening = range.startOffset), range.endOffset)
+                }
             }
 
             DescriptionScopeCall.NamespaceEnd -> {
@@ -172,6 +170,11 @@ internal class XMakePsiDomainInterpreter private constructor(
 
             null -> visitChildren(statement)
         }
+    }
+
+    private fun Cursor.closeEntry(targets: CallBindings, closed: DescriptionScopeFlow, end: Int) {
+        val next = if (targets.keepsScope) flow.join(listOf(flow, closed)) else closed
+        moveTo(next, end)
     }
 
     private fun Cursor.reportUnmatched(callee: LuaIdentifier) {

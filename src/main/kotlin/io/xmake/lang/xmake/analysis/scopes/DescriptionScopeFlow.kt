@@ -183,7 +183,12 @@ internal class DescriptionScopeFlow private constructor(
         return ApiLookupView.Callers(scopes.sortedWith(scopeOrder))
     }
 
-    fun lookupView(caller: ExecutionScope? = null): ApiLookupView {
+    // Consecutive statements often have exactly the same incoming flow.
+    private val directView by lazy(LazyThreadSafetyMode.PUBLICATION) { lookupView(null) }
+
+    fun lookupView(): ApiLookupView = directView
+
+    private fun lookupView(caller: ExecutionScope?): ApiLookupView {
         val scopes = paths.mapTo(linkedSetOf()) { path ->
             if (path.inheritsCaller && caller != null) caller else path.scope
         }

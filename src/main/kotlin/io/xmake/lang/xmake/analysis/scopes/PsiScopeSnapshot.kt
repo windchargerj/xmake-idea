@@ -43,7 +43,7 @@ internal class PsiScopeSnapshot(
 
 /** Stop at a function boundary. The entry itself is the caller of its description callback. */
 internal fun <T> Map<LuaStatement, T>.forArgument(element: PsiElement): T? {
-    if (isEmpty()) return null
+    if (isEmpty() || element.parent is LuaStatement) return null
     val owner = PsiTreeUtil.getParentOfType(element, LuaStatement::class.java, LuaFunctionBody::class.java)
         as? LuaStatement ?: return null
     if (element.textRange.startOffset == owner.textRange.startOffset) return null

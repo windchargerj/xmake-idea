@@ -1,6 +1,7 @@
 package io.xmake.lang.xmake.analysis.calls
 
 import io.xmake.lang.lua.psi.LuaFunctionCall
+import io.xmake.lang.lua.psi.LuaTableConstructor
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentKind
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
 import io.xmake.lang.lua.psi.shape.LuaFirstIndexShape
@@ -65,7 +66,7 @@ internal object ConfigurationEntryCallParser {
         }
 
         return when (LuaCallArgumentShapes.argumentKind(functionCall, 1)) {
-            LuaCallArgumentKind.TABLE -> tableBodyShape(functionCall)
+            LuaCallArgumentKind.TABLE -> tableBodyShape(requireNotNull(LuaStaticTableConstructors.table(functionCall.arguments[1])))
             LuaCallArgumentKind.FUNCTION -> BodyShape.FUNCTION
             LuaCallArgumentKind.STRING,
             LuaCallArgumentKind.DYNAMIC,
@@ -73,12 +74,10 @@ internal object ConfigurationEntryCallParser {
         }
     }
 
-    private fun tableBodyShape(call: LuaFunctionCall): BodyShape {
-        val table = requireNotNull(LuaStaticTableConstructors.table(call.arguments[1]))
-        return when (LuaStaticTableConstructors.firstIndexShape(table)) {
+    fun tableBodyShape(table: LuaTableConstructor): BodyShape =
+        when (LuaStaticTableConstructors.firstIndexShape(table)) {
             LuaFirstIndexShape.NIL -> BodyShape.TABLE
             LuaFirstIndexShape.NON_NIL -> BodyShape.ARRAY
             LuaFirstIndexShape.UNKNOWN -> BodyShape.DYNAMIC
         }
-    }
 }

@@ -17,11 +17,11 @@ internal data class CallBindings private constructor(
 ) {
     fun merge(other: CallBindings): CallBindings =
         if (this == other) this else CallBindings(
-            lua || other.lua,
-            builtin || other.builtin,
-            keepsScope || other.keepsScope,
-            closesScope || other.closesScope,
-            namedCallback ?: other.namedCallback,
+            lua = lua || other.lua,
+            builtin = builtin || other.builtin,
+            keepsScope = keepsScope || other.keepsScope,
+            closesScope = closesScope || other.closesScope,
+            namedCallback = namedCallback ?: other.namedCallback,
         )
 
     companion object {
