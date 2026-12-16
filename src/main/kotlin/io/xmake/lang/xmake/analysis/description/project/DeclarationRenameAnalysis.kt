@@ -43,7 +43,7 @@ internal object DeclarationRenameAnalysis {
             }
 
             // Other strings keep their spelling. A capture can also be ambiguous across callers.
-            var allCaptured = !site.hasUnknownScope
+            var allCaptured = !site.hasUncertainUse
             var touchesRename = false
             for ((lookup, before) in site.targetsByLookup) {
                 val after = lookup.resolveIn(keysAfterRename)

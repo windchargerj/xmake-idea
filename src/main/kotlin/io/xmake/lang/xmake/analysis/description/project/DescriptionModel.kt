@@ -48,7 +48,7 @@ internal class DescriptionModel(
     fun hasLoaded(source: VirtualFile?): Boolean = source in loadsBySource
 
     val declarations: ProjectDeclarationIndex by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        DeclarationIndexer.build(loads)
+        DeclarationIndexer.build(this)
     }
 
     /** Xmake searches the most recently added module directories first. */

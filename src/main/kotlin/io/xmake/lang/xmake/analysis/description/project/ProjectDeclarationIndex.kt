@@ -12,7 +12,7 @@ internal class ProjectDeclarationIndex(
     loads: List<FileLoad>,
     val declarationSites: List<DeclarationSite>,
     referenceExecutions: List<ReferenceExecution>,
-    uncertainDeclarations: Set<LuaString> = emptySet(),
+    uncertainNames: Set<LuaString> = emptySet(),
 ) {
 
     /** One call can have several possible scopes, or none we can reliably identify. */
@@ -23,7 +23,11 @@ internal class ProjectDeclarationIndex(
     )
 
     /** One string can run in several namespaces or scopes. Only a unanimous target is safe to edit. */
-    internal class ReferenceSite(executions: List<ReferenceExecution>, declarationKeys: Set<DeclarationKey>) {
+    internal class ReferenceSite(
+        executions: List<ReferenceExecution>,
+        declarationKeys: Set<DeclarationKey>,
+        uncertainNames: Set<LuaString>,
+    ) {
         val string = executions.first().string
         val source = executions.first().source
 
@@ -36,14 +40,15 @@ internal class ProjectDeclarationIndex(
             }
         }
 
-        // An execution without a known scope contributed no lookup, but still vetoes navigation.
-        val hasUnknownScope = executions.any { it.lookups.isEmpty() }
-        val commonTarget = if (hasUnknownScope) null else targetsByLookup.values.commonTarget { it }
+        // A Lua use or an execution without lookups makes this string unsafe to edit,
+        // even when another execution contributed a valid Xmake lookup.
+        val hasUncertainUse = string in uncertainNames
+        val commonTarget = if (hasUncertainUse) null else targetsByLookup.values.commonTarget { it }
 
         // One unresolved lookup can be captured by a rename without being ambiguous.
         val isAmbiguous = when (targetsByLookup.size) {
             0 -> false
-            1 -> hasUnknownScope
+            1 -> hasUncertainUse
             else -> commonTarget == null
         }
     }
@@ -65,13 +70,13 @@ internal class ProjectDeclarationIndex(
     private val declarationTargets = declarationSites
         .groupBy { location(it.string) }
         .mapValues { (_, sites) ->
-            sites.commonTarget { if (it.string in uncertainDeclarations) null else it.key }
+            sites.commonTarget { if (it.string in uncertainNames) null else it.key }
         }
 
     // Resolve only after seeing all declarations, including those in later loads.
     private val references = referenceExecutions
         .groupBy { SourceRange(it.source, it.string.textRange) }
-        .mapValues { (_, executions) -> ReferenceSite(executions, declarationKeys) }
+        .mapValues { (_, executions) -> ReferenceSite(executions, declarationKeys, uncertainNames) }
     private val referencesByTarget by lazy { references.values.groupBy { it.commonTarget } }
 
     private val renameImpacts = RenameImpactCache { key, newName ->

@@ -25,15 +25,15 @@ internal object DeclarationIndexer {
     private val declarationKeywords: Set<String> = setOf("target", "option", "rule", "package")
     val referenceApis: Set<String> get() = XMakeDeclaredNameArguments.apis
 
-    fun build(loads: List<FileLoad>): ProjectDeclarationIndex {
+    fun build(model: DescriptionModel): ProjectDeclarationIndex {
         ProgressManager.checkCanceled()
         val declarations = mutableListOf<DeclarationSite>()
-        val uncertainDeclarations = mutableSetOf<LuaString>()
+        val uncertainNames = mutableSetOf<LuaString>()
         val references = mutableListOf<ReferenceExecution>()
 
         val scopes = ExecutionScopes()
         // Keep every occurrence, including repeated executions of the same PSI in one load.
-        val occurrences = loads.asSequence()
+        val occurrences = model.loads.asSequence()
             .filterNot { it.skippedByCycle }
             .flatMap { it.builtinCallsInPreorder }
         for (occurrence in occurrences) {
@@ -41,25 +41,33 @@ internal object DeclarationIndexer {
             val load = occurrence.definingLoad
             val call = occurrence.site
             if (!call.isValid) continue
-            when (val api = call.calleeName ?: continue) {
-                in declarationKeywords -> {
-                    val string = exactFirstStringArgument(call) ?: continue
-                    val content = LuaStaticStringLiterals.exactUnescapedStaticContentText(string) ?: continue
-                    val key = scopes.viewAt(occurrence)?.let { declarationKey(api, content, it) }
-                    if (key == null) uncertainDeclarations += string
-                    else declarations += DeclarationSite(key, string, load.virtualFile, content, load)
-                }
-                in referenceApis -> {
-                    val view = scopes.viewAt(occurrence)
-                    for (string in referenceStringsOf(call)) {
-                        val lookups = view?.let { referenceLookups(api, string, it) }.orEmpty()
-                        references += ReferenceExecution(string, load.virtualFile, lookups)
-                    }
+            val api = call.calleeName ?: continue
+            val isDeclaration = api in declarationKeywords
+            if (!isDeclaration && api !in referenceApis) continue
+
+            // Only builtin calls contribute names. The same argument may also reach a Lua
+            // replacement on another invocation or load, so it cannot be edited as one name.
+            val alsoCallsLua = model.bindingsFor(load.source.psi).calls[call]?.mayCallLua == true
+            if (isDeclaration) {
+                val string = exactFirstStringArgument(call) ?: continue
+                val content = LuaStaticStringLiterals.exactUnescapedStaticContentText(string) ?: continue
+                val key = scopes.viewAt(occurrence)?.let { declarationKey(api, content, it) }
+
+                // A known declaration still contributes its key even if the string is unsafe to edit.
+                if (key == null || alsoCallsLua) uncertainNames += string
+                if (key != null) declarations += DeclarationSite(key, string, load.virtualFile, content, load)
+            } else {
+                val view = scopes.viewAt(occurrence)
+                for (string in referenceStringsOf(call)) {
+                    val lookups = view?.let { referenceLookups(api, string, it) }.orEmpty()
+
+                    if (lookups.isEmpty() || alsoCallsLua) uncertainNames += string
+                    references += ReferenceExecution(string, load.virtualFile, lookups)
                 }
             }
         }
 
-        return ProjectDeclarationIndex(loads, declarations, references, uncertainDeclarations)
+        return ProjectDeclarationIndex(model.loads, declarations, references, uncertainNames)
     }
 
     private class ExecutionScopes {
@@ -124,8 +132,9 @@ internal object DeclarationIndexer {
     internal fun declarationCallOf(string: LuaString): LuaFunctionCall? {
         val call = PsiTreeUtil.getParentOfType(string, LuaFunctionCall::class.java, false) ?: return null
         if (call.calleeName !in declarationKeywords || exactFirstStringArgument(call) !== string) return null
-        if (call.isUnreachable() || !DescriptionModel.mayCallXMakeBuiltin(call)) return null
-        return call
+        if (call.isUnreachable()) return null
+        val bindings = DescriptionModel.forPlace(call)?.bindingsFor(call.containingFile) ?: DescriptionBindings.EMPTY
+        return call.takeIf { bindings.isUnshadowedCandidate(it) }
     }
 
     /** An untraced reference can still be visible in the editor, e.g. in a possible branch. */
