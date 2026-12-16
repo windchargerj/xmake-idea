@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.ide.completion.member
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.test.dsl.completionParametersAt
+import io.xmake.lang.test.dsl.completionParameters
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
 import io.xmake.lang.xmake.ide.completion.site.CompletionSite
 
@@ -93,7 +93,7 @@ class CompletionMemberAccessAnalyzerTest : XMakeTestCase() {
     private fun isValidModuleAtCaret(moduleName: String, code: String): Boolean {
         var result = false
         this.code { code }.editor {
-            val parameters = completionParametersAt(position, file, caretOffset, editor)
+            val parameters = completionParameters()
             result = CompletionMemberAccessAnalyzer.isVisibleModule(requireNotNull(CompletionSite.from(parameters)), moduleName)
         }
         return result
@@ -102,7 +102,7 @@ class CompletionMemberAccessAnalyzerTest : XMakeTestCase() {
     private fun detectMemberContext(code: String): CompletionContext.MemberAccess? {
         var result: CompletionContext.MemberAccess? = null
         this.code { code }.editor {
-            val parameters = completionParametersAt(position, file, caretOffset, editor)
+            val parameters = completionParameters()
             result = CompletionMemberAccessAnalyzer.detect(requireNotNull(CompletionSite.from(parameters)))
         }
         return result

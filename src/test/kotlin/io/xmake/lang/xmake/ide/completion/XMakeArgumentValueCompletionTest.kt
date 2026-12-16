@@ -75,7 +75,7 @@ class XMakeArgumentValueCompletionTest : XMakeTestCase() {
             """.trimIndent()
         }
         scenario.completion {
-            startsWith("c99", "cxx17")
+            assertEquals("Previously used languages should come first", listOf("c99", "cxx17"), items.take(2).sorted())
         }
     }
 

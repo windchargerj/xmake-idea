@@ -1,57 +1,43 @@
 package io.xmake.lang.xmake.ide.completion.candidates
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.scopes.LookupContext
-import io.xmake.lang.xmake.language.XMakeFile
 
 class XMakeCompletionGlobalCandidateTest : XMakeTestCase() {
 
     fun testACrossFileDescriptionGlobalIsOfferedInNormalCompletion() {
-        myFixture.addFileToProject("inc/xmake.lua", "function helper() return 1 end")
-        val source = myFixture.addFileToProject(
-            "xmake.lua",
-            """
-            includes("inc")
-            helper()
-            """.trimIndent(),
-        )
-        myFixture.configureFromExistingVirtualFile(source.virtualFile)
-        val file = myFixture.file as XMakeFile
-        val context = LookupContext.at(file, file.text.indexOf("helper"))
-        val candidates = XMakeIdentifierCompletionSource.identifierCompletions(
-            project = project,
-            apiContext = context,
-            file = file,
-            place = file.findElementAt(file.text.indexOf("helper")),
-        )
-
-        assertTrue(declarationNames(candidates).contains("helper"))
+        code {
+            file("project/inc/xmake.lua", "function helper() return 1 end")
+            script(
+                "project/xmake.lua",
+                """
+                includes("inc")
+                <caret>helper()
+                """,
+            )
+        }.completion {
+            item("helper").typeTextIs("global function")
+        }
     }
 
     fun testACrossFileDescriptionGlobalIsNotOfferedInAScriptSandbox() {
-        myFixture.addFileToProject("inc/xmake.lua", "function helper() return 1 end")
-        val source = myFixture.addFileToProject(
-            "xmake.lua",
-            """
-            includes("inc")
-            target("demo")
-                on_load(function()
-                    <caret>
-                end)
-            target_end()
-            """.trimIndent(),
-        )
-        myFixture.configureFromExistingVirtualFile(source.virtualFile)
-        val file = myFixture.file as XMakeFile
-        val context = LookupContext.at(file, myFixture.caretOffset)
-        val candidates = XMakeIdentifierCompletionSource.identifierCompletions(
-            project = project,
-            apiContext = context,
-            file = file,
-            place = file.findElementAt(myFixture.caretOffset),
-        )
-
-        assertFalse(declarationNames(candidates).contains("helper"))
+        code {
+            file("project/inc/xmake.lua", "function helper() return 1 end")
+            script(
+                "project/xmake.lua",
+                """
+                includes("inc")
+                target("demo")
+                    on_load(function()
+                        local sandbox_value = 42
+                        <caret>
+                    end)
+                target_end()
+                """,
+            )
+        }.completion {
+            shows("sandbox_value")
+            hides("helper")
+        }
     }
 
     fun testLocalShadowingIncludedFunctionIsShownAsLocal() {
@@ -136,9 +122,4 @@ class XMakeCompletionGlobalCandidateTest : XMakeTestCase() {
             """,
         )
     }
-
-    private fun declarationNames(candidates: List<XMakeCompletionCandidate>): List<String> =
-        candidates.mapNotNull { candidate ->
-            (candidate as? XMakeCompletionCandidate.VisibleDeclaration)?.declaration?.name
-        }
 }

@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.ide.completion
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.test.dsl.completionParametersAt
+import io.xmake.lang.test.dsl.completionParameters
 import io.xmake.lang.xmake.analysis.arguments.ArgumentRole
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
 import io.xmake.lang.xmake.ide.completion.site.CompletionSite
@@ -185,7 +185,7 @@ class CompletionContextDetectorTest : XMakeTestCase() {
     private fun detectContext(code: String): CompletionContext {
         var result: CompletionContext? = null
         this.code { code }.editor {
-            val parameters = completionParametersAt(position, file, caretOffset, editor)
+            val parameters = completionParameters()
             result = CompletionContextDetector.detect(requireNotNull(CompletionSite.from(parameters)))
         }
         return requireNotNull(result)

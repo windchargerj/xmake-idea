@@ -1,7 +1,6 @@
 package io.xmake.lang.xmake.ide.completion
 
 import com.intellij.codeInsight.lookup.CharFilter
-import com.intellij.codeInsight.lookup.LookupElementPresentation
 import com.intellij.codeInsight.lookup.LookupManager
 import com.intellij.codeInsight.lookup.impl.LookupImpl
 import com.intellij.psi.util.PsiTreeUtil
@@ -324,7 +323,7 @@ class XMakeCompletionEditorBehaviorTest : XMakeTestCase() {
                 """.trimIndent(),
             )
         }.completion {
-            showsWhere { it.startsWith("name") }
+            shows("name")
             hides("set_kind", "add_files")
         }
     }
@@ -482,17 +481,23 @@ class XMakeCompletionEditorBehaviorTest : XMakeTestCase() {
 
         // A prefix several APIs share keeps the lookup open; a single match is
         // inserted straight away.
-        assertEquals("(kind: string)", tailText("set_<caret>", "set_kind"))
+        code { targetBlock(body = "set_<caret>") }.completion {
+            item("set_kind").tailTextIs("(kind: string)")
+        }
     }
 
     fun testAnApiWithoutParametersShowsEmptyParentheses() {
-        assertEquals("()", tailText("targ<caret>", "target_end"))
+        code { targetBlock(body = "targ<caret>") }.completion {
+            item("target_end").tailTextIs("()")
+        }
     }
 
     fun testAnApiTheDocsDoNotNameShowsTheShapeOfItsXmakeType() {
         publishRuntimeApiTypes("target.add_cleanfiles" to "paths")
 
-        assertEquals("(path...)", tailText("add_c<caret>", "add_cleanfiles"))
+        code { targetBlock(body = "add_c<caret>") }.completion {
+            item("add_cleanfiles").tailTextIs("(path...)")
+        }
     }
 
     fun testOpeningParenthesisTakesTheApiOnOffer() {
@@ -547,16 +552,6 @@ class XMakeCompletionEditorBehaviorTest : XMakeTestCase() {
     /** Opens the lookup at the caret of a target block's body. */
     private fun completeInTarget(body: String) {
         code { targetBlock(body = body) }.completion()
-    }
-
-    private fun tailText(body: String, item: String): String? {
-        completeInTarget(body)
-        val element = requireNotNull(myFixture.lookupElements?.single { it.lookupString == item }) {
-            "no completion item '$item' in ${myFixture.lookupElementStrings}"
-        }
-        val presentation = LookupElementPresentation()
-        element.renderElement(presentation)
-        return presentation.tailText
     }
 
     private fun assertEmptyCompletion(source: IdeCodeBuilder.() -> String) {

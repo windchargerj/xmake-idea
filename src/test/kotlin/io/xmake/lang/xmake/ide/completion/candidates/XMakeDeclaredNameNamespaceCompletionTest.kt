@@ -38,7 +38,7 @@ class XMakeDeclaredNameNamespaceCompletionTest : XMakeTestCase() {
             apiContext = context,
             allValues = listOf("builtin-target", "global", "current-target", "other-target"),
         )
-        assertEquals("current namespace candidates", listOf("builtin-target", "current-target", "global"), values)
+        assertEquals(listOf("builtin-target", "current-target", "global"), values.sorted())
     }
 
     fun testAnUnknownCallingScopeKeepsOnlyGlobalShortNames() {

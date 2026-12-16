@@ -468,11 +468,6 @@ class CompletionView internal constructor(
         return this
     }
 
-    fun showsWhere(predicate: (String) -> Boolean): CompletionView {
-        assertTrue("Expected at least one completion item to match in $items", items.any(predicate))
-        return this
-    }
-
     fun empty(): CompletionView {
         assertTrue("Expected no completion items but got: $items", items.isEmpty())
         return this
@@ -528,7 +523,12 @@ class CompletionItemView internal constructor(
     private val element: LookupElement,
 ) {
     fun typeTextIs(expected: String): CompletionItemView {
-        assertEquals(expected, presentation.typeText)
+        assertEquals("Type of '$lookupString'", expected, presentation.typeText)
+        return this
+    }
+
+    fun tailTextIs(expected: String): CompletionItemView {
+        assertEquals("Tail of '$lookupString'", expected, presentation.tailText)
         return this
     }
 
