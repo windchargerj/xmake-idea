@@ -19,17 +19,20 @@ internal object LookupContext {
 
     fun at(element: PsiElement): ApiLookupView =
         element.withScopeSnapshot { _, snapshot ->
-            snapshot.fileScope.regionAt(element.textRange.startOffset).lookupView
+            snapshot.viewAt(element)
         }
 
     fun at(file: PsiFile, offset: Int): ApiLookupView =
         file.withScopeSnapshot { _, snapshot ->
-            snapshot.fileScope.regionAt(offset.coerceIn(0, file.textLength)).lookupView
+            val position = offset.coerceIn(0, file.textLength)
+            file.findElementAt(position)?.let { snapshot.argumentView(it) }
+                ?: snapshot.fileScope.regionAt(position).lookupView
         }
 
     /** In `target("core")`, resolve `target` in the parent even though its range includes the call. */
     fun forIdentifier(identifier: LuaIdentifier): ApiLookupView =
         identifier.withScopeSnapshot { file, snapshot ->
+            snapshot.argumentView(identifier)?.let { return@withScopeSnapshot it }
             val scopes = snapshot.fileScope
             fun atPosition() = scopes.regionAt(identifier.textRange.startOffset).lookupView
 

@@ -23,7 +23,7 @@ internal class DescriptionModel(
     val files: List<DescriptionSource>,
     val loads: List<DescriptionLoadEvent>,
     private val globalWrites: List<LuaIdentifier>,
-    private val reads: Map<PsiElement, Int>,
+    private val writeCountAtRead: Map<LuaIdentifier, Int>,
     moduleDirectoryAdditions: List<ModuleDirectoryAddition>,
 ) {
     private val loadsBySource = loads.filterNot { it.skippedByCycle }.groupBy { it.virtualFile }
@@ -44,9 +44,11 @@ internal class DescriptionModel(
         moduleDirectoryAdditions.flatMap { it.directories() }.asReversed().distinct()
     }
 
-    /** For a callee or a named callback, the environment at evaluation beats its source offset. */
+    /** Prefer the actual read over a checkpoint at the function's definition. */
     fun globalWritesAt(place: PsiElement, offset: Int): Sequence<LuaIdentifier> {
-        if (offset == place.textOffset) reads[place]?.let { return writesThrough(it) }
+        if (place is LuaIdentifier && offset == place.textOffset) {
+            writeCountAtRead[place]?.let { return writesThrough(it) }
+        }
         return globalWritesBefore(place.storedFileOrNull()?.virtualFile, offset)
     }
 
@@ -67,8 +69,10 @@ internal class DescriptionModel(
         private val KEY = Key.create<CachedValue<DescriptionModel>>("xmake.description.project")
 
         /** A repeated call site remains a builtin candidate if any load used it as one. */
-        fun isAlwaysShadowed(call: LuaFunctionCall): Boolean =
-            (forPlace(call)?.bindingsFor(call.containingFile) ?: DescriptionBindings.EMPTY).isShadowed(call)
+        fun isAlwaysShadowed(call: LuaFunctionCall): Boolean {
+            val bindings = forPlace(call)?.bindingsFor(call.containingFile) ?: DescriptionBindings.EMPTY
+            return !bindings[call].builtin
+        }
 
         fun forPlace(place: PsiElement): DescriptionModel? {
             val file = place.storedFileOrNull() ?: return null

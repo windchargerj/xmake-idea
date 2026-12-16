@@ -1,6 +1,8 @@
 package io.xmake.lang.xmake.analysis.scopes
 
+import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticKind
 import io.xmake.lang.xmake.analysis.identifiers.IdentifierSemanticQuery
 import io.xmake.lang.xmake.analysis.names.luaEnvironment
@@ -11,6 +13,68 @@ import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 
 class CallingEnvironmentTest : XMakeTestCase() {
+
+    fun testArgumentsRunBeforeEnteringTheOptionAndTheCallbackRunsInsideIt() {
+        val file = configureXMakeLua(
+            """
+            local function name()
+                set_kind("binary")
+                return "feature"
+            end
+            local function extra()
+                set_kind("binary")
+            end
+            target("app")
+            option(name(), function()
+                set_kind("binary")
+            end, extra())
+            """.trimIndent(),
+        )
+        val names = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java).sortedBy { it.textOffset }
+        val (first, last, callback) = names.filter { it.name == "set_kind" }
+        for (call in listOf(first, last)) {
+            assertEquals(ConfigurationScopeKind.TARGET, LookupContext.forIdentifier(call).commonDescriptionApiScopeKind)
+            assertTrue(requireNotNull(IdentifierSemanticQuery.view(call)).diagnostics.isEmpty())
+        }
+        assertEquals(ConfigurationScopeKind.OPTION, LookupContext.forIdentifier(callback).commonDescriptionApiScopeKind)
+        assertTrue(requireNotNull(IdentifierSemanticQuery.view(callback)).diagnostics.any {
+            it.kind == XMakeDiagnosticKind.VALIDATION_ERROR && it.message.contains("not available")
+        })
+        val argument = names.last { it.name == "name" }
+        assertEquals(ConfigurationScopeKind.TARGET, LookupContext.forIdentifier(argument).commonDescriptionApiScopeKind)
+        assertEquals(LookupContext.at(argument), LookupContext.at(file, argument.textOffset))
+    }
+
+    fun testArgumentInAFunctionInheritsBothCallingPaths() {
+        val call = identifierAtCaret(
+            """
+            local function name()
+                set_ki<caret>nd("binary")
+                return "feature"
+            end
+            local function configure()
+                if enabled() then option("alternate") end
+                target(name())
+            end
+            configure()
+            """.trimIndent(),
+        )
+        val view = LookupContext.forIdentifier(call)
+        assertEquals(
+            setOf(ExecutionScope.Description(), ExecutionScope.Configuration(setOf(ConfigurationScopeKind.OPTION))),
+            view.possibleScopes.toSet(),
+        )
+    }
+
+    fun testCrossFileArgumentRunsBeforeEnteringTheNamespace() {
+        val defs = myFixture.addFileToProject(
+            "defs/xmake.lua",
+            "function name() set_kind('binary') return 'nested' end",
+        )
+        configureXMakeLua("includes('defs')\ntarget('app')\nnamespace(name())")
+        val call = PsiTreeUtil.findChildrenOfType(defs, LuaIdentifier::class.java).single { it.name == "set_kind" }
+        assertEquals(ConfigurationScopeKind.TARGET, LookupContext.forIdentifier(call).commonDescriptionApiScopeKind)
+    }
 
     fun testDirectHookStillRequiresAReceiverForInstanceMethods() {
         val call = identifierAtCaret(

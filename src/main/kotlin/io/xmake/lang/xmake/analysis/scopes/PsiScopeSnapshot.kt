@@ -10,9 +10,15 @@ import com.intellij.psi.SmartPsiElementPointer
 import com.intellij.psi.util.CachedValueProvider
 import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.PsiModificationTracker
+import com.intellij.psi.util.PsiTreeUtil
+import io.xmake.lang.lua.psi.LuaFunctionBody
+import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.lua.psi.LuaIdentifierRoles
+import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
 import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.scopes.model.DomainRegion
 import io.xmake.lang.xmake.analysis.scopes.model.DomainState
 
@@ -20,9 +26,28 @@ import io.xmake.lang.xmake.analysis.scopes.model.DomainState
 internal class PsiScopeSnapshot(
     val fileScope: FileScope,
     val scriptContextRegions: List<PsiScriptContextRegion> = emptyList(),
+    private val argumentViews: Map<LuaStatement, ApiLookupView> = emptyMap(),
 ) {
+    fun argumentView(element: PsiElement): ApiLookupView? {
+        if (element is LuaFunctionBody || element is LuaStatement) return null
+        if (element is LuaIdentifier && LuaIdentifierRoles.isTableKey(element)) return null
+        return argumentViews.forArgument(element)
+    }
+
+    fun viewAt(element: PsiElement): ApiLookupView =
+        argumentView(element) ?: fileScope.regionAt(element.textRange.startOffset).lookupView
+
     fun scriptSearchRootRangeAt(offset: Int): TextRange? =
         fileScope.scriptSearchRootRangeAt(offset)?.let { TextRange(it.startOffset, it.endOffset) }
+}
+
+/** Stop at a function boundary. The entry itself is the caller of its description callback. */
+internal fun <T> Map<LuaStatement, T>.forArgument(element: PsiElement): T? {
+    if (isEmpty()) return null
+    val owner = PsiTreeUtil.getParentOfType(element, LuaStatement::class.java, LuaFunctionBody::class.java)
+        as? LuaStatement ?: return null
+    if (element.textRange.startOffset == owner.textRange.startOffset) return null
+    return get(owner)
 }
 
 /** Read PSI offsets and resolve script pointers against the same file revision as the index. */
@@ -48,10 +73,10 @@ internal fun PsiFile.descriptionBindings(): DescriptionBindings =
     if (virtualFile == null) DescriptionBindings.EMPTY else project.xmakeAnalysis.descriptionBindings(this)
 
 /** A declaration belongs to one load. The editor projection combines all visits to this PSI. */
-internal fun PsiFile.scopesFor(bindings: DescriptionBindings): FileScope {
+internal fun PsiFile.scopesFor(bindings: DescriptionBindings): PsiScopeSnapshot {
     val shared = scopeRegions()
-    if (shared.bindings == bindings) return shared.snapshot.fileScope
-    return XMakePsiDomainInterpreter.interpret(this, projectScopeKinds(this), bindings).fileScope
+    if (shared.bindings == bindings) return shared.snapshot
+    return XMakePsiDomainInterpreter.interpret(this, projectScopeKinds(this), bindings)
 }
 
 /** All execution regions and diagnostics in this file, independent of a query position. */

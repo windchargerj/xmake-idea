@@ -1,6 +1,7 @@
 package io.xmake.lang.xmake.analysis.scopes
 
 import com.intellij.openapi.progress.ProgressManager
+import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.analysis.LuaLocalAssignments
 import io.xmake.lang.lua.analysis.LuaNameVisibility
@@ -9,28 +10,32 @@ import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
+import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.lua.psi.shape.argumentCall
 import io.xmake.lang.lua.psi.shape.definition
 import io.xmake.lang.xmake.analysis.calls.ConfigurationEntryCallParser
 import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
+import io.xmake.lang.xmake.analysis.location.semanticFileIdentity
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.scopes.model.DomainEvidenceSource
 import io.xmake.lang.xmake.analysis.scopes.model.DomainRegion
 import io.xmake.lang.xmake.analysis.scopes.model.ExecutionScope
-import io.xmake.lang.xmake.language.source.FileIdentity
 
 // An empty set is pending during propagation. Null means a caller cannot be determined.
 private typealias CallingScopes = Map<LuaFunctionBody, Set<ExecutionScope>?>
 
-internal class LocalFunctionCallingScopes(
+internal class FunctionScopePropagation(
+    private val file: PsiFile,
     private val functions: List<LuaFunctionBody>,
     private val structuralRegions: List<DomainRegion>,
     private val callerDependent: Map<DomainRegion, DescriptionScopeFlow>,
-    private val fileIdentity: FileIdentity,
+    private val entryInputs: Map<LuaStatement, DescriptionScopeFlow>,
     private val scopeKinds: Collection<String>,
-    private val fileLength: Int,
     private val bindings: DescriptionBindings,
 ) {
+    private val fileIdentity = file.semanticFileIdentity()
+    private val fileLength = file.textLength
+
     /** Classify each reference once, before propagating scopes through recursive calls. */
     private sealed interface Caller {
         data class InScopes(val scopes: List<ExecutionScope>) : Caller
@@ -38,26 +43,43 @@ internal class LocalFunctionCallingScopes(
         data object Unknown : Caller
     }
 
-    fun resolveRegions(): List<DomainRegion> {
-        if (functions.isEmpty()) return structuralRegions
-        // Cross-file recursion belongs to the same fixed point. Read structural regions only.
+    private val scopes by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        resolveCallingScopes(reachableCallers())
+    }
+
+    // Cross-file recursion belongs to the same fixed point. Read structural regions only.
+    private fun reachableCallers(): Map<LuaFunctionBody, List<Caller>> {
         val callers = mutableMapOf<LuaFunctionBody, List<Caller>>()
         val pending = ArrayDeque(functions)
-        val file = functions.first().containingFile
         while (pending.isNotEmpty()) {
             ProgressManager.checkCanceled()
             val body = pending.removeFirst()
             if (body in callers) continue
             val owner = if (body.containingFile === file) this else body.containingFile.scopeRegions().callingScopes
-            val sites = owner.localCallers[body] ?: listOf(Caller.Unknown)
+            val sites = owner.callersByBody[body] ?: listOf(Caller.Unknown)
             callers[body] = sites
             for (site in sites) if (site is Caller.InFunction) pending += site.body
         }
-        val scopes = resolveCallingScopes(callers)
+        return callers
+    }
+
+    fun argumentViews(): Map<LuaStatement, ApiLookupView> = entryInputs.mapValues { (statement, input) ->
+        input.viewAt(statement.textOffset)
+    }
+
+    private fun DescriptionScopeFlow.viewAt(offset: Int): ApiLookupView {
+        if (!inheritsCaller) return lookupView()
+        val inherited = enclosingFunction(offset)?.let { scopes[it] }
+            ?: return ApiLookupView.UnknownCallers(lookupView().primary)
+        return lookupFromCallers(inherited)
+    }
+
+    fun resolveRegions(): List<DomainRegion> {
+        if (functions.isEmpty()) return structuralRegions
         return buildList {
             for (region in structuralRegions) {
                 val branches = callerDependent[region]
-                add(if (branches == null) region else resolveBranches(region, branches, scopes))
+                add(if (branches == null) region else resolveBranches(region, branches))
             }
             functions.mapTo(this) { function -> functionRegion(function, scopes.getValue(function)) }
         }
@@ -65,15 +87,14 @@ internal class LocalFunctionCallingScopes(
 
     // Shared by all files that reach one of these functions. Looking up a site only reads
     // the other file's structural ranges, never its callers.
-    private val localCallers by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        val file = functions.first().containingFile
+    private val callersByBody by lazy(LazyThreadSafetyMode.PUBLICATION) {
         val byWrite = mutableMapOf<LuaIdentifier, LuaFunctionBody>()
         val sites = functions.associateWith { body ->
             ProgressManager.checkCanceled()
             val calls = bindings.callers[body].orEmpty()
             val sources = calls.mapTo(mutableSetOf()) { call ->
                 val owner = if (call.containingFile === file) this else call.containingFile.scopeRegions().callingScopes
-                owner.callerAt(call.textRange.startOffset)
+                owner.callerAt(call)
             }
             val write = body.definition()?.bareName
             if (write != null) byWrite[write] = body
@@ -101,25 +122,17 @@ internal class LocalFunctionCallingScopes(
         if (LuaIdentifierRoles.isBindingName(this) || LuaIdentifierRoles.isNameWrite(this)) return null
         val call = PsiTreeUtil.getParentOfType(this, LuaFunctionCall::class.java)
         if (call != null) {
-            if (bindings.namedCallbacks[call] === this) return null
-            if (call.calledFunction === this && (call in bindings.shadowed || call in bindings.builtins)) return null
+            val observed = bindings.calls[call]
+            if (observed != null && (call.calledFunction === this || observed.namedCallback === this)) return null
         }
         val declaration = LuaNameVisibility.resolveBinding(this) ?: return null
         return LuaLocalAssignments.valueSource(declaration, this, textOffset)
     }
 
-    private fun resolveBranches(
-        region: DomainRegion,
-        branches: DescriptionScopeFlow,
-        scopes: CallingScopes,
-    ): DomainRegion {
-        val offset = requireNotNull(region.rangeStartOffset)
-        val owner = functions.lastOrNull { it.textRange.contains(offset) }
-        val inherited = owner?.let { scopes.getValue(it) } ?: return region.copy(
-            lookupView = ApiLookupView.UnknownCallers(region.lookupView.primary),
-            evidenceSource = DomainEvidenceSource.UNKNOWN,
-        )
-        return region.copy(lookupView = branches.lookupFromCallers(inherited))
+    private fun resolveBranches(region: DomainRegion, branches: DescriptionScopeFlow): DomainRegion {
+        val view = branches.viewAt(requireNotNull(region.rangeStartOffset))
+        val evidence = if (view is ApiLookupView.UnknownCallers) DomainEvidenceSource.UNKNOWN else region.evidenceSource
+        return region.copy(lookupView = view, evidenceSource = evidence)
     }
 
     private fun LuaFunctionBody.anonymousCaller(): Caller {
@@ -132,7 +145,7 @@ internal class LocalFunctionCallingScopes(
 
     private fun LuaIdentifier.caller(): Caller {
         val call = PsiTreeUtil.getParentOfType(this, LuaFunctionCall::class.java, false) ?: return Caller.Unknown
-        if (call.calledFunction === this) return callerAt(call.textRange.startOffset)
+        if (call.calledFunction === this) return callerAt(call)
         val index = call.arguments.indexOfFirst {
             LuaPsiVisibleLeaves.isOnlyWithin(it, this)
         }
@@ -146,18 +159,26 @@ internal class LocalFunctionCallingScopes(
         if (!bindings.isUnshadowedCandidate(call)) return Caller.Unknown
         val entry = call.calleeName?.let { ConfigurationEntryCallParser.parse(it, call, scopeKinds) }
         val scopes = innermostRegionAt(offset)?.lookupView?.possibleScopes ?: return Caller.Unknown
-        if (scopes.all { it.isScript }) return callerAt(offset)
+        if (scopes.all { it.isScript }) return callerAt(call)
         val roots = scopes.map { it.root }.distinct()
         return when {
             entry != null && entry.opensScope && index == 1 ->
                 Caller.InScopes(roots.map { ExecutionScope.Configuration(setOf(entry.scopeKind), it) })
             call.registersScript() -> Caller.InScopes(roots.map { ExecutionScope.Script(it) })
-            else -> callerAt(offset)
+            else -> callerAt(call)
         }
     }
 
-    private fun callerAt(offset: Int): Caller {
-        val enclosing = functions.lastOrNull { it.textRange.contains(offset) }
+    private fun enclosingFunction(offset: Int): LuaFunctionBody? =
+        functions.lastOrNull { it.textRange.contains(offset) }
+
+    private fun callerAt(call: LuaFunctionCall): Caller {
+        val offset = call.textRange.startOffset
+        val enclosing = enclosingFunction(offset)
+        entryInputs.forArgument(call)?.let { input ->
+            if (input.inheritsCaller && enclosing != null) return Caller.InFunction(enclosing, input)
+            return Caller.InScopes(input.lookupView().possibleScopes)
+        }
         val region = innermostRegionAt(offset) ?: return Caller.Unknown
         val start = region.rangeStartOffset
         if (enclosing != null) {

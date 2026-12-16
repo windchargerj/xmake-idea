@@ -12,9 +12,9 @@ import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentKind
 import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
+import io.xmake.lang.xmake.analysis.calls.CallBindings
 import io.xmake.lang.xmake.analysis.calls.ConfigurationEntryCallParser
 import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
-import io.xmake.lang.xmake.analysis.location.semanticFileIdentity
 import io.xmake.lang.xmake.analysis.scopes.ScopeRegions.Cursor
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
@@ -36,7 +36,7 @@ internal class XMakePsiDomainInterpreter private constructor(
             XMakePsiDomainInterpreter(file, scopeKinds, bindings).build()
     }
 
-    private val regions = ScopeRegions(file.semanticFileIdentity(), file.textLength, scopeKinds, bindings)
+    private val regions = ScopeRegions(file, scopeKinds, bindings)
 
     private fun build(): ScopeRegions {
         val cursor = regions.Cursor()
@@ -91,18 +91,20 @@ internal class XMakePsiDomainInterpreter private constructor(
     }
 
     private fun Cursor.visitDescriptionStatement(statement: LuaStatement) {
-        val call = statement.call?.takeIf(bindings::canBeBuiltin) ?: return visitChildren(statement)
-        if (!bindings.isMixed(call)) return visitBuiltin(statement, call)
+        val call = statement.call ?: return visitChildren(statement)
+        val targets = bindings[call]
+        if (!targets.builtin) return visitChildren(statement)
+        if (!targets.lua) return visitBuiltin(statement, call, targets)
 
         // The same statement can open a scope on one load and be ordinary Lua on another.
         val branch = regions.Cursor(flow, conditional = true)
-        branch.visitBuiltin(statement, call)
+        branch.visitBuiltin(statement, call, targets)
         val joined = flow.join(listOf(flow, branch.flow))
         branch.finish(statement.textRange.endOffset)
         moveTo(joined, statement.textRange.endOffset)
     }
 
-    private fun Cursor.visitBuiltin(statement: LuaStatement, call: LuaFunctionCall) {
+    private fun Cursor.visitBuiltin(statement: LuaStatement, call: LuaFunctionCall, targets: CallBindings) {
         val callee = call.calledFunction ?: return visitChildren(statement)
         val range = statement.textRange
         when (val scope = DescriptionScopeCallClassifier.classify(callee.name, scopeKinds)) {
@@ -111,9 +113,9 @@ internal class XMakePsiDomainInterpreter private constructor(
                 entry.entryIssueMessage?.let { reportIssue(callee, it) }
                 if (!entry.opensScope) return visitChildren(statement)
 
-                moveTo(flow.configure(entry, range.startOffset), range.startOffset)
+                enter(statement, flow.configure(entry, range.startOffset))
                 visitChildren(statement)
-                if (entry.closesScopeOnReturn || call in bindings.namedCallbacks) {
+                if (entry.closesScopeOnReturn || targets.namedCallback != null) {
                     moveTo(flow.clearConfiguration(), range.endOffset)
                 }
             }
@@ -127,8 +129,8 @@ internal class XMakePsiDomainInterpreter private constructor(
 
             DescriptionScopeCall.NamespaceEntry -> {
                 val name = DomainRegionCalls.declaredName(call)
-                moveTo(flow.enterNamespace(name, range.startOffset), range.startOffset)
-                val hasBody = call in bindings.namedCallbacks ||
+                enter(statement, flow.enterNamespace(name, range.startOffset))
+                val hasBody = targets.namedCallback != null ||
                     LuaCallArgumentShapes.argumentKind(call, 1) == LuaCallArgumentKind.FUNCTION
                 visitChildren(statement)
                 if (hasBody) moveTo(flow.leaveNamespace(opening = range.startOffset), range.endOffset)

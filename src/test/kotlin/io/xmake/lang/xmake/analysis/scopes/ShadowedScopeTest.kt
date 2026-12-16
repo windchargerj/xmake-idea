@@ -87,6 +87,7 @@ class ShadowedScopeTest : XMakeTestCase() {
         val file = configureXMakeLua(
             """
             local function configure()
+                local saved = option
                 option("f")
                 set_ki<caret>nd("binary")
             end
@@ -94,8 +95,9 @@ class ShadowedScopeTest : XMakeTestCase() {
             configure()
             """.trimIndent(),
         )
-        val (use, definition) = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java)
+        val (read, use, definition) = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java)
             .filter { it.name == "option" }.sortedBy { it.textOffset }
+        assertEquals(ReferenceTarget.Declaration(definition), IdentifierReferenceQuery.resolve(read))
         assertEquals(ReferenceTarget.Declaration(definition), IdentifierReferenceQuery.resolve(use))
         checkSetKind(inBuiltinOption = false)
         assertTrue(XMakeDeclarations.keys(file, "option").isEmpty())

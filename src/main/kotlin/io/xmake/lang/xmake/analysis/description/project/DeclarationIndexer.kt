@@ -57,7 +57,7 @@ internal object DeclarationIndexer {
     private class LoadContext(val load: DescriptionLoadEvent, val inherited: List<String>) {
         private val scopes by lazy(LazyThreadSafetyMode.NONE) { load.file.psi.scopesFor(load.bindings) }
 
-        fun viewAt(call: LuaFunctionCall): ApiLookupView = scopes.regionAt(call.textRange.startOffset).lookupView
+        fun viewAt(call: LuaFunctionCall): ApiLookupView = scopes.viewAt(call)
 
         fun namespaceAt(call: LuaFunctionCall): List<String>? =
             declarationNamespace(viewAt(call))?.let { inherited + it }

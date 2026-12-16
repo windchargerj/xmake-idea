@@ -2,8 +2,11 @@ package io.xmake.lang.xmake.analysis.scopes
 
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiFile
 import io.xmake.lang.lua.psi.LuaFunctionBody
+import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
+import io.xmake.lang.xmake.analysis.location.semanticFileIdentity
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.scopes.model.DomainEvidenceSource
 import io.xmake.lang.xmake.analysis.scopes.model.DomainRegion
@@ -15,19 +18,21 @@ import io.xmake.lang.xmake.language.source.TextSpan
 /** Collect ranges separately from the control flow. Sibling branches share the output, never
  *  the open ranges. The enclosing walk already covers their unchanged prefix. */
 internal class ScopeRegions(
-    private val fileIdentity: FileIdentity,
-    private val fileLength: Int,
+    file: PsiFile,
     scopeKinds: Collection<String>,
     val bindings: DescriptionBindings,
 ) {
+    private val fileIdentity = file.semanticFileIdentity()
+    private val fileLength = file.textLength
+    private val entryInputs = mutableMapOf<LuaStatement, DescriptionScopeFlow>()
     private val regions = mutableListOf<DomainRegion>()
     private val callerDependent = mutableMapOf<DomainRegion, DescriptionScopeFlow>()
     private val issues = mutableListOf<DescriptionScopeIssue>()
     private val scripts = mutableListOf<PsiScriptContextRegion>()
 
     private val functions = mutableListOf<LuaFunctionBody>()
-    val callingScopes = LocalFunctionCallingScopes(
-        functions, regions, callerDependent, fileIdentity, scopeKinds, fileLength, bindings,
+    val callingScopes = FunctionScopePropagation(
+        file, functions, regions, callerDependent, entryInputs, scopeKinds, bindings,
     )
 
     init {
@@ -42,6 +47,13 @@ internal class ScopeRegions(
     ) {
         private val open = ArrayDeque<OpenRegion>()
         val flow: DescriptionScopeFlow get() = open.lastOrNull()?.flow ?: initial
+
+        // Keep the opening range intact for structural features. Lua evaluates the
+        // arguments in the incoming flow, then invokes the body in the new scope.
+        fun enter(statement: LuaStatement, next: DescriptionScopeFlow) {
+            entryInputs[statement] = flow
+            moveTo(next, statement.textRange.startOffset)
+        }
 
         fun moveTo(next: DescriptionScopeFlow, offset: Int) {
             if (flow.samePaths(next)) return
@@ -104,7 +116,7 @@ internal class ScopeRegions(
             scriptSearchRootRanges = sortedScripts.map { TextSpan(it.range.startOffset, it.range.endOffset) },
             issues = issues.sortedBy { it.location?.rangeStartOffset ?: 0 }
         )
-        PsiScopeSnapshot(scope, sortedScripts)
+        PsiScopeSnapshot(scope, sortedScripts, callingScopes.argumentViews())
     }
 }
 

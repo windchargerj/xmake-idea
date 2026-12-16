@@ -10,6 +10,41 @@ import io.xmake.lang.xmake.analysis.identifiers.ReferenceTarget
 /** Only writes and includes guaranteed to execute enter the shared description. */
 class DescriptionExecutionTraceTest : XMakeTestCase() {
 
+    fun testReadsInAnIncludedFunctionFollowTheExecutingCallAndItsWrites() {
+        val defs = myFixture.addFileToProject(
+            "defs/xmake.lua",
+            """
+            function configure()
+                local before = marker
+                marker = marker + 1
+                local after = marker
+            end
+            """.trimIndent(),
+        )
+        val root = configureXMakeLua("includes('defs')\nmarker = 1\nconfigure()\nlocal outside = marker")
+        val (initial, outside) = identifiersNamed(root, "marker")
+        val (before, replacement, initializer, after) = identifiersNamed(defs, "marker")
+        assertEquals(ReferenceTarget.Declaration(initial), IdentifierReferenceQuery.resolve(before))
+        assertEquals(ReferenceTarget.Declaration(initial), IdentifierReferenceQuery.resolve(initializer))
+        assertEquals(ReferenceTarget.Declaration(replacement), IdentifierReferenceQuery.resolve(after))
+        assertEquals(ReferenceTarget.Declaration(replacement), IdentifierReferenceQuery.resolve(outside))
+    }
+
+    fun testRepeatedCallsKeepTheFirstReadAndSkipUncalledBodies() {
+        val file = configureXMakeLua(
+            """
+            local function read() local seen = marker end
+            local function idle() marker = 0 end
+            marker = 1
+            read()
+            marker = 2
+            read()
+            """.trimIndent(),
+        )
+        val (use, _, first, _) = identifiersNamed(file, "marker")
+        assertEquals(ReferenceTarget.Declaration(first), IdentifierReferenceQuery.resolve(use))
+    }
+
     fun testNestedCallWritesBecomeVisibleBeforeTheOuterFunctionsWrites() {
         val root = configureXMakeLua(
             """
