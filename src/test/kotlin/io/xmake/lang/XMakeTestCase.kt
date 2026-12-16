@@ -2,17 +2,13 @@ package io.xmake.lang
 
 import com.intellij.codeInsight.CodeInsightSettings
 import com.intellij.openapi.application.ApplicationManager
-import com.intellij.openapi.components.service
 import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.io.FileUtil
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
-import com.intellij.psi.PsiElement
-import com.intellij.psi.PsiFile
-import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import com.intellij.testFramework.registerOrReplaceServiceInstance
+import com.intellij.testFramework.replaceService
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.test.dsl.IdeCodeBuilder
 import io.xmake.lang.test.dsl.IdeCodeScenario
@@ -20,12 +16,13 @@ import io.xmake.lang.xmake.analysis.arguments.DocumentedSignatures
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
-import io.xmake.lang.xmake.catalog.toTestCatalog
 import io.xmake.lang.xmake.language.ProjectLuaDialect
 import io.xmake.lang.xmake.language.XMakeFile
+import io.xmake.lang.xmake.language.xmakeCatalogSource
 import io.xmake.project.language.XMakeApiValueCheck
 import io.xmake.project.language.XMakeApis
 import io.xmake.project.language.XMakeRuntimeApiRegistration
+import io.xmake.project.language.toApiCatalog
 import java.io.File
 import java.nio.file.Files
 
@@ -45,7 +42,7 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
         super.setUp()
         previousDialect = project.serviceIfCreated<ProjectLuaDialect>()?.state?.copy()
         CodeInsightSettings.getInstance().AUTO_POPUP_JAVADOC_INFO = false
-        loadXMakeApis()
+        installEditorCatalogs()
     }
 
     override fun tearDown() {
@@ -61,15 +58,12 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
         }
     }
 
-    protected fun loadXMakeApis() {
-        // A configured project owns its description and never searches the developer's Xmake.
+    private fun installEditorCatalogs() {
         val root = requireNotNull(myFixture.findFileInTempDir(""))
-        val source = FakeXMakeCatalogSource(localProjectDirectory = root.path)
-        source.publishApi(defaultApiCatalog)
-        source.publishPolicy(defaultPolicyCatalog)
-        project.registerOrReplaceServiceInstance(
+        // Keep the original binding lazy and restore it when the fixture is disposed.
+        project.replaceService(
             XMakeCatalogSource::class.java,
-            source,
+            editorCatalogSource(root.path),
             testRootDisposable,
         )
     }
@@ -77,11 +71,11 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
     protected fun recordedApis(transform: (XMakeApis) -> XMakeApis = { it }): XMakeApis = transform(editorApis())
 
     private val catalogSource: FakeXMakeCatalogSource
-        get() = project.service<XMakeCatalogSource>() as? FakeXMakeCatalogSource
+        get() = project.xmakeCatalogSource as? FakeXMakeCatalogSource
             ?: error("XMakeTestCase API fixture requires FakeXMakeCatalogSource")
 
     protected fun publishXMakeApis(apis: XMakeApis) {
-        catalogSource.publishApi(apis.toTestCatalog())
+        catalogSource.publishApi(apis.toApiCatalog())
     }
 
     /** Registers cleanup with the fixture, including when a test fails. */
@@ -137,24 +131,23 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
         projectScopeKinds: List<String> = emptyList(),
         projectDescriptionLoaded: Boolean? = true,
     ) {
-        publishXMakeApis(
-            runtimeExport.copy(
-                xmakeVersion = xmakeVersion,
-                runtimeApiRegistrations = runtimeExport.runtimeApiRegistrations + registrations.map { (name, apiType) ->
-                    XMakeRuntimeApiRegistration(name, "interpreter.api_definitions", apiType)
-                },
-                platforms = platforms,
-                archs = archs,
-                modes = modes,
-                toolchains = toolchains,
-                tools = tools,
-                runtimes = runtimes,
-                builtinRules = builtinRules,
-                apiValueChecks = valueChecks,
-                projectScopeKinds = projectScopeKinds,
-                projectDescriptionLoaded = projectDescriptionLoaded,
-            ),
+        val runtime = XMakeApis(
+            xmakeVersion = xmakeVersion,
+            runtimeApiRegistrations = registrations.map { (name, apiType) ->
+                XMakeRuntimeApiRegistration(name, "interpreter.api_definitions", apiType)
+            },
+            platforms = platforms,
+            archs = archs,
+            modes = modes,
+            toolchains = toolchains,
+            tools = tools,
+            runtimes = runtimes,
+            builtinRules = builtinRules,
+            apiValueChecks = valueChecks,
+            projectScopeKinds = projectScopeKinds,
+            projectDescriptionLoaded = projectDescriptionLoaded,
         )
+        catalogSource.publishApi(runtime.withRecordedApiNames())
     }
 
     protected fun configureXMakeLua(code: String): XMakeFile {
@@ -166,11 +159,7 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
 
     protected fun code(source: IdeCodeBuilder.() -> String): IdeCodeScenario {
         val builder = IdeCodeBuilder()
-        return builder.scenario(
-            source = builder.source(),
-            fixture = myFixture,
-            elementAtCaret = ::elementAtCaret,
-        )
+        return builder.scenario(builder.source(), myFixture)
     }
 
     protected fun identifierAtCaret(code: String): LuaIdentifier {
@@ -178,22 +167,5 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
         return identifierAtCaret()
     }
 
-    protected fun identifierAtCaret(): LuaIdentifier {
-        val leaf = elementAtCaret()
-        return requireNotNull(
-            PsiTreeUtil.getParentOfType(leaf, LuaIdentifier::class.java, false)
-                ?: leaf as? LuaIdentifier
-        )
-    }
-
-    protected fun elementAtCaret(file: PsiFile = myFixture.file): PsiElement {
-        val caretOffset = myFixture.caretOffset
-        return file.findElementAt(caretOffset)
-            ?: file.findElementAt((caretOffset - 1).coerceAtLeast(0))
-            ?: error("No PSI element at caret")
-    }
+    protected fun identifierAtCaret(): LuaIdentifier = myFixture.identifierAtCaret()
 }
-
-// Only catalog conversion reads this export. recordedApis gives test callbacks a fresh decode.
-private val runtimeExport by lazy { editorApis() }
-private val defaultApiCatalog by lazy { runtimeExport.toTestCatalog() }

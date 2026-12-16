@@ -21,6 +21,8 @@ import com.intellij.psi.codeStyle.CodeStyleManager
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.EditorTestUtil
 import com.intellij.testFramework.fixtures.CodeInsightTestFixture
+import io.xmake.lang.identifierAtCaret
+import io.xmake.lang.leafAtCaret
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.xmake.ide.annotation.diagnostics.XMakeSemanticProblemGroup
@@ -36,17 +38,12 @@ class IdeCodeBuilder {
     private val files = mutableListOf<IdeCodeFile>()
     private var sourcePath: String = "xmake.lua"
 
-    internal fun scenario(
-        source: String,
-        fixture: CodeInsightTestFixture,
-        elementAtCaret: () -> PsiElement,
-    ): IdeCodeScenario =
+    internal fun scenario(source: String, fixture: CodeInsightTestFixture): IdeCodeScenario =
         IdeCodeScenario(
             fixture = fixture,
             sourcePath = sourcePath,
             source = source.trimIndent(),
             files = files.toList(),
-            elementAtCaret = elementAtCaret,
         )
 
     fun file(path: String, text: String) {
@@ -146,7 +143,6 @@ class IdeCodeScenario internal constructor(
     private val sourcePath: String,
     private val source: String,
     private val files: List<IdeCodeFile>,
-    private val elementAtCaret: () -> PsiElement,
 ) {
     fun editor(assertions: ConfiguredCodeView.() -> Unit) {
         configure().assertions()
@@ -212,7 +208,7 @@ class IdeCodeScenario internal constructor(
             val file = fixture.addFileToProject(sourcePath, source)
             fixture.configureFromExistingVirtualFile(file.virtualFile)
         }
-        return ConfiguredCodeView(fixture, elementAtCaret)
+        return ConfiguredCodeView(fixture)
     }
 }
 
@@ -232,10 +228,7 @@ internal data class IdeCodeFile(
     val text: String,
 )
 
-class ConfiguredCodeView internal constructor(
-    private val fixture: CodeInsightTestFixture,
-    private val elementAtCaret: () -> PsiElement,
-) {
+class ConfiguredCodeView internal constructor(private val fixture: CodeInsightTestFixture) {
     val editor: Editor
         get() = fixture.editor
 
@@ -252,7 +245,7 @@ class ConfiguredCodeView internal constructor(
         get() = fixture.caretOffset
 
     val position: PsiElement
-        get() = elementAtCaret()
+        get() = fixture.leafAtCaret()
 
     fun imports(): ImportLookupSubject =
         project.importsAt(xmakeFile)
@@ -295,15 +288,7 @@ class ConfiguredCodeView internal constructor(
             .filter { matches(it.text) }
             .sortedBy { it.textOffset }
 
-    fun identifierAtCaret(): LuaIdentifier {
-        val leaf = position
-        return requireNotNull(
-            PsiTreeUtil.getParentOfType(leaf, LuaIdentifier::class.java, false)
-                ?: leaf as? LuaIdentifier
-        ) {
-            "Expected identifier at caret offset $caretOffset"
-        }
-    }
+    fun identifierAtCaret(): LuaIdentifier = fixture.identifierAtCaret()
 
     fun projectFile(path: String): PsiFile {
         val virtualFile = fixture.findFileInTempDir(path)
