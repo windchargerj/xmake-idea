@@ -93,9 +93,12 @@ internal class DescriptionModel(
         fun hasAmbiguousCallsFor(declaration: LuaIdentifier): Boolean =
             forPlace(declaration)?.declarationsWithAmbiguousCalls?.contains(declaration) == true
 
-        /** A repeated call site remains a builtin candidate if any load used it as one. */
+        /** Used by declaration and path navigation. A single observed builtin call is sufficient. */
         fun isAlwaysShadowed(call: LuaFunctionCall): Boolean {
             val bindings = forPlace(call)?.bindingsFor(call.containingFile) ?: DescriptionBindings.EMPTY
+            bindings.calls[call]?.let { return !it.mayCallBuiltin }
+            // Include paths can still be opened in dead code. Declarations there are not targets.
+            if (call.calleeName !in IncludeCall.names && DescriptionGlobals.isDefinitelyNotExecuted(call)) return true
             return bindings.builtinCandidate(call) == null
         }
 

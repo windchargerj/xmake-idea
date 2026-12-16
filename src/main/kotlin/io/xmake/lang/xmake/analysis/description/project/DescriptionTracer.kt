@@ -6,19 +6,19 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.analysis.LuaLiteralBranches
+import io.xmake.lang.lua.analysis.LuaLiteralBranches.Verdict
+import io.xmake.lang.lua.analysis.operandEvaluation
+import io.xmake.lang.lua.analysis.returningStatement
 import io.xmake.lang.lua.psi.LuaBlock
 import io.xmake.lang.lua.psi.LuaExpression
 import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
-import io.xmake.lang.lua.psi.LuaReturnStatement
 import io.xmake.lang.lua.psi.LuaStatement
 import io.xmake.lang.lua.psi.shape.LuaDirectExpressionShapes
-import io.xmake.lang.lua.psi.shape.LuaLiteralKind
 import io.xmake.lang.lua.psi.shape.LuaStaticTableConstructors
 import io.xmake.lang.lua.psi.shape.directFunctionBody
-import io.xmake.lang.lua.psi.shape.literalKind
 import io.xmake.lang.lua.psi.shape.unparenthesized
 import io.xmake.lang.xmake.analysis.calls.CallBindings
 import io.xmake.lang.xmake.analysis.calls.ConfigurationEntryCallParser
@@ -62,7 +62,7 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
         if (load.skippedByCycle) return
         try {
             val block = PsiTreeUtil.findChildOfType(source.psi, LuaBlock::class.java) ?: return
-            Execution(BlockInvocation(load, block, entry), Locals(load)).walkFrom(block.firstChild)
+            Execution(BlockInvocation(load, block, entry), Locals(load)).execute(block)
         } finally {
             activeFiles.remove(file)
         }
@@ -77,25 +77,20 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
         // its effects at a file offset, once the function returns.
         private val workingFile = invocation.workingFile
         private val fileLoad = invocation.definingLoad.takeIf { invocation.entry is InvocationEntry.File }
-        private var returned = false
 
-        fun walkFrom(first: PsiElement?) {
-            // The PSI children array omits identifier leaves.
-            var child = first
-            while (child != null && !returned) {
-                walk(child)
-                child = child.nextSibling
+        fun execute(block: LuaBlock) {
+            val returnsAt = block.returningStatement()
+            for (statement in block.children) {
+                walk(statement)
+                if (statement == returnsAt) break
             }
         }
 
         private fun walk(element: PsiElement) {
             when (element) {
+                is LuaBlock -> execute(element)
                 is LuaStatement -> executeStatement(element)
-                is LuaReturnStatement -> {
-                    walkFrom(element.firstChild)
-                    returned = true
-                }
-                is LuaExpression -> evaluateExpression(element)
+                is LuaExpression if element.operandEvaluation() != Verdict.ALWAYS -> Unit
                 is LuaFunctionCall -> executeCall(element)
                 is LuaIdentifier -> environment.recordRead(element)
                 is LuaFunctionBody -> Unit // A function literal creates a value without running its body.
@@ -103,23 +98,13 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
             }
         }
 
-        /** Like an if condition, the left operand always runs. The right may be skipped. */
-        private fun evaluateExpression(expression: LuaExpression) {
-            val left = expression.firstChild as? LuaExpression ?: return walkFrom(expression.firstChild)
-            val operator = PsiTreeUtil.skipWhitespacesAndCommentsForward(left) ?: return walkFrom(left)
-            val needsTruthyLeft = when (operator.text) {
-                "and" -> true
-                "or" -> false
-                else -> return walkFrom(left)
+        private fun walkFrom(first: PsiElement?) {
+            // Visit identifier leaves as well as composite expressions.
+            var child = first
+            while (child != null) {
+                walk(child)
+                child = child.nextSibling
             }
-            walk(left)
-            val truthy = when (left.literalKind()) {
-                LuaLiteralKind.NIL -> false
-                LuaLiteralKind.BOOLEAN -> left.unparenthesized().textMatches("true")
-                LuaLiteralKind.EXPRESSION, LuaLiteralKind.INCOMPLETE -> return
-                else -> true // Lua treats even zero and empty strings as true.
-            }
-            if (truthy == needsTruthyLeft) walkFrom(operator.nextSibling)
         }
 
         private fun executeStatement(statement: LuaStatement) {
@@ -133,7 +118,7 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
                 }
                 is LuaLiteralBranches.If -> {
                     for (condition in flow.conditionsEvaluatedOnEveryLoad) walk(condition)
-                    walkFrom(flow.blockThatAlwaysRuns?.firstChild)
+                    flow.blockThatAlwaysRuns?.let(::execute)
                 }
                 LuaLiteralBranches.Uncertain -> Unit
             }
@@ -194,11 +179,11 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
             arguments.firstOrNull()?.let(::walk)
 
             // Only the second argument supplies the body. Capture its value now, run it after all arguments.
-            val argument = arguments.getOrNull(1)
-            val inlineBody = argument?.directFunctionBody()
-            val name = if (inlineBody == null) {
-                argument?.unparenthesized()?.let(LuaDirectExpressionShapes::identifierExpression)
-            } else null
+            val body = arguments.getOrNull(1)
+            body?.let(::walk)
+            val inlineBody = body?.directFunctionBody()
+            val name = if (inlineBody != null || body == null) null
+            else LuaDirectExpressionShapes.identifierExpression(body.unparenthesized())
             val binding = name?.let { environment.resolve(it, locals) }
             val outcome = when {
                 name == null -> CallBindings.BUILTIN
@@ -206,8 +191,8 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
                 else -> namedBody(callee, binding)
             }
             invocation.bind(call, outcome)
-            for (index in 1 until arguments.size) walk(arguments[index])
 
+            for (index in 2 until arguments.size) walk(arguments[index])
             when {
                 inlineBody != null -> executeInlineCallback(inlineBody)
                 binding != null -> invoke(binding, occurrence)
@@ -223,7 +208,7 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
             try {
                 val block = PsiTreeUtil.getChildOfType(body, LuaBlock::class.java) ?: return
                 val function = BlockInvocation(load, block, InvocationEntry.Function(caller))
-                Execution(function, Locals(body, binding.captured)).walkFrom(block.firstChild)
+                Execution(function, Locals(body, binding.captured)).execute(block)
             } finally {
                 activeFunctions.remove(body)
             }
@@ -234,7 +219,7 @@ internal class DescriptionTracer(private val placeFile: PsiFile) {
             // Later arguments have already run. Their effects are visible throughout the callback.
             val range = body.textRange
             fileLoad?.checkpoint(range.startOffset, range.endOffset, writeCount)
-            Execution(invocation, Locals(body, locals), callbackEnd = range.endOffset).walkFrom(block.firstChild)
+            Execution(invocation, Locals(body, locals), callbackEnd = range.endOffset).execute(block)
         }
 
         private fun publishAfter(element: PsiElement) {

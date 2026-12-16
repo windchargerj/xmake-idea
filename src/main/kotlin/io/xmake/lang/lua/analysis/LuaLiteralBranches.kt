@@ -21,12 +21,7 @@ internal sealed interface LuaLiteralBranches {
 
         // The first possible branch must still evaluate its condition. Later tests may be skipped.
         val conditionsEvaluatedOnEveryLoad: List<PsiElement>
-            get() = buildList {
-                for (branch in branches) {
-                    branch.condition?.let { add(it) }
-                    if (branch.verdict != Verdict.NEVER) break
-                }
-            }
+            get() = branches.mapNotNull { if (it.conditionVerdict == Verdict.ALWAYS) it.condition else null }
     }
 
     enum class Verdict { ALWAYS, MAYBE, NEVER }
@@ -36,6 +31,8 @@ internal sealed interface LuaLiteralBranches {
         val condition: PsiElement?,
         val block: LuaBlock,
         val verdict: Verdict,
+        /** A condition can run even when its block never does. */
+        val conditionVerdict: Verdict,
     )
 
     companion object {
@@ -61,21 +58,20 @@ internal sealed interface LuaLiteralBranches {
                 }
                 val (condition, block) = readBranch(children, isElse) ?: break
 
-                // Lua literals are lowercase. `TRUE` is a variable, and a missing condition is unknown.
+                val reached = fallthrough
+                val truth = if (isElse) true else condition?.literalTruth()
                 val verdict = when {
-                    fallthrough == Verdict.NEVER -> Verdict.NEVER
-                    isElse || condition?.text == "true" -> {
-                        val reached = fallthrough
+                    reached == Verdict.NEVER || truth == false -> Verdict.NEVER
+                    truth == true -> {
                         fallthrough = Verdict.NEVER
                         reached
                     }
-                    condition?.text == "false" || condition?.text == "nil" -> Verdict.NEVER
                     else -> {
                         fallthrough = Verdict.MAYBE
                         Verdict.MAYBE
                     }
                 }
-                branches += Branch(condition, block, verdict)
+                branches += Branch(condition, block, verdict, conditionVerdict = reached)
             }
             if (branches.isEmpty()) return Uncertain
             return If(branches, canSkipAll = fallthrough != Verdict.NEVER)
