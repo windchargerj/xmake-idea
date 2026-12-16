@@ -1,33 +1,20 @@
 package io.xmake.lang.xmake.catalog.api
 
-/** What the running xmake reflects about the parameters of one of its functions: how many it
- *  takes, what it calls them, whether the last takes the rest. An instance method names its
- *  instance `self` first. A name xmake only made up to take the argument (`p`, `t`) is still a
- *  name here; whether it says anything is for the consumer to decide. */
+
+/** Raw parameter names include the receiver (`self`) and any placeholders reported by the runtime. */
 data class XMakeRuntimeParameterSignature(
     val parameterCount: Int,
     val names: List<String>,
     val takesTheRest: Boolean = false,
 )
 
-/**
- * Exact API name exported by the selected Xmake runtime.
- *
- * This carrier does not parse, trim, validate, or assign semantic meaning to
- * the exported text. Source readiness and payload validation are separate
- * catalog concerns.
- */
+/** API name exactly as exported, including whitespace and separators. */
 @JvmInline
 value class XMakeApiName(val value: String) {
     override fun toString(): String = value
 }
 
-/**
- * Raw API facts grouped by the seven families exported by Xmake.
- *
- * Occurrence order and duplicates are retained. This value does not express
- * readiness, availability, contextual lookup, or module/member structure.
- */
+/** Preserves export order and duplicates until [XMakeApiCatalog] canonicalizes the data. */
 class XMakeRuntimeApiFacts(
     descriptionBuiltinApis: List<XMakeApiName> = emptyList(),
     descriptionBuiltinModuleApis: List<XMakeApiName> = emptyList(),
@@ -131,24 +118,20 @@ data class XMakeRuntimeApiRegistrationFact(
     val apiType: String,
 )
 
-/** The xmake a project uses and the engine it runs on, each the answer of that xmake. */
+/** Environment reported by the project's Xmake runtime. */
 data class XMakeRuntimeEnvironment(
     val xmakeVersion: String? = null,
     val engine: XMakeEngineCapabilitiesFact? = null,
     val installation: XMakeInstallLayoutFact? = null,
-    /** The scope kinds the project's interpreter defines, those of the description DSL and the
-     *  ones an include registers, `xpack` through `includes("@builtin/xpack")`. */
+    /** Builtin scopes plus those registered by includes, such as `includes("@builtin/xpack")`. */
     val projectScopeKinds: List<String> = emptyList(),
-    /** Whether the project's description loaded in the xmake that listed the kinds; null when it
-     *  did not say. The kinds of a description that failed to load are the built-ins alone. */
+    /** Null if unreported. A failed load leaves only builtin scopes. */
     val projectDescriptionLoaded: Boolean? = null,
-    /** The files xmake loaded as the project's description, the root `xmake.lua` and every one an
-     *  `includes` reached, spelled as this machine sees them; the ones it cannot place are left
-     *  out. Empty when the root did not load. What the kinds say of the project depends on them. */
+    /** Resolved paths of the root xmake.lua and its includes. Empty if the root failed to load. */
     val descriptionFiles: List<String> = emptyList(),
 )
 
-/** What the compiler of the xmake in use accepts; each field is one line it compiled. */
+/** Each flag records the result of compiling a Lua syntax probe. */
 data class XMakeEngineCapabilitiesFact(
     val integerDivision: Boolean = false,
     val bitwise: Boolean = false,
@@ -161,7 +144,6 @@ data class XMakeEngineCapabilitiesFact(
     val globalAsName: Boolean = false,
 )
 
-/** The directories of the xmake in use, as it reports them. */
 data class XMakeInstallLayoutFact(
     val programDirectory: String = "",
     val programFile: String = "",

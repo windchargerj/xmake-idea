@@ -17,7 +17,7 @@ class XMakeApiCatalogTest : TestCase() {
         assertEquals(names("a", "b"), first.descriptionScopeApis)
     }
 
-    fun testCanonicalizationKeepsSevenFamiliesIndependent() {
+    fun testCanonicalizationKeepsExportFamiliesIndependent() {
         val catalog = XMakeApiCatalog.from(
             XMakeRuntimeApiFacts(
                 descriptionBuiltinApis = names("same"),
@@ -26,6 +26,7 @@ class XMakeApiCatalogTest : TestCase() {
                 scriptBuiltinApis = names("same"),
                 scriptBuiltinModuleApis = names("same"),
                 scriptExtensionModuleApis = names("same"),
+                scriptCallableModuleApis = names("same"),
                 scriptInstanceApis = names("same"),
             ),
         )
@@ -36,7 +37,17 @@ class XMakeApiCatalogTest : TestCase() {
         assertEquals(names("same"), catalog.scriptBuiltinApis)
         assertEquals(names("same"), catalog.scriptBuiltinModuleApis)
         assertEquals(names("same"), catalog.scriptExtensionModuleApis)
+        assertEquals(names("same"), catalog.scriptCallableModuleApis)
         assertEquals(names("same"), catalog.scriptInstanceApis)
+    }
+
+    fun testCallableModulesAloneCountAsKnownApisWithoutCreatingParentFunctions() {
+        val modules = names("target.action.install", "core.base.bytes", "core.base.bytes")
+        val catalog = XMakeApiCatalog.from(XMakeRuntimeApiFacts(scriptCallableModuleApis = modules))
+
+        assertTrue(catalog.knowsAnyApi)
+        assertEquals(names("core.base.bytes", "target.action.install"), catalog.scriptCallableModuleApis)
+        assertTrue(catalog.scriptExtensionModuleApis.isEmpty())
     }
 
     fun testCanonicalizationPreservesExactCaseBlankAndUnparsedNames() {
@@ -72,6 +83,8 @@ class XMakeApiCatalogTest : TestCase() {
         assertTrue(catalog.scriptBuiltinApis.isEmpty())
         assertTrue(catalog.scriptBuiltinModuleApis.isEmpty())
         assertTrue(catalog.scriptExtensionModuleApis.isEmpty())
+        assertTrue(catalog.scriptCallableModuleApis.isEmpty())
+        assertFalse(catalog.knowsAnyApi)
         assertTrue(catalog.scriptInstanceApis.isEmpty())
     }
 

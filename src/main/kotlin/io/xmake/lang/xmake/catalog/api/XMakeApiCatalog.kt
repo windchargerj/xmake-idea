@@ -1,5 +1,6 @@
 package io.xmake.lang.xmake.catalog.api
 
+
 /**
  * Canonical runtime API catalog payload.
  *
@@ -36,8 +37,7 @@ class XMakeApiCatalog private constructor(private val facts: XMakeRuntimeApiFact
     val runtimeApiRegistrations: List<XMakeRuntimeApiRegistrationFact>
         get() = facts.runtimeApiRegistrations
 
-    /** The interpreter's root registry as the xmake in use reports it. Empty for a dump that
-     *  could not read it; the source-verified fallbacks read it as "unknown", not "none". */
+    /** Empty means the dump could not verify the interpreter's root registry. */
     val rootApiRegistrations: List<String>
         get() = facts.rootApiRegistrations
 
@@ -115,20 +115,18 @@ private fun canonicalEnumerations(values: XMakeValueEnumerations): XMakeValueEnu
 private fun canonicalEnvironment(environment: XMakeRuntimeEnvironment): XMakeRuntimeEnvironment =
     environment.copy(projectScopeKinds = environment.projectScopeKinds.distinct().sorted())
 
-/** The names xmake registers with two types and picks one per run: the language loaders
- *  declare `option.add_includedirs` as paths in nine languages and as values in pascal, and
- *  `toolchain.add_linkdirs` the other way round in kotlin, so `language.apis()` joins two
- *  types and the interpreter's own table keeps whichever came last. A catalog is equal to
- *  another only when this type is out of the comparison, so the answer keeps its name and
- *  provider and leaves the type unnamed. */
-private val API_TYPES_XMAKE_FLIPS = setOf("option.add_includedirs", "toolchain.add_linkdirs")
+/**
+ * Language loaders disagree on whether these APIs accept paths or values.
+ * Xmake keeps the last registration, so omit the unstable type when comparing catalogs.
+ */
+private val APIS_WITH_UNSTABLE_TYPES = setOf("option.add_includedirs", "toolchain.add_linkdirs")
 
 private fun canonicalRegistrations(
     registrations: List<XMakeRuntimeApiRegistrationFact>,
 ): List<XMakeRuntimeApiRegistrationFact> =
     registrations
         .map { registration ->
-            if (registration.name.value in API_TYPES_XMAKE_FLIPS) registration.copy(apiType = "") else registration
+            if (registration.name.value in APIS_WITH_UNSTABLE_TYPES) registration.copy(apiType = "") else registration
         }
         .distinct()
         .sortedWith(compareBy({ it.name.value }, { it.provider }, { it.apiType }))

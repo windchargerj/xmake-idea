@@ -4,7 +4,7 @@ import junit.framework.TestCase
 
 class XMakeRuntimeApiFactsTest : TestCase() {
 
-    fun testSevenExportFamiliesRemainIndependent() {
+    fun testExportFamiliesRemainIndependent() {
         val facts = XMakeRuntimeApiFacts(
             descriptionBuiltinApis = names("description_builtin"),
             descriptionBuiltinModuleApis = names("description_module"),
@@ -12,6 +12,7 @@ class XMakeRuntimeApiFactsTest : TestCase() {
             scriptBuiltinApis = names("script_builtin"),
             scriptBuiltinModuleApis = names("script_module"),
             scriptExtensionModuleApis = names("script_extension"),
+            scriptCallableModuleApis = names("script_callable"),
             scriptInstanceApis = names("script_instance"),
         )
 
@@ -21,6 +22,7 @@ class XMakeRuntimeApiFactsTest : TestCase() {
         assertEquals(names("script_builtin"), facts.scriptBuiltinApis)
         assertEquals(names("script_module"), facts.scriptBuiltinModuleApis)
         assertEquals(names("script_extension"), facts.scriptExtensionModuleApis)
+        assertEquals(names("script_callable"), facts.scriptCallableModuleApis)
         assertEquals(names("script_instance"), facts.scriptInstanceApis)
     }
 
@@ -71,6 +73,7 @@ class XMakeRuntimeApiFactsTest : TestCase() {
         assertTrue(facts.scriptBuiltinApis.isEmpty())
         assertTrue(facts.scriptBuiltinModuleApis.isEmpty())
         assertTrue(facts.scriptExtensionModuleApis.isEmpty())
+        assertTrue(facts.scriptCallableModuleApis.isEmpty())
         assertTrue(facts.scriptInstanceApis.isEmpty())
     }
 

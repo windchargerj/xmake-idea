@@ -54,12 +54,7 @@ sealed interface ApiType {
             override val displayText = "global"
         }
 
-        /** A root API the interpreter registry still owns and runs, which the official API
-         *  lister leaves out of the family it exports because it reads neither the registry nor
-         *  the names it generates directly: `add_subdirs` and `add_subfiles`, which load what
-         *  `includes` loads after a deprecation warning (`core/base/interpreter.lua`,
-         *  `_ROOTAPIS`). A call to one resolves; completion leaves it out, as xmake itself
-         *  tells the user not to write it. */
+        /** Deprecated `includes` aliases still resolve, but completion omits them. */
         data object DeprecatedRootInterface : DescriptionApi {
             override val displayText = "deprecated"
         }
@@ -86,9 +81,7 @@ sealed interface ApiType {
             override val displayText = modulePath.value
         }
 
-        /** A module whose export is callable itself rather than a table of functions. Its
-         *  module path is the API: `target.action.install` is a callable module, not an
-         *  `install` function of `target.action`. */
+        /** The full path names the callable module, as in `target.action.install`. */
         data class CallableExtensionModule(override val modulePath: ModulePath) : ScriptApi {
             override val displayText = modulePath.value
         }

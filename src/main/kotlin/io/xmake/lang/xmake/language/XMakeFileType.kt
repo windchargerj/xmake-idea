@@ -28,12 +28,10 @@ import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
 import javax.swing.Icon
 import org.jetbrains.annotations.Contract
 
-/** The project description file, bound to its one name whatever its case: xmake looks the file
- *  up through the file system. The analysis reads every file of this type as one whole
- *  description scope, the role xmake gives a file by loading it as one (`includes`,
- *  `add_subdirs`, `interpreter.api_builtin_includes`) and never by its name; a module a script
- *  imports runs sandboxed. Another `.lua` file stays out of the type until the analysis knows a
- *  file's role. */
+/**
+ * Only xmake.lua gets description semantics by filename. Other Lua files may be
+ * included as descriptions or imported as sandboxed modules.
+ */
 object XMakeFileType : LanguageFileType(XMakeLanguage) {
     val INSTANCE = XMakeFileType
 

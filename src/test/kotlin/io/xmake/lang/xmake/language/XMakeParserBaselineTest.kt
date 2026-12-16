@@ -73,14 +73,8 @@ class XMakeParserBaselineTest : XMakeTestCase() {
         val errors = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java)
         assertTrue("Recovery baseline should include a localized PSI error", errors.isNotEmpty())
 
-        val identifiers = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java)
-        val recoveredTargetCalls = identifiers
-            .filter { it.text == "target" && LuaIdentifierRoles.isFunctionCall(it) }
-
-        assertTrue(
-            "Parser should keep later xmake calls reachable after an incomplete statement",
-            recoveredTargetCalls.size >= 2
-        )
+        assertEquals(2, functionCallIdentifiers(file, "target").size)
+        assertRecoveredCall(file, "target", "after-error")
     }
 
     fun testParserRecoveryKeepsHookCallbackErrorLocalized() {
@@ -105,7 +99,7 @@ class XMakeParserBaselineTest : XMakeTestCase() {
         val afterBuildCall = functionCallIdentifiers(file, "after_build").singleOrNull()
         val targetEndCall = functionCallIdentifiers(file, "target_end").singleOrNull()
 
-        assertTrue("Parser should keep print calls reachable as function calls", printCalls.isNotEmpty())
+        assertEquals("Both callback bodies should keep their print calls", 2, printCalls.size)
         assertNotNull("Parser should keep after_build reachable as a function call", afterBuildCall)
         assertNotNull("Parser should keep target_end reachable as a function call", targetEndCall)
 
@@ -175,8 +169,7 @@ class XMakeParserBaselineTest : XMakeTestCase() {
         val errors = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java)
         assertTrue("unterminated string should produce a localized error", errors.isNotEmpty())
 
-        val afterErrorTarget = functionCallIdentifiers(file, "target").lastOrNull()
-        assertNotNull("later target call must stay reachable", afterErrorTarget)
+        assertRecoveredCall(file, "target", "after-error")
         val targetEndCall = functionCallIdentifiers(file, "target_end").singleOrNull()
         assertNotNull("target_end must stay reachable after unterminated string", targetEndCall)
     }
@@ -196,10 +189,8 @@ class XMakeParserBaselineTest : XMakeTestCase() {
         val errors = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java)
         assertTrue("half instructions should produce localized errors", errors.isNotEmpty())
 
-        val afterErrorTarget = functionCallIdentifiers(file, "target").lastOrNull()
-        assertNotNull("later target call must stay reachable after half instructions", afterErrorTarget)
-        val afterErrorKind = functionCallIdentifiers(file, "set_kind").lastOrNull()
-        assertNotNull("later set_kind call must stay reachable", afterErrorKind)
+        assertRecoveredCall(file, "target", "after-error")
+        assertRecoveredCall(file, "set_kind", "binary")
     }
 
     fun testParserKeepsUnknownAndMisspelledApiCallsAsPlainCalls() {
@@ -270,6 +261,7 @@ class XMakeParserBaselineTest : XMakeTestCase() {
 
         assertEquals(0, PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java).size)
         assertEquals(1, functionCallIdentifiers(file, "target").size)
+        assertTrue(functionCallIdentifiers(file, "set_kind").isEmpty())
     }
 
     /** A call written `name[[...]]`, whose argument is a long bracket the file ends before its
@@ -280,7 +272,15 @@ class XMakeParserBaselineTest : XMakeTestCase() {
         val errors = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java)
 
         assertEquals(errors.joinToString { it.errorDescription }, 0, errors.size)
+        assertEquals(1, functionCallIdentifiers(file, "target").size)
         assertEquals(listOf("[[demo"), PsiTreeUtil.findChildrenOfType(file, LuaString::class.java).map { it.text })
+    }
+
+    private fun assertRecoveredCall(file: PsiElement, name: String, argument: String) {
+        val call = """$name("$argument")"""
+        val offset = file.text.indexOf(call)
+        assertTrue("Missing $call in the input", offset >= 0)
+        assertEquals("Expected the call $call at $offset", 1, functionCallIdentifiers(file, name).count { it.textOffset == offset })
     }
 
     private fun functionCallIdentifiers(root: PsiElement, name: String): List<LuaIdentifier> =

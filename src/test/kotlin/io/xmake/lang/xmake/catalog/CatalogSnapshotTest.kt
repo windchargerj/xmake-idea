@@ -44,13 +44,18 @@ class CatalogSnapshotTest : TestCase() {
     fun testApiAndPolicySnapshotsAdvanceIndependently() {
         val initialApi: CatalogSnapshot<XMakeApiCatalog> = CatalogSnapshot.Unavailable()
         val initialPolicy: CatalogSnapshot<XMakePolicyCatalog> = CatalogSnapshot.Unavailable()
-        val apiReady = CatalogSnapshotTransitions.ready(
-            initialApi,
-            apiCatalog("api")        )
+        val apiReady = CatalogSnapshotTransitions.ready(initialApi, apiCatalog("api"))
 
         assertEquals(CatalogRevision(1), apiReady.revision)
         assertEquals(CatalogRevision.INITIAL, initialPolicy.revision)
-        assertTrue(XMakePolicyCatalog.from(XMakeRuntimePolicyFacts()).definitions.isEmpty())
+        val emptyPolicy = XMakePolicyCatalog.from(XMakeRuntimePolicyFacts())
+        val policyReady = CatalogSnapshotTransitions.ready(initialPolicy, emptyPolicy)
+        assertTrue(policyReady.value.definitions.isEmpty())
+        assertEquals(CatalogRevision(1), policyReady.revision)
+
+        val changedApi = CatalogSnapshotTransitions.ready(apiReady, apiCatalog("changed"))
+        assertEquals(CatalogRevision(2), changedApi.revision)
+        assertSame(policyReady, CatalogSnapshotTransitions.ready(policyReady, emptyPolicy))
     }
 
     fun testRevisionRejectsNegativeAndOverflow() {

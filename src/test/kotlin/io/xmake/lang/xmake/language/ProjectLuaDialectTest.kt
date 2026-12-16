@@ -227,8 +227,10 @@ class ProjectLuaDialectTest : XMakeTestCase() {
     fun testFilesStayWhileTheDialectInUseDoesNotChange() {
         val file = configureXMakeLua("local x <const> = 1")
 
+        val before = project.luaDialect.modificationCount
         project.luaDialect.fix(LuaDialect.LUA_5_5)
         PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertEquals(before, project.luaDialect.modificationCount)
 
         assertSame(file, PsiManager.getInstance(project).findFile(file.virtualFile))
     }

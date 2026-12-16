@@ -23,15 +23,19 @@ class ApiTypeTest : TestCase() {
 
     fun testModuleApiExposesModuleProjection() {
         val descriptionModule = ApiType.DescriptionApi.BuiltinModuleApi(ModulePath("os"))
-        val scriptModule = ApiType.ScriptApi.BuiltinModuleApi(ModulePath("core.base.json"))
+        val scriptModule = ApiType.ScriptApi.BuiltinModuleApi(ModulePath("io"))
         val extensionModule = ApiType.ScriptApi.ExtensionModuleApi(ModulePath("core.project.project"))
 
         assertEquals(ModulePath("os"), descriptionModule.modulePath)
-        assertEquals(ModulePath("core.base.json"), scriptModule.modulePath)
+        assertEquals(ModulePath("io"), scriptModule.modulePath)
         assertEquals(ModulePath("core.project.project"), extensionModule.modulePath)
         assertTrue(descriptionModule.isModuleApi)
         assertTrue(scriptModule.isModuleApi)
         assertTrue(extensionModule.isModuleApi)
+
+        val callableModule = ApiType.ScriptApi.CallableExtensionModule(ModulePath("target.action.install"))
+        assertEquals(ModulePath("target.action.install"), callableModule.modulePath)
+        assertTrue(callableModule.isModuleApi)
     }
 
     fun testInstanceApiExposesInstanceProjection() {

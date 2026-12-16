@@ -22,17 +22,13 @@ import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.api.XMakeEngineCapabilitiesFact
 import java.util.concurrent.atomic.AtomicLong
 
-/** The Lua syntax a project's files are parsed with: the dialect its settings fix, else the one
- *  its xmake reports its engine compiles, else Lua 5.5 until it reports. Its modification count
- *  says how often that syntax changed, for what is derived from such files and keeps no tree
- *  of them. */
+/** Project syntax follows the selected Xmake engine unless the user fixes a dialect. */
 @Service(Service.Level.PROJECT)
 @State(name = "XMakeLuaDialect", storages = [Storage("xmake.xml")])
 class ProjectLuaDialect(private val project: Project) :
     PersistentStateComponent<ProjectLuaDialect.State>, ModificationTracker {
 
-    /** Advanced atomically: the settings page and the engine listener can both change the
-     *  syntax, and a lost increment would leave a dependent cache holding the old tree. */
+    // Settings and engine updates may invalidate syntax caches concurrently.
     private val changes = AtomicLong()
 
     override fun getModificationCount(): Long = changes.get()
@@ -50,22 +46,16 @@ class ProjectLuaDialect(private val project: Project) :
         myState = state
     }
 
-    /** What the settings page stores: a fixed dialect, or following xmake with null. Files
-     *  parsed by another syntax than the one in use now parse again. */
     fun fix(dialect: LuaDialect?) {
         val before = syntax()
         myState.luaDialect = dialect
-        if (syntax() != before) parseXMakeLuaFilesAgain()
+        if (syntax() != before) reparseXMakeFiles()
     }
 
-    /** Files parsed by the engine xmake reported before parse again, by the one it reports now. */
-    fun luaEngineChanged() = parseXMakeLuaFilesAgain()
+    fun luaEngineChanged() = reparseXMakeFiles()
 
-    /** The project's xmake.lua files parse again once the indexes are back. The index read
-     *  that finds them by type runs on a pooled thread under a read action: it is a slow
-     *  operation the platform forbids on the dispatch thread; the reparse itself stays on
-     *  the dispatch thread. Their text stays. */
-    private fun parseXMakeLuaFilesAgain() {
+    // Query the file index off the dispatch thread, then reparse on it once indexing finishes.
+    private fun reparseXMakeFiles() {
         changes.incrementAndGet()
         ApplicationManager.getApplication().executeOnPooledThread {
             val indexed = ReadAction.compute<List<VirtualFile>, RuntimeException> {
@@ -87,7 +77,7 @@ class ProjectLuaDialect(private val project: Project) :
             ?: reportedEngine()?.syntax
             ?: LuaDialect.LUA_5_5.syntax
 
-    /** The line the settings page shows about the dialect in use and where it comes from. */
+    /** Settings summary of the effective dialect and its source. */
     fun inUse(): String {
         val fixed = myState.luaDialect
         val reported = reportedEngine()
@@ -101,7 +91,6 @@ class ProjectLuaDialect(private val project: Project) :
         }
     }
 
-    /** What the engine of the project's xmake answered; null until the catalog carries it. */
     private fun reportedEngine(): ReportedEngine? {
         val environment = (project.xmakeCatalogSource.apiCatalog() as? CatalogSnapshot.Ready)
             ?.value?.environment

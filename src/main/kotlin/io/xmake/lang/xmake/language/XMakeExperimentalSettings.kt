@@ -11,20 +11,15 @@ import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.util.FileContentUtilCore
 
-/** The switches for what is tried out before xmake itself supports it: one for each source
- *  whose answer is not a contract xmake publishes. */
+/** Controls the experimental sources of call metadata. */
 @Service(Service.Level.APP)
 @State(name = "XMakeExperimental", storages = [Storage("xmake.experimental.xml")])
 class XMakeExperimentalSettings : PersistentStateComponent<XMakeExperimentalSettings.State> {
 
     data class State(
-        /** Whether the call shapes transcribed from xmake-docs answer in the editor: parameter
-         *  names and types, the values a string argument documents, the keys of a trailing table.
-         *  On until xmake publishes parameter metadata of its own. */
+        /** Use xmake-docs for signatures, argument values and option keys. */
         var documentedCalls: Boolean = true,
-        /** Whether the parameter names the running xmake reflects answer in the editor, for the
-         *  instance methods and the functions of its builtin modules. They are read from the
-         *  binary in use, through debug functions xmake does not declare stable. */
+        /** Read parameter names through the runtime's unstable debug API. */
         var reflectedParameters: Boolean = true,
     )
 
@@ -44,17 +39,16 @@ class XMakeExperimentalSettings : PersistentStateComponent<XMakeExperimentalSett
     val reflectedParameters: Boolean
         get() = myState.reflectedParameters
 
-    /** Stores the choice. Every xmake.lua that is open reads again, so that what the previous
-     *  choice had drawn in it (the parameter names behind arguments) leaves the editor. */
     fun documentedCalls(enabled: Boolean) = change { it.copy(documentedCalls = enabled) }
 
-    /** Stores the choice; open xmake.lua files read again, as for the documented calls. */
     fun reflectedParameters(enabled: Boolean) = change { it.copy(reflectedParameters = enabled) }
 
     private fun change(update: (State) -> State) {
         val next = update(myState)
         if (next == myState) return
         myState = next
+
+        // Reparse open files to clear stale parameter hints.
         ApplicationManager.getApplication().invokeLater({
             for (project in ProjectManager.getInstance().openProjects) {
                 if (project.isDisposed) continue
