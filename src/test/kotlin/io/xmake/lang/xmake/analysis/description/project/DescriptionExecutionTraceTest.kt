@@ -12,6 +12,44 @@ import io.xmake.lang.lua.psi.LuaIdentifier
  *  judgment under a wider reachability policy; its tests cover the same literals. */
 class DescriptionExecutionTraceTest : XMakeTestCase() {
 
+    fun testCallPreorderAndGlobalWriteOrderDifferForNestedCalls() {
+        val root = configureXMakeLua(
+            """
+            local function outer(value) outer_write = value end
+            local function inner() inner_write = 1 return 2 end
+            outer(inner())
+            local seen = outer_write
+            """.trimIndent(),
+        )
+        val trace = requireNotNull(DescriptionFiles.executionTrace(root))
+        val calls = trace.loads.single().callsInPreorder
+        assertEquals(listOf("outer", "inner"), calls.map { it.calleeName })
+        assertTrue(DescriptionFiles.globalDeclarationsBefore(calls.last()).isEmpty())
+        val seen = identifiersNamed(root, "outer_write").last()
+        assertEquals(listOf("inner_write", "outer_write"), DescriptionFiles.globalDeclarationsBefore(seen).map { it.name })
+    }
+
+    fun testARecursiveIncludeSkipsOnlyTheActiveLoadAndRepeatsSiblingEffects() {
+        val child = myFixture.addFileToProject("sub/xmake.lua", "includes('..')\nshared = 1")
+        val root = configureXMakeLua(
+            """
+            includes("sub")
+            shared = 2
+            includes("sub")
+            local seen = shared
+            """.trimIndent(),
+        )
+        val trace = requireNotNull(DescriptionFiles.executionTrace(root))
+        assertEquals(listOf(root.virtualFile, child.virtualFile), trace.files.map { it.virtualFile })
+        val (main, sub) = trace.files
+        assertEquals(listOf(main, sub, main, sub, main), trace.loads.map { it.file })
+        assertEquals(listOf(2, 1, 0, 1, 0), trace.loads.map { it.callsInPreorder.size })
+        val seen = identifiersNamed(root, "shared").last()
+        val writes = trace.globalWritesBefore(root.virtualFile, seen.textOffset)
+        assertEquals(listOf(sub, main, sub), writes.map { it.file }.toList())
+        assertSame(sub, DescriptionFiles.globalSourceBefore(seen, "shared"))
+    }
+
     fun testMultipleAssignmentPublishesOnlyTheEnvironmentTargetsAfterTheInitializer() {
         val file = configureXMakeLua(
             """

@@ -37,6 +37,7 @@ class DescriptionFilesTest : XMakeTestCase() {
         assertSame(write, DescriptionFiles.globalDeclarationBefore(reference, "helper"))
         assertEquals(listOf(write), DescriptionFiles.globalDeclarationsBefore(reference))
     }
+
     fun testGlobalBeforeAnIncludeStaysVisibleToTheIncludedFile() {
         val root = myFixture.addFileToProject(
             "xmake.lua",
@@ -143,6 +144,44 @@ class DescriptionFilesTest : XMakeTestCase() {
         val fromSub = requireNotNull(DescriptionFiles.executionTrace(sub))
 
         assertSame(fromRoot, fromSub)
+        assertSame(ProjectDeclarationIndex.forPlace(root), ProjectDeclarationIndex.forPlace(sub))
         assertEquals(2, fromSub.files.size)
+    }
+
+    fun testNewIncludesInvalidateTheSharedTraceAndDeclarationIndexTogether() {
+        val root = myFixture.addFileToProject("xmake.lua", "includes('sub')")
+        val before = ProjectDeclarationIndex.forPlace(root)
+        assertTrue(before.declarationSites.isEmpty())
+        val sub = myFixture.addFileToProject("sub/xmake.lua", "target('added')")
+        val after = ProjectDeclarationIndex.forPlace(sub)
+        assertNotSame(before, after)
+        assertSame(after, ProjectDeclarationIndex.forPlace(root))
+        assertEquals("added", after.declarationSites.single().key.name)
+        assertSame(requireNotNull(DescriptionFiles.executionTrace(root)).loads.last(), after.declarationSites.single().load)
+    }
+
+    fun testModuleSearchUsesLoadOrderAndIgnoresScriptAndUnreachableAdditions() {
+        fun directory(name: String) = myFixture.addFileToProject("$name/module.lua", "").virtualFile.parent
+        val first = directory("first")
+        val middle = directory("middle")
+        val included = directory("sub/vendor")
+        val last = directory("last")
+        directory("script")
+        directory("skipped")
+        myFixture.addFileToProject("sub/xmake.lua", "add_moduledirs('vendor')")
+        val root = configureXMakeLua(
+            """
+            add_moduledirs("first")
+            includes("sub")
+            add_moduledirs("middle")
+            includes("sub")
+            add_moduledirs("last")
+            if false then add_moduledirs("skipped") end
+            target("demo", function()
+                on_load(function() add_moduledirs("script") end)
+            end)
+            """.trimIndent(),
+        )
+        assertEquals(listOf(last, included, middle, first), DescriptionFiles.moduleDirectories(root))
     }
 }

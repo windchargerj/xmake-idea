@@ -27,7 +27,7 @@ internal object DeclarationIndexer {
         XMakeDeclaredNameArguments.entryKeywordOf(calleeName, scopeKind)
 
     fun build(trace: DescriptionExecutionTrace): ProjectDeclarationIndex {
-        val callsByLoad = trace.executedCalls.groupBy { it.load }
+        ProgressManager.checkCanceled()
         val declarations = mutableListOf<DeclarationSite>()
         val references = mutableListOf<PendingReference>()
 
@@ -35,9 +35,8 @@ internal object DeclarationIndexer {
         for (load in trace.loads) {
             ProgressManager.checkCanceled()
             val inherited = load.namespacePath ?: continue
-            for (event in callsByLoad[load].orEmpty()) {
+            for (call in load.callsInPreorder) {
                 ProgressManager.checkCanceled()
-                val call = event.call
                 if (!call.isValid || !call.isXMakeCallCandidate()) continue
                 val callee = call.calleeName ?: continue
                 when (callee) {

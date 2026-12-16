@@ -12,7 +12,7 @@ import io.xmake.lang.xmake.analysis.context.xmakeScopes
 import io.xmake.lang.xmake.analysis.description.ownership.DescriptionProjects
 import io.xmake.lang.xmake.analysis.facts.IdentifierFacts
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
-import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
+import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.ide.isScopeEntryByName
 import io.xmake.lang.xmake.language.xmakeCatalogSource
 
@@ -41,7 +41,7 @@ class DescriptionProjectTest : XMakeTestCase() {
             val facts = IdentifierFacts.forElement(requireNotNull(entry.calledFunction))
             assertEquals(ownsScope, facts.classificationKind == StructuralIdentifierClassification.CONFIGURATION_DOMAIN_ENTRY)
             val key = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java).single { it.text == "title" }
-            assertEquals(ownsScope, ScopeTable.keyAt(key)?.type == ConfigurationDomainType.Custom("custom_scope"))
+            assertEquals(ownsScope, ScopeTable.keyAt(key)?.scopeKind == ConfigurationScopeKind.Custom("custom_scope"))
             assertEquals(if (ownsScope) 2 else 1, DescriptionFiles.of(file).size)
         }
 
@@ -58,7 +58,7 @@ class DescriptionProjectTest : XMakeTestCase() {
         fun checkOwner(file: PsiFile, configured: Boolean) {
             assertEquals(file.virtualFile.parent, DescriptionFiles.rootDirectory(file))
             assertEquals(configured, file.xmakeScopes().regions.any {
-                it.configurationType == ConfigurationDomainType.Custom("custom_scope")
+                it.configurationScopeKind == ConfigurationScopeKind.Custom("custom_scope")
             })
             val unknown = PsiTreeUtil.findChildrenOfType(file, LuaIdentifier::class.java).single { it.text == "unknown_call" }
             val issue = IdentifierFacts.forElement(unknown).nameIssue

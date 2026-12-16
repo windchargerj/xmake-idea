@@ -1,25 +1,14 @@
 package io.xmake.lang.xmake.analysis.description.project
 
-import com.intellij.openapi.progress.ProgressManager
-import com.intellij.openapi.util.Key
 import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.VirtualFile
-import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.psi.PsiElement
-import com.intellij.psi.PsiManager
-import com.intellij.psi.util.CachedValue
-import com.intellij.psi.util.CachedValueProvider
-import com.intellij.psi.util.CachedValuesManager
-import com.intellij.psi.util.PsiModificationTracker
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaString
 import io.xmake.lang.xmake.analysis.description.project.DeclarationIndexer.PendingReference
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationKey
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationSite
 import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.ResolvedReference
-import io.xmake.lang.xmake.analysis.location.storedFileOrNull
-import io.xmake.lang.xmake.analysis.project.xmakeApi
-import io.xmake.shared.XMAKE_LUA_FILE_NAME
 
 /** Repeated loads share the same PSI but may give each string a different namespace. */
 internal class ProjectDeclarationIndex internal constructor(
@@ -97,8 +86,6 @@ internal class ProjectDeclarationIndex internal constructor(
     internal val renameImpactCacheSize: Int get() = renameImpacts.size
 
     companion object {
-        private val KEY = Key.create<CachedValue<ProjectDeclarationIndex>>("xmake.description.project.index")
-
         val referenceApis: Set<String> get() = DeclarationIndexer.referenceApis
 
         fun referencedKind(calleeName: String, scopeKind: String?): String? =
@@ -111,32 +98,8 @@ internal class ProjectDeclarationIndex internal constructor(
         internal fun declarationCallOf(string: LuaString): LuaFunctionCall? =
             DeclarationIndexer.declarationCallOf(string)
 
-        /** The shared index for the project description [place] belongs to. Its cached value is
-         *  stored on the root `xmake.lua` PSI file, including the editor's unsaved PSI. */
-        fun forPlace(place: PsiElement): ProjectDeclarationIndex {
-            val placeFile = place.storedFileOrNull() ?: return EMPTY
-            val project = placeFile.project
-            if (project.isDisposed) return EMPTY
-
-            val rootSource = DescriptionFiles.rootDirectory(place)?.findChild(XMAKE_LUA_FILE_NAME)
-            val cacheFile = when {
-                rootSource == null -> placeFile
-                rootSource == placeFile.virtualFile -> placeFile
-                else -> PsiManager.getInstance(project).findFile(rootSource) ?: placeFile
-            }
-            if (!cacheFile.isValid) return EMPTY
-
-            return CachedValuesManager.getCachedValue(cacheFile, KEY) {
-                ProgressManager.checkCanceled()
-                val trace = DescriptionFiles.executionTrace(cacheFile) ?: DescriptionExecutionTrace.EMPTY
-                CachedValueProvider.Result.create(
-                    DeclarationIndexer.build(trace),
-                    PsiModificationTracker.MODIFICATION_COUNT,
-                    VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
-                    project.xmakeApi.apiModificationTracker,
-                )
-            }
-        }
+        fun forPlace(place: PsiElement): ProjectDeclarationIndex =
+            DescriptionModel.forPlace(place)?.declarations ?: EMPTY
     }
 }
 
