@@ -23,7 +23,6 @@ import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCall
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 import io.xmake.lang.xmake.description.scope.DescriptionScopeIssue
-import io.xmake.lang.xmake.description.scope.XMakeConfigurationEntryCall
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
 import io.xmake.lang.xmake.language.source.FileIdentity
 import io.xmake.lang.xmake.language.source.SemanticLocation
@@ -47,24 +46,24 @@ internal object XMakePsiDomainInterpreter {
 
         // Entries replace the current configuration. Only namespaces save one to restore later.
         private var activeConfiguration: ConfigurationScope? = null
-        private val namespaces = ArrayDeque<NamespaceLayer>()
+        private var namespaces = ArrayDeque<NamespaceLayer>()
         private val namespaceRoot: DomainRoot get() = namespaces.peekLast()?.namespace ?: DomainRoot.Global
         private var branch: BranchProjection? = null
 
         fun build(): PsiScopeSnapshot {
             regions += globalRegion()
-            val block = PsiTreeUtil.findChildOfType(file, LuaBlock::class.java)
-            if (block != null) {
-                walkChildren(block)
-                finishScopes(startOffset = 0, endOffset = file.textLength)
-                regions += LocalFunctionCallingScopes.regionsToAdd(
-                    functions = functions,
-                    walkedRegions = regions,
-                    fileIdentity = fileIdentity,
-                    scopeKinds = scopeKinds,
-                    fileLength = file.textLength
-                )
-            }
+            val block = PsiTreeUtil.findChildOfType(file, LuaBlock::class.java) ?: return snapshot()
+            walkChildren(block)
+            finishScopes(startOffset = 0, endOffset = file.textLength)
+
+            // Call sites can supply a function's domain only once all file regions are known.
+            regions += LocalFunctionCallingScopes.regionsToAdd(
+                functions = functions,
+                walkedRegions = regions,
+                fileIdentity = fileIdentity,
+                scopeKinds = scopeKinds,
+                fileLength = file.textLength
+            )
             return snapshot()
         }
 
@@ -117,52 +116,64 @@ internal object XMakePsiDomainInterpreter {
             val callee = call?.calledFunction ?: return walkChildren(statement)
             val range = statement.textRange
             when (val scope = DescriptionScopeCallClassifier.classify(callee.name, scopeKinds)) {
-                DescriptionScopeCall.NamespaceEntry -> {
-                    enterNamespace(call, range.startOffset)
-                    val selfClosing = LuaCallArgumentShapes.argumentKind(call, 1) == LuaCallArgumentKind.FUNCTION
-                    walkChildren(statement)
-                    if (selfClosing) closeTopNamespace(range.endOffset)
-                }
-
                 is DescriptionScopeCall.ConfigurationEntry -> {
                     val entry = ConfigurationEntryCallParser.parse(scope, callee.name, call)
                     entry.entryIssueMessage?.let { reportIssue(callee, it) }
                     if (!entry.opensScope) return walkChildren(statement)
 
-                    enterConfiguration(entry, range.startOffset)
+                    replaceConfiguration(range.startOffset, setOf(entry.scopeKind), entry.isRecoveredScope)
                     walkChildren(statement)
                     if (entry.closesScopeOnReturn) clearConfiguration(range.endOffset)
                 }
 
-                DescriptionScopeCall.NamespaceEnd -> {
-                    walkChildren(statement)
-                    if (namespaces.isEmpty()) {
-                        reportUnmatched(callee)
-                    } else {
-                        closeTopNamespace(range.endOffset, configurationEnd = range.startOffset)
-                    }
-                }
-
                 is DescriptionScopeCall.ConfigurationEnd -> {
                     walkChildren(statement)
-                    val configuration = activeConfiguration
-                    if (configuration == null || scope.type !in configuration.possibleKinds) reportUnmatched(callee)
+                    val configuration = activeConfiguration ?: return reportUnmatched(callee)
                     // Even a mismatched end clears the active configuration.
-                    if (configuration != null) clearConfiguration(range.endOffset)
+                    if (scope.type !in configuration.possibleKinds) reportUnmatched(callee)
+                    clearConfiguration(range.endOffset)
+                }
+
+                DescriptionScopeCall.NamespaceEntry -> {
+                    enterNamespace(call, range.startOffset)
+                    val hasBody = LuaCallArgumentShapes.argumentKind(call, 1) == LuaCallArgumentKind.FUNCTION
+                    walkChildren(statement)
+                    if (hasBody) closeTopNamespace(range.endOffset)
+                }
+
+                DescriptionScopeCall.NamespaceEnd -> {
+                    walkChildren(statement)
+                    if (namespaces.isEmpty()) return reportUnmatched(callee)
+                    // namespace_end() belongs to the namespace, outside its last configuration.
+                    closeTopNamespace(range.endOffset, configurationEnd = range.startOffset)
                 }
 
                 null -> walkChildren(statement)
             }
         }
 
-        private fun enterConfiguration(entry: XMakeConfigurationEntryCall, startOffset: Int) {
+        private fun replaceConfiguration(
+            startOffset: Int,
+            possibleKinds: Set<ConfigurationDomainType>,
+            recovered: Boolean,
+        ) {
             clearConfiguration(startOffset)
             activeConfiguration = ConfigurationScope(
                 startOffset = startOffset,
-                possibleKinds = setOf(entry.scopeKind),
+                possibleKinds = possibleKinds,
                 namespaceRoot = namespaceRoot,
-                source = if (entry.isRecoveredScope) DomainEvidenceSource.RECOVERED else DomainEvidenceSource.PARSED
+                source = if (recovered) DomainEvidenceSource.RECOVERED else DomainEvidenceSource.PARSED
             )
+        }
+
+        private fun clearConfiguration(endOffset: Int) {
+            val projection = branch
+            if (projection != null) {
+                projection.projectUntil(endOffset)
+            } else {
+                activeConfiguration?.let { regions += it.toRegion(fileIdentity, endOffset) }
+            }
+            activeConfiguration = null
         }
 
         private fun enterNamespace(call: LuaFunctionCall, startOffset: Int) {
@@ -185,16 +196,6 @@ internal object XMakePsiDomainInterpreter {
             val layer = namespaces.removeLast()
             if (branch == null) regions += layer.toRegion(fileIdentity, endOffset)
             activeConfiguration = layer.savedConfiguration
-        }
-
-        private fun clearConfiguration(endOffset: Int) {
-            val projection = branch
-            if (projection != null) {
-                projection.projectUntil(endOffset)
-            } else {
-                activeConfiguration?.let { regions += it.toRegion(fileIdentity, endOffset) }
-            }
-            activeConfiguration = null
         }
 
         // At EOF or the end of a function, each saved scope encloses the namespaces it outlived.
@@ -226,39 +227,46 @@ internal object XMakePsiDomainInterpreter {
 
         private fun walkFunctionBody(body: LuaFunctionBody, mode: WalkMode) {
             val block = PsiTreeUtil.getChildOfType(body, LuaBlock::class.java) ?: return
-            val role = if (mode == WalkMode.SCRIPT) null else XMakeCallbackRoles.of(body, scopeKinds)
-            if (role is XMakeCallbackRole.DescriptionBody) {
-                walkChildren(block, mode)
-                return
-            }
+            // Inside a hook, even a call spelled target(...) is ordinary Lua.
+            if (mode == WalkMode.SCRIPT) return walkLocalFunction(body, block, WalkMode.CALLBACKS_ONLY)
 
-            val range = body.textRange
-            scriptContextRegions += PsiScriptContextRegion.from(range, block)
-            if (role is XMakeCallbackRole.ScriptHook) {
-                regions += DomainRegion(
-                    id = stableRegionId(fileIdentity, range.startOffset, range.endOffset, "PARSED", "script", namespaceRoot.stableIdPart()),
-                    location = fileIdentity.toSemanticLocation(range.startOffset, range.endOffset),
-                    domain = DomainKind.SCRIPT,
-                    root = namespaceRoot,
-                    evidenceSource = DomainEvidenceSource.PARSED
-                )
-                walkChildren(block, WalkMode.SCRIPT)
-                return
+            when (val role = XMakeCallbackRoles.of(body, scopeKinds)) {
+                is XMakeCallbackRole.DescriptionBody -> walkChildren(block, mode)
+                is XMakeCallbackRole.ScriptHook -> walkScriptHook(body, block)
+                is XMakeCallbackRole.PlainFunction -> {
+                    val bodyMode = if (role.ignoredByEntry) WalkMode.CALLBACKS_ONLY else mode
+                    walkLocalFunction(body, block, bodyMode)
+                }
             }
-
-            functions += LocalFunction(body)
-            val ignored = role is XMakeCallbackRole.PlainFunction && role.ignoredByEntry
-            val bodyMode = if (mode == WalkMode.DESCRIPTION && !ignored) mode else WalkMode.CALLBACKS_ONLY
-            walkLocalFunction(block, bodyMode)
         }
 
-        private fun walkLocalFunction(block: LuaBlock, mode: WalkMode) = withSavedScopes {
+        private fun walkScriptHook(body: LuaFunctionBody, block: LuaBlock) {
+            val range = body.textRange
+            scriptContextRegions += PsiScriptContextRegion.from(range, block)
+            regions += DomainRegion(
+                id = stableRegionId(
+                    fileIdentity, range.startOffset, range.endOffset, "PARSED", "script", namespaceRoot.stableIdPart()
+                ),
+                location = fileIdentity.toSemanticLocation(range.startOffset, range.endOffset),
+                domain = DomainKind.SCRIPT,
+                root = namespaceRoot,
+                evidenceSource = DomainEvidenceSource.PARSED
+            )
+            walkChildren(block, WalkMode.SCRIPT)
+        }
+
+        private fun walkLocalFunction(body: LuaFunctionBody, block: LuaBlock, mode: WalkMode) {
+            scriptContextRegions += PsiScriptContextRegion.from(body.textRange, block)
+            functions += LocalFunction(body)
+
             // Keep the definition's namespace. Call sites supply the function's configuration later.
-            val range = block.textRange
-            activeConfiguration = null
-            if (branch != null) branch = BranchProjection(range.startOffset)
-            walkChildren(block, mode)
-            finishScopes(range.startOffset, range.endOffset)
+            withSavedScopes {
+                val range = block.textRange
+                activeConfiguration = null
+                if (branch != null) branch = BranchProjection(range.startOffset)
+                walkChildren(block, mode)
+                finishScopes(range.startOffset, range.endOffset)
+            }
         }
 
         private fun walkIf(statement: LuaStatement, flow: LuaLiteralBranches.If) {
@@ -292,14 +300,14 @@ internal object XMakePsiDomainInterpreter {
 
         private inline fun <T> withSavedScopes(walk: () -> T): T {
             val savedConfiguration = activeConfiguration
-            val savedNamespaces = namespaces.toList()
+            val savedNamespaces = namespaces
             val savedBranch = branch
-            try {
-                return walk()
+            namespaces = ArrayDeque(savedNamespaces)
+            return try {
+                walk()
             } finally {
                 activeConfiguration = savedConfiguration
-                namespaces.clear()
-                namespaces.addAll(savedNamespaces)
+                namespaces = savedNamespaces
                 branch = savedBranch
             }
         }
@@ -316,13 +324,10 @@ internal object XMakePsiDomainInterpreter {
             if (configurations.isEmpty()) return clearConfiguration(joinOffset)
             if (configurations.all { it === activeConfiguration }) return
 
-            clearConfiguration(joinOffset)
-            val recovered = configurations.any { it.source == DomainEvidenceSource.RECOVERED }
-            activeConfiguration = ConfigurationScope(
+            replaceConfiguration(
                 startOffset = joinOffset,
                 possibleKinds = configurations.flatMapTo(linkedSetOf()) { it.possibleKinds },
-                namespaceRoot = namespaceRoot,
-                source = if (recovered) DomainEvidenceSource.RECOVERED else DomainEvidenceSource.PARSED
+                recovered = configurations.any { it.source == DomainEvidenceSource.RECOVERED }
             )
         }
 
