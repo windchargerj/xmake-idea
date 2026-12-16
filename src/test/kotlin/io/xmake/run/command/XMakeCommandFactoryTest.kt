@@ -57,26 +57,27 @@ class XMakeCommandFactoryTest : BasePlatformTestCase() {
         assertEquals(dumpScript, File(parameters.last()).readText())
     }
 
-    /** A project inside the distribution has no drive spelling: the staged script goes where
-     *  the distribution says the project's directory is on this machine. */
     fun testAStagedScriptReachesAProjectInsideTheDistributionThroughItsShare() {
         useLocalProject()
-        val insideDistribution = "/home/jacky/proj"
+        // WSL translates Windows paths and accepts POSIX paths as they are.
+        val distributionRoot = "/home/test/project"
+        val projectPath = if (File.separatorChar == '\\') distributionRoot else root.path
+        val scriptPath = "$projectPath/.idea/xmake/targetpath.lua"
+        // Keep the share separate so a direct write to the project cannot satisfy the assertion.
+        val staged = File(root, "share/.idea/xmake/targetpath.lua")
         val distribution = object : WSLDistribution("Ubuntu") {
-            override fun getWslPath(windowsPath: Path): String = insideDistribution
+            override fun getWslPath(windowsPath: Path): String = distributionRoot
 
-            override fun getWindowsPath(wslPath: String): String =
-                File(root, wslPath.removePrefix(insideDistribution).trimStart('/')).path
+            override fun getWindowsPath(wslPath: String): String {
+                assertEquals(scriptPath, wslPath)
+                return staged.path
+            }
         }
         val command = factory(
             Toolkit(name = "wsl-xmake", host = ToolkitHost.wsl(distribution), path = "/usr/bin/xmake"),
         ).createTargetPathQuery("demo")
 
-        val staged = File(root, ".idea/xmake/targetpath.lua")
-        assertEquals(
-            listOf("l", "$insideDistribution/.idea/xmake/targetpath.lua", "demo"),
-            command.commandLine.parametersList.list.takeLast(3),
-        )
+        assertEquals(listOf("l", scriptPath, "demo"), command.commandLine.parametersList.list.takeLast(3))
         assertTrue("the script is written through the distribution's answer", staged.isFile)
     }
 

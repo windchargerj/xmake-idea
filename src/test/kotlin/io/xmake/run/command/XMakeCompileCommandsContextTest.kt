@@ -2,7 +2,6 @@ package io.xmake.run.command
 
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import com.intellij.util.system.OS
 import io.xmake.project.XMakeSettings
 import io.xmake.project.directory.XMakeProjectDirectoryState
 import io.xmake.project.directory.xmakeProjectDirectories
@@ -11,7 +10,6 @@ import java.util.logging.Handler
 import java.util.logging.Level
 import java.util.logging.LogRecord
 import java.util.logging.Logger
-import org.junit.Assume.assumeTrue
 
 /** A compile commands database that answers no context leaves its reason in the log: a file
  *  that cannot be read, one whose entry is of an unreadable shape, and a path setting that
@@ -101,15 +99,16 @@ class XMakeCompileCommandsContextTest : BasePlatformTestCase() {
             directory.resolve(COMPILE_COMMANDS_FILE_NAME),
             """[{"arguments": ["cl.exe"], "directory": {"path": "E:/demo"}}]""",
         )
-        assertNull(compileCommandsContext(project)?.workingDirectory)
+        val context = requireNotNull(compileCommandsContext(project))
+        assertEquals("cl.exe", context.compilerPath)
+        assertNull(context.workingDirectory)
         assertTrue(
             "no log line says the entry's directory is unreadable: ${logged()}",
             awaitLine { it.startsWith("WARN") && it.contains("directory of an unreadable shape") },
         )
 
-        // The setting names an absolute path, which only Windows refuses.
-        assumeTrue("the setting names an absolute path, which only Windows refuses", OS.CURRENT == OS.Windows)
-        XMakeSettings.getInstance(project).compileCommandsPath("C:/elsewhere")
+        // The generator replaces the filename. A NUL in the directory remains invalid on every host.
+        XMakeSettings.getInstance(project).compileCommandsPath("invalid\u0000dir/$COMPILE_COMMANDS_FILE_NAME")
         assertNull(compileCommandsFile(project))
         assertTrue(
             "no log line says the setting spells no path: ${logged()}",
