@@ -7,6 +7,18 @@ import io.xmake.lang.lua.psi.LuaFunctionCall
 
 class LuaStaticTableConstructorsTest : XMakeTestCase() {
 
+    fun testOnlyNumericIndexOneDeterminesTheFirstSlot() {
+        fun shape(fields: String): LuaFirstIndexShape {
+            val table = requireNotNull(LuaStaticTableConstructors.table(firstArgument("target({$fields})")))
+            return LuaStaticTableConstructors.firstIndexShape(table)
+        }
+        assertEquals(LuaFirstIndexShape.NIL, shape("[-1] = true, ['1'] = true, [true] = 1"))
+        assertEquals(LuaFirstIndexShape.NON_NIL, shape("[(0x1)] = false"))
+        assertEquals(LuaFirstIndexShape.NON_NIL, shape("[1.0] = -3"))
+        assertEquals(LuaFirstIndexShape.UNKNOWN, shape("[1 + 0] = true"))
+        assertEquals(LuaFirstIndexShape.UNKNOWN, shape("[1] = nil, false"))
+    }
+
     fun testTableAcceptsDirectAndExpressionWrappedLuaTables() {
         assertEquals(
             "{\"core.base.json\"}",
@@ -14,7 +26,7 @@ class LuaStaticTableConstructorsTest : XMakeTestCase() {
         )
         assertEquals(
             "{alias = \"json\"}",
-            LuaStaticTableConstructors.table(secondArgument("target(\"demo\", {alias = \"json\"})"))?.text
+            LuaStaticTableConstructors.table(call("target(\"demo\", {alias = \"json\"})").arguments[1])?.text
         )
     }
 
@@ -37,9 +49,6 @@ class LuaStaticTableConstructorsTest : XMakeTestCase() {
 
     private fun firstArgument(code: String): PsiElement =
         call(code).arguments.first()
-
-    private fun secondArgument(code: String): PsiElement =
-        call(code).arguments[1]
 
     private fun call(code: String, calleeName: String = "target"): LuaFunctionCall {
         val file = configureXMakeLua(code)

@@ -7,14 +7,12 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.grammar.LuaParser
 import io.xmake.lang.lua.psi.LuaExpression
 import io.xmake.lang.lua.psi.LuaFieldList
-import io.xmake.lang.lua.psi.LuaFunctionDefinition
 import io.xmake.lang.lua.psi.LuaString
 import io.xmake.lang.lua.psi.LuaTableConstructor
 import org.antlr.intellij.adaptor.lexer.RuleIElementType
 
 object LuaStaticTableConstructors {
-    fun table(element: PsiElement): LuaTableConstructor? =
-        element.staticLuaTable()
+    fun table(element: PsiElement): LuaTableConstructor? = element.directValue() as? LuaTableConstructor
 
     /** Exact positional strings in source order, or null if the contents or order are uncertain. */
     fun positionalStrings(table: LuaTableConstructor): List<String>? =
@@ -24,9 +22,8 @@ object LuaStaticTableConstructors {
 
     fun positionalStringExpressions(table: LuaTableConstructor): List<LuaString>? {
         if (PsiTreeUtil.findChildOfType(table, PsiErrorElement::class.java) != null) return null
-        val fields = PsiTreeUtil.getChildOfType(table, LuaFieldList::class.java) ?: return emptyList()
         val strings = mutableListOf<LuaString>()
-        for (field in directFields(fields)) {
+        for (field in table.directFields()) {
             ProgressManager.checkCanceled()
             // table.join collects numeric keys in unspecified pairs order. Only proven string keys are safe to skip.
             if (field.text.trimStart().startsWith("[")) {
@@ -48,10 +45,9 @@ object LuaStaticTableConstructors {
         if (PsiTreeUtil.findChildOfType(table, PsiErrorElement::class.java) != null || table.lastChild?.text != "}") {
             return LuaFirstIndexShape.UNKNOWN
         }
-        val fields = PsiTreeUtil.getChildOfType(table, LuaFieldList::class.java) ?: return LuaFirstIndexShape.NIL
         var seenPositional = false
         var firstIndex: LuaFirstIndexShape? = null
-        for (field in directFields(fields)) {
+        for (field in table.directFields()) {
             ProgressManager.checkCanceled()
             val expressions = field.children.filterIsInstance<LuaExpression>()
             val first = field.firstChild
@@ -62,7 +58,8 @@ object LuaStaticTableConstructors {
                 }
                 first?.text == "[" -> {
                     val key = expressions.firstOrNull() ?: return LuaFirstIndexShape.UNKNOWN
-                    if (key.isStringOrBooleanLiteral()) continue
+                    val kind = key.literalKind()
+                    if (kind == LuaLiteralKind.STRING || kind == LuaLiteralKind.BOOLEAN) continue
                     val index = key.numericLiteral() ?: return LuaFirstIndexShape.UNKNOWN
                     if (index != 1.0) continue
                 }
@@ -76,43 +73,21 @@ object LuaStaticTableConstructors {
         return firstIndex ?: LuaFirstIndexShape.NIL
     }
 
-    private fun LuaExpression.isStringOrBooleanLiteral(): Boolean =
-        LuaStaticStringLiterals.rawText(this) != null || text == "true" || text == "false"
-
-    private fun LuaExpression.valueShape(): LuaFirstIndexShape = when {
-        text == "nil" -> LuaFirstIndexShape.NIL
-        isStringOrBooleanLiteral() || numericLiteral() != null -> LuaFirstIndexShape.NON_NIL
-        table(this) != null || children.singleOrNull() is LuaFunctionDefinition -> LuaFirstIndexShape.NON_NIL
-        else -> LuaFirstIndexShape.UNKNOWN
-    }
-
-    private fun LuaExpression.numericLiteral(): Double? {
-        val number = children.singleOrNull() ?: return null
-        if ((number.node.elementType as? RuleIElementType)?.ruleIndex != LuaParser.RULE_number) return null
-        val literal = number.text
-        return if (literal.startsWith("0x", ignoreCase = true) && !literal.contains('p', ignoreCase = true)) {
-            literal.drop(2).toLongOrNull(16)?.toDouble()
-        } else literal.toDoubleOrNull()
+    private fun LuaExpression.valueShape(): LuaFirstIndexShape = when (literalKind()) {
+        LuaLiteralKind.NIL -> LuaFirstIndexShape.NIL
+        LuaLiteralKind.INCOMPLETE, LuaLiteralKind.EXPRESSION -> LuaFirstIndexShape.UNKNOWN
+        else -> LuaFirstIndexShape.NON_NIL
     }
 
     private fun exactStaticString(element: LuaExpression): LuaString? =
         element.children.filterIsInstance<LuaString>().singleOrNull()
             ?.takeIf { string -> element.text.trim() == string.text }
             ?.takeIf { LuaStaticStringLiterals.exactUnescapedStaticContentText(it) != null }
+}
 
-    private fun PsiElement.staticLuaTable(): LuaTableConstructor? =
-        when (this) {
-            is LuaTableConstructor -> this
-            is LuaExpression -> PsiTreeUtil.findChildOfType(this, LuaTableConstructor::class.java)
-                ?.takeIf { text.trim() == it.text }
-
-            else -> null
-        }
-
-    private fun directFields(fieldList: LuaFieldList): List<PsiElement> =
-        fieldList.children.filter { child ->
-            (child.node.elementType as? RuleIElementType)?.ruleIndex == LuaParser.RULE_field
-        }
+internal fun LuaTableConstructor.directFields(): List<PsiElement> {
+    val list = PsiTreeUtil.getChildOfType(this, LuaFieldList::class.java) ?: return emptyList()
+    return list.children.filter { (it.node.elementType as? RuleIElementType)?.ruleIndex == LuaParser.RULE_field }
 }
 
 internal enum class LuaFirstIndexShape { NIL, NON_NIL, UNKNOWN }

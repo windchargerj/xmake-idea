@@ -3,17 +3,15 @@ package io.xmake.lang.xmake.analysis.scopes
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
-import io.xmake.lang.lua.grammar.LuaParser
 import io.xmake.lang.lua.psi.LuaArgs
 import io.xmake.lang.lua.psi.LuaExpression
-import io.xmake.lang.lua.psi.LuaFieldList
 import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaFunctionDefinition
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 import io.xmake.lang.lua.psi.LuaTableConstructor
-import org.antlr.intellij.adaptor.lexer.RuleIElementType
+import io.xmake.lang.lua.psi.shape.directFields
 
 /** The keyed fields a table constructor writes, `{showmenu = true}`. The key, its `=` and its
  *  value are read as one shape, so callers never re-scan children for their text. */
@@ -38,16 +36,11 @@ data class TableFields private constructor(private val table: LuaTableConstructo
         val value: PsiElement?,
     )
 
-    private val keyedFieldShapes: List<KeyedField> =
-        PsiTreeUtil.getChildOfType(table, LuaFieldList::class.java)
-            ?.let(::directFields)
-            .orEmpty()
-            .mapNotNull(::keyedFieldOf)
+    private val fields = table.directFields()
+    private val keyedFieldShapes = fields.mapNotNull(::keyedFieldOf)
 
     /** The keyed fields in their written order. */
     val keyedFields: List<PsiElement> get() = keyedFieldShapes.map(KeyedField::field)
-
-    private val fields: List<PsiElement> get() = keyedFields
 
     fun keyOf(field: PsiElement): LuaIdentifier =
         keyedFieldShapes.singleOrNull { it.field === field }?.key
@@ -86,9 +79,8 @@ data class TableFields private constructor(private val table: LuaTableConstructo
     /** In an unfinished dictionary, a bare key prefix still parses as a positional expression. */
     internal fun isEditingIncompleteKey(offset: Int): Boolean {
         if (slotAt(offset) !is Slot.Key) return false
-        val list = PsiTreeUtil.getChildOfType(table, LuaFieldList::class.java) ?: return true
         val namedFields = keyedFields.toHashSet()
-        return directFields(list).all { field ->
+        return fields.all { field ->
             if (field in namedFields) return@all true
             val key = LuaPsiVisibleLeaves.firstWithin(field) as? LuaIdentifier ?: return@all false
             field.text == key.text && offset in key.textRange.startOffset..key.textRange.endOffset
@@ -139,10 +131,5 @@ data class TableFields private constructor(private val table: LuaTableConstructo
             }
             return null
         }
-
-        private fun directFields(fieldList: LuaFieldList): List<PsiElement> =
-            fieldList.children.filter { child ->
-                (child.node.elementType as? RuleIElementType)?.ruleIndex == LuaParser.RULE_field
-            }
     }
 }
