@@ -1,12 +1,6 @@
 package io.xmake.lang.xmake.script.modules
 
-/**
- * Open identity for an Xmake script module path.
- *
- * Accepted text is retained exactly without parsing, normalization, or
- * canonicalization. Blank rejection is a plugin-local defensive invariant,
- * not an Xmake module-name validity rule.
- */
+/** Preserves the original spelling, including leading dots used for relative imports. */
 @JvmInline
 value class ModulePath(val value: String) {
     init {

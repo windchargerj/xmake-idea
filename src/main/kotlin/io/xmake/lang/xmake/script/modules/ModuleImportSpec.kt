@@ -1,11 +1,6 @@
 package io.xmake.lang.xmake.script.modules
 
-/**
- * Plugin-current supported `import()` / `inherit()` request options, not the complete official option schema;
- * for example, `nocache` is not represented. `inheritsApis` is the current plugin flag, not a complete model
- * of arbitrary API inheritance.
- * Values are retained request facts, not effective binding or environment behavior.
- */
+/** Options read from `import` or `inherit` before resolving the module or choosing binding names. */
 data class ModuleImportSpec(
     val modulePath: ModulePath,
     val configuredAlias: String? = null,

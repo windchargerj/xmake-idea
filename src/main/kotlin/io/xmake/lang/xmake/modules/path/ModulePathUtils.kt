@@ -4,20 +4,11 @@ object ModulePathUtils {
 
     fun parse(path: String): List<String> = path.split(".")
 
+    /** Each leading dot climbs one directory. Subsequent dots separate module names. */
     fun moduleSubpath(modulePath: String): String {
-        return buildString {
-            var startDots = true
-            modulePath.forEach { char ->
-                when {
-                    char == '.' && startDots -> append("../")
-                    char == '.' -> append('/')
-                    else -> {
-                        startDots = false
-                        append(char)
-                    }
-                }
-            }
-        }.trimEnd('/')
+        val name = modulePath.trimStart('.')
+        val parents = "../".repeat(modulePath.length - name.length)
+        return (parents + name.replace('.', '/')).trimEnd('/')
     }
 
     fun childModules(paths: Set<String>, parentPath: String): List<String> {
@@ -37,18 +28,7 @@ object ModulePathUtils {
         }
 
     private fun String.directChildName(prefix: String): String? {
-        val module = when {
-            prefix.isEmpty() -> this
-            startsWith(prefix) -> removePrefix(prefix)
-            else -> return null
-        }
-        return module.childSegment()
+        if (!startsWith(prefix)) return null
+        return removePrefix(prefix).substringBefore('.').takeIf { it.isNotEmpty() }
     }
-
-    private fun String.childSegment(): String? =
-        when (val dotIndex = indexOf('.')) {
-            in 1..Int.MAX_VALUE -> substring(0, dotIndex)
-            -1 -> takeIf(String::isNotEmpty)
-            else -> null
-        }
 }

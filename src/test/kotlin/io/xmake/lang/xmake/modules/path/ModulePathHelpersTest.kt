@@ -17,6 +17,13 @@ class ModulePathHelpersTest : TestCase() {
         assertEquals(listOf("core", "private"), ModulePathUtils.childModules(modules, ""))
     }
 
+    fun testChildModulesMatchWholeSegmentsWithOrWithoutATrailingDot() {
+        val modules = setOf("core.base64", "core.base.zeta", "core.base.alpha.sub", "core.base.alpha", "core.base")
+        val expected = listOf("alpha", "zeta")
+        assertEquals(expected, ModulePathUtils.childModules(modules, "core.base"))
+        assertEquals(expected, ModulePathUtils.childModules(modules, "core.base."))
+    }
+
     fun testModulePathUtilsIgnoresEmptySegmentChildren() {
         val modules = setOf("core.", ".hidden", "core.base")
 
@@ -40,6 +47,7 @@ class ModulePathHelpersTest : TestCase() {
 
     fun testApiNameSplitHelpersReturnContainerAndMember() {
         assertEquals("target" to "set_kind", "target.set_kind".splitByDot())
+        assertEquals("core" to "base.json", "core.base.json".splitByDot())
         assertEquals("core.base" to "json", "core.base.json".splitByLastDot())
         assertEquals("target" to "name", "target:name".splitByColon())
     }
