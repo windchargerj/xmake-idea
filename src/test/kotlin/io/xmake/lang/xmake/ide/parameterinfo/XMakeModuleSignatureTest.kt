@@ -1,5 +1,6 @@
 package io.xmake.lang.xmake.ide.parameterinfo
 
+import com.intellij.codeInsight.lookup.LookupElement
 import com.intellij.codeInsight.lookup.LookupElementPresentation
 import com.intellij.testFramework.utils.parameterInfo.MockCreateParameterInfoContext
 import io.xmake.lang.XMakeTestCase
@@ -18,7 +19,26 @@ class XMakeModuleSignatureTest : XMakeTestCase() {
             $expression""")
     }
 
+    fun testBuiltinModuleMemberShowsItsReflectedSignature() {
+        publishXMakeApis(recordedApis { apis ->
+            apis.copy(
+                signatures = mapOf(
+                    "io.open" to XMakeApiParamSignature(nparams = 2, params = listOf("filepath", "mode")),
+                ),
+            )
+        })
+        code { targetHook(body = """io.open(<caret>"log.txt", "w")""") }.editor {
+            assertEquals(listOf("filepath", "mode"), parameterInfo())
+        }
+        code { targetHook(body = "io.<caret>") }.completion {
+            item("open").tailTextIs("(filepath, mode)")
+        }
+    }
+
     fun testProjectExportDoesNotBorrowParameterInfoOrInlaysFromSetKind() {
+        code { targetBlock(body = """set_kind(<caret>"binary")""") }.editor {
+            assertEquals(listOf("kind: string"), parameterInfo())
+        }
         customModule("""custom.set_kind(<caret>"a", "b")""").editor {
             val name = identifiers("set_kind").single()
             val target = requireNotNull(file.findReferenceAt(name.textOffset)?.resolve())
@@ -32,14 +52,13 @@ class XMakeModuleSignatureTest : XMakeTestCase() {
     fun testCompletionAndQuickDocumentationDoNotDescribeTheBuiltin() {
         customModule("custom.<caret>").editor {
             val item = requireNotNull(myFixture.completeBasic()).single { it.lookupString == "set_kind" }
-            val presentation = LookupElementPresentation()
-            item.renderElement(presentation)
-            assertNull(presentation.tailText)
+            assertNull(item.signatureTail())
 
             val target = XMakeLookupDocumentationTargetsProvider().documentationTarget(file, item, caretOffset)
             val html = (target as XMakeApiDocumentationTarget).buildHtml()
             assertTrue(html, "modules.custom.set_kind" in html)
-            assertFalse(html, "kind: string" in html || "Set target kind" in html || "xmake runtime" in html)
+            assertTrue(html, "Lua source" in html)
+            assertFalse(html, "kind: string" in html || "xmake-docs" in html || "xmake runtime" in html)
         }
     }
 
@@ -54,46 +73,72 @@ class XMakeModuleSignatureTest : XMakeTestCase() {
                 import("modules.custom", {inherit = true})
                 set_kind("<caret>")
             """)
-        }.completion {
-            hides("binary", "static")
+        }.editor {
+            importsAtCaret().inheritedApi("set_kind").isExposedAs("modules.custom.set_kind")
+            completeBasic().hides("binary", "static")
         }
     }
 
     fun testOnlyTheInstalledDefinitionUsesReflectionForTheSameFullName() {
         publishXMakeApis(recordedApis { apis ->
             apis.copy(
-                scriptExtensionModuleApis = apis.scriptExtensionModuleApis + "vendor.tools.convert",
                 signatures = mapOf(
-                    "vendor.tools.convert" to XMakeApiParamSignature(nparams = 1, params = listOf("runtime_value")),
+                    "core.base.json.encode" to XMakeApiParamSignature(nparams = 1, params = listOf("runtime_value")),
                 ),
             )
         })
-        val installation = publishInstallation("modules/vendor/tools.lua" to "function convert(value) end")
-        val call = code {
+        val installedPath = "core/sandbox/modules/import/core/base/json.lua"
+        val installation = publishInstallation(installedPath to """
+            local json = {}
+            function json.encode(value) end
+            function json.decode(text) end
+            return json
+        """.trimIndent())
+        val members = code {
             targetHook(body = """
-                import("vendor.tools")
-                tools.convert(<caret>"a")
+                import("core.base.json")
+                json.<caret>
             """)
         }
+        val call = code {
+            targetHook(body = """
+                import("core.base.json")
+                json.encode(<caret>"a")
+            """)
+        }
+        members.completion { item("encode").tailTextIs("(runtime_value)") }
         call.editor {
-            assertEquals(installation.resolve("modules/vendor/tools.lua").invariantSeparatorsPath, convertTarget())
+            assertEquals(installation.resolve(installedPath).invariantSeparatorsPath, encodeTarget())
             assertEquals(listOf("runtime_value"), parameterInfo())
         }
 
-        val local = myFixture.addFileToProject("vendor/tools.lua", "function convert(left, right) end")
+        val local = myFixture.addFileToProject(
+            "core/base/json.lua",
+            "function encode(left, right) end\nfunction decode(text) end",
+        )
         call.editor {
-            assertEquals(local.virtualFile.path, convertTarget())
+            assertEquals(local.virtualFile.path, encodeTarget())
             assertTrue(parameterInfo().isEmpty())
-            val offset = identifiers("convert").single().textOffset
+            val offset = identifiers("encode").single().textOffset
             val docs = XMakeCatalogDocumentationTargetsProvider().documentationTargets(file, offset).single()
             val html = (docs as XMakeApiDocumentationTarget).buildHtml()
-            assertTrue(html, "vendor.tools.convert" in html)
+            assertTrue(html, "core.base.json.encode" in html)
             assertFalse(html, "runtime_value" in html)
+        }
+        members.editor {
+            val item = requireNotNull(myFixture.completeBasic()).single { it.lookupString == "encode" }
+            assertNull(item.signatureTail())
         }
     }
 
-    private fun ConfiguredCodeView.convertTarget(): String {
-        val offset = identifiers("convert").single().textOffset
+    private fun LookupElement.signatureTail(): String? {
+        val presentation = LookupElementPresentation()
+        renderElement(presentation)
+        return presentation.tailText
+    }
+
+    private fun ConfiguredCodeView.encodeTarget(): String {
+        val offset = identifiers("encode").single().textOffset
         val target = requireNotNull(file.findReferenceAt(offset)?.resolve())
         return target.navigationElement.containingFile.virtualFile.path
     }
