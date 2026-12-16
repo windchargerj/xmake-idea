@@ -9,6 +9,7 @@ import io.xmake.lang.xmake.analysis.diagnostics.XMakeDiagnosticKind
 import io.xmake.lang.xmake.analysis.identifiers.IdentifierSemanticQuery
 import io.xmake.lang.xmake.analysis.names.luaEnvironment
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierResolution
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.scopes.model.ExecutionScope
 import io.xmake.lang.xmake.catalog.api.DomainKind
@@ -130,7 +131,7 @@ class CallingEnvironmentTest : XMakeTestCase() {
         assertEquals(ApiLookupView.SCRIPT_GLOBAL_ROOT, view)
         assertTrue(view.hasScriptScope)
         assertNull(view.luaEnvironment)
-        assertNull(project.xmakeAnalysis.names.findUnqualifiedApi(call.name, view))
+        assertNull(IdentifierResolution(call, view).resolve())
         val diagnostic = requireNotNull(IdentifierSemanticQuery.view(call)).diagnostics.single()
         assertEquals(XMakeDiagnosticKind.UNRESOLVED_FUNCTION, diagnostic.kind)
     }
@@ -153,7 +154,7 @@ class CallingEnvironmentTest : XMakeTestCase() {
         assertTrue(view.hasScriptScope)
         assertNotNull(view.luaEnvironment)
         assertNull(view.commonDescriptionApiScopeKind)
-        assertNotNull(project.xmakeAnalysis.names.findUnqualifiedApi(call.name, view))
+        assertNotNull(IdentifierResolution(call, view).resolve())
         assertTrue(requireNotNull(IdentifierSemanticQuery.view(call)).diagnostics.isEmpty())
     }
 
@@ -207,7 +208,7 @@ class CallingEnvironmentTest : XMakeTestCase() {
         assertTrue(view is ApiLookupView.UnknownCallers)
         assertFalse(view.allScopes { it.isConfiguration })
         assertNull(view.commonDescriptionApiScopeKind)
-        assertNull(project.xmakeAnalysis.names.findUnqualifiedApi(call.name, view))
+        assertNull(IdentifierResolution(call, view).resolve())
         assertTrue(requireNotNull(IdentifierSemanticQuery.view(call)).diagnostics.isEmpty())
         assertTrue(project.xmakeAnalysis.catalog.availableTopLevelCallables(view.forCompletion()).any { it.name == call.name })
     }

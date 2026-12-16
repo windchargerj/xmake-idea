@@ -5,7 +5,7 @@ import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
 import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.imports.lookup.testImportLookup
+import io.xmake.lang.xmake.analysis.imports.importsAt
 import io.xmake.lang.xmake.catalog.FakeXMakeCatalogSource
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.lang.xmake.language.xmakeCatalogSource
@@ -132,7 +132,7 @@ class XMakeProjectModuleSearchTest : XMakeTestCase() {
                 """.trimIndent(),
             )
             val useSite = file.findElementAt(file.text.indexOf("from_global"))
-            val firstView = project.testImportLookup().viewAt(file, useSite)
+            val firstView = file.importsAt(useSite)
             assertEquals(
                 listOf("from_global"),
                 firstView.resolveReceiverModule("ordered_mod")?.apis?.map { it.name },
@@ -151,7 +151,7 @@ class XMakeProjectModuleSearchTest : XMakeTestCase() {
                 ),
             )
 
-            val secondView = project.testImportLookup().viewAt(file, useSite)
+            val secondView = file.importsAt(useSite)
             assertEquals(
                 listOf("from_second"),
                 secondView.resolveReceiverModule("ordered_mod")?.apis?.map { it.name },

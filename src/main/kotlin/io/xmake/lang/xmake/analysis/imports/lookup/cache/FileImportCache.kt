@@ -32,7 +32,6 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Shares declarations and lazily resolved bindings across all use sites in one file. */
 internal class FileImportCache private constructor(
-    private val project: Project,
     private val file: XMakeFile,
     private val scriptImportsByRoot: Map<ImportScanRootKey, List<PsiImport>>,
     private val addImports: List<PsiImport>,
@@ -54,7 +53,7 @@ internal class FileImportCache private constructor(
 
         val candidates = declarationsAt(position).distinctBy(::identityOf)
         val visible = ImportDeclarationReachability.filter(candidates, position.useSite, position.offset)
-        val view = ImportsInScope(project, visible, ::bindingsFor)
+        val view = ImportsInScope(visible, ::bindingsFor)
         lastLookup = LastLookup(position.useSite, view)
         return view
     }
@@ -144,7 +143,6 @@ internal class FileImportCache private constructor(
                 lookup.findByFullName(fullName) != null
             }
             return FileImportCache(
-                project = project,
                 file = file,
                 scriptImportsByRoot = scriptImports,
                 addImports = addImports,

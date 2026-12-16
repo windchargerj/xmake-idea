@@ -2,37 +2,21 @@ package io.xmake.lang.xmake.analysis.names
 
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ReadAction
-import com.intellij.psi.PsiElement
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierReferenceQuery
+import io.xmake.lang.xmake.analysis.identifiers.ReferenceTarget
+import io.xmake.lang.xmake.analysis.imports.importsAt
 import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
-import io.xmake.lang.xmake.analysis.project.ProjectImports
-import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierResolution
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
-import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.language.XMakeFile
 import java.util.concurrent.TimeUnit
 
-class XMakeNamesTest : XMakeTestCase() {
+class NameVisibilityTest : XMakeTestCase() {
 
-    fun testMissingNameDoesNotTriggerRepeatedInheritanceSearches() {
-        val identifier = importedModuleIdentifier()
-        val analysis = project.xmakeAnalysis
-        var inheritedLookups = 0
-        val countingImports = object : ProjectImports by analysis.imports {
-            override fun findInheritedApi(file: XMakeFile, name: String, place: PsiElement?): ApiModel? {
-                inheritedLookups++
-                return analysis.imports.findInheritedApi(file, name, place)
-            }
-        }
-        val lookup = XMakeNames(analysis.catalog, countingImports)
-        val file = identifier.containingFile as XMakeFile
-        assertNull(lookup.findUnqualifiedApi("missing_name", ApiLookupView.SCRIPT_GLOBAL_ROOT, file, identifier))
-        assertTrue("Repeated inheritance lookup for a missing name", inheritedLookups <= 1)
-    }
-
-    fun testImportAliasShadowsInheritedFunctionInBothLookups() {
+    fun testImportAliasShadowsInheritedFunction() {
         val identifier = identifierAtCaret(
             """
             target("demo")
@@ -46,15 +30,14 @@ class XMakeNamesTest : XMakeTestCase() {
         )
         val context = ApiLookupView.SCRIPT_GLOBAL_ROOT
         val file = identifier.containingFile as XMakeFile
-        val analysis = project.xmakeAnalysis
-        assertNotNull(analysis.imports.findInheritedApi(file, "encode", identifier))
-        val symbol = VisibleSymbolResolver.resolve(identifier, context) as VisibleSymbol.ImportedModule
+        assertEquals("core.base.json.encode", file.importsAt(identifier).resolveInheritedApi("encode")?.fullName)
+        val resolution = IdentifierResolution(identifier, context)
+        val symbol = resolution.visibleSymbol as VisibleSymbol.ImportedModule
         assertEquals("core.base.option", symbol.modulePath.value)
-        assertEquals(symbol, analysis.names.resolve("encode", context, file, identifier))
-        assertNull(analysis.names.findUnqualifiedApi("encode", context, file, identifier))
+        assertNull(resolution.resolve())
     }
 
-    fun testImportedSymbolIdentifiesReceiverAndModule() {
+    fun testImportBindsTheLastSegmentOfTheModulePath() {
         val identifier = importedModuleIdentifier()
 
         ReadAction.computeBlocking<Unit, RuntimeException> {
@@ -73,15 +56,12 @@ class XMakeNamesTest : XMakeTestCase() {
         val identifier = importedModuleIdentifier()
 
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            val declaration = identifier.importDeclaration(
-                ApiLookupView.SCRIPT_GLOBAL_ROOT,
-            )
-
-            assertTrue(declaration != null && declaration.isValid)
+            val declaration = (IdentifierReferenceQuery.resolve(identifier) as ReferenceTarget.Declaration).element
+            assertTrue(declaration.isValid)
             val file = identifier.containingFile as XMakeFile
-            assertEquals(file.virtualFile.path, declaration?.containingFile?.virtualFile?.path)
-            assertEquals(file.text.indexOf("""import("core.base.json")"""), declaration?.textOffset)
-            assertEquals("""import("core.base.json")""", declaration?.text)
+            assertEquals(file.virtualFile.path, declaration.containingFile.virtualFile?.path)
+            assertEquals(file.text.indexOf("""import("core.base.json")"""), declaration.textOffset)
+            assertEquals("""import("core.base.json")""", declaration.text)
         }
     }
 
@@ -111,13 +91,14 @@ class XMakeNamesTest : XMakeTestCase() {
     }
 
     fun testTargetApiIsUnavailableInUnknownConfigurationAndScriptScopes() {
-        val names = project.xmakeAnalysis.names
+        val identifier = identifierAtCaret("add_fi<caret>les()")
         val target = ApiLookupView.configuration(ConfigurationScopeKind.TARGET)
         val unknown = ApiLookupView.configuration(ConfigurationScopeKind.UNKNOWN)
 
-        assertEquals("add_files", names.findUnqualifiedApi("add_files", target)?.name)
-        assertNull(names.findUnqualifiedApi("add_files", unknown))
-        assertNull(names.findUnqualifiedApi("add_files", ApiLookupView.SCRIPT_GLOBAL_ROOT))
+        val symbol = VisibleSymbolResolver.resolve(identifier, target) as VisibleSymbol.BuiltinApi
+        assertEquals("add_files", symbol.api.name)
+        assertNull(VisibleSymbolResolver.resolve(identifier, unknown))
+        assertNull(VisibleSymbolResolver.resolve(identifier, ApiLookupView.SCRIPT_GLOBAL_ROOT))
     }
 
     fun testAliasIsAScriptReceiverAndDoesNotExposeItsMembersAsGlobals() {
@@ -131,17 +112,14 @@ class XMakeNamesTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         )
-        val names = project.xmakeAnalysis.names
-        val file = identifier.containingFile as XMakeFile
         val script = ApiLookupView.SCRIPT_GLOBAL_ROOT
-        val receiver = names.resolve("codec", script, file, identifier) as VisibleSymbol.ImportedModule
+        val receiver = VisibleSymbolResolver.resolve(identifier, script) as VisibleSymbol.ImportedModule
 
         assertEquals("codec", receiver.name)
         assertEquals("core.base.json", receiver.modulePath.value)
-        assertNull(names.findUnqualifiedApi("codec", script, file, identifier))
-        assertNull(names.findUnqualifiedApi("encode", script, file, identifier))
-        assertNull(names.resolve("codec", ApiLookupView.DESCRIPTION_GLOBAL_ROOT, file, identifier))
-        assertNull(names.resolve("codec", ApiLookupView.configuration(ConfigurationScopeKind.TARGET), file, identifier))
+        assertNull(VisibleSymbolResolver.find(identifier, "encode", context = script))
+        assertNull(VisibleSymbolResolver.resolve(identifier, ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
+        assertNull(VisibleSymbolResolver.resolve(identifier, ApiLookupView.configuration(ConfigurationScopeKind.TARGET)))
     }
 
     fun testImportBindingQueryRequiresCallerReadAccess() {

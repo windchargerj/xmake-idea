@@ -6,6 +6,7 @@ import com.intellij.testFramework.registerOrReplaceServiceInstance
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.test.dsl.ImportLookupSubject
 import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
+import io.xmake.lang.xmake.analysis.names.VisibleSymbolResolver
 import io.xmake.lang.xmake.analysis.project.XMakeProjectAnalysis
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.script.modules.ImportedObjectKind
@@ -13,6 +14,24 @@ import io.xmake.project.language.XMakeInstallLayout
 import java.io.File
 
 class ImportLookupCacheViewTest : XMakeTestCase() {
+
+    fun testMissingNameAndInheritedFunctionShareTheSameModuleRead() {
+        publishXMakeApis(recordedApis { it.copy(scriptExtensionModuleApis = listOf("core.base.json.encode")) })
+        code {
+            targetHook(body = """
+                import("core.base.json", {inherit = true})
+                missing_name()
+                encode({})
+            """)
+        }.editor {
+            val modulesRead = recordModuleApiReads()
+            val missing = identifiers("missing_name").single()
+            assertNull(VisibleSymbolResolver.resolve(missing))
+            assertEquals(listOf("core.base.json"), modulesRead)
+            assertNotNull(VisibleSymbolResolver.resolve(identifiers("encode").single()))
+            assertEquals(listOf("core.base.json"), modulesRead)
+        }
+    }
 
     fun testImportLookupsAvoidUnrelatedAndRepeatedModuleReads() {
         publishXMakeApis(

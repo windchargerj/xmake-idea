@@ -5,7 +5,7 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierResolution
 import io.xmake.lang.xmake.analysis.scopes.model.DomainRoot
 import io.xmake.lang.xmake.analysis.scopes.model.DomainState
 import io.xmake.lang.xmake.analysis.scopes.model.ExecutionScope
@@ -492,7 +492,7 @@ class XMakeScopeStateTest : XMakeTestCase() {
             val calls = identifiersNamed("add_deps")
             val resolvedApis = calls.map { callee ->
                 val view = LookupContext.forIdentifier(callee)
-                project.xmakeAnalysis.names.findUnqualifiedApi(callee.name, view)
+                IdentifierResolution(callee, view).resolve()?.api
             }
             val target = ConfigurationScopeKind.TARGET
             val option = ConfigurationScopeKind.OPTION

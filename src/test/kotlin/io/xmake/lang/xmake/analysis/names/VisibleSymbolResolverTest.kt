@@ -2,6 +2,8 @@ package io.xmake.lang.xmake.analysis.names
 
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.xmake.analysis.identifiers.IdentifierReferenceQuery
+import io.xmake.lang.xmake.analysis.identifiers.ReferenceTarget
 import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
 import io.xmake.lang.xmake.analysis.scopes.LookupContext
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
@@ -113,7 +115,9 @@ class VisibleSymbolResolverTest : XMakeTestCase() {
         val context = ApiLookupView.SCRIPT_GLOBAL_ROOT
 
         assertTrue(VisibleSymbolResolver.resolve(identifier, context) is VisibleSymbol.InheritedApi)
-        assertNull(identifier.importDeclaration(context))
+        val target = IdentifierReferenceQuery.resolve(identifier) as ReferenceTarget.Api
+        assertEquals("core.base.json.encode", target.api.fullName)
+        assertNull(target.importedDeclaration)
     }
 
     fun testBuiltinModuleHasNoImportBinding() {
@@ -126,7 +130,7 @@ class VisibleSymbolResolverTest : XMakeTestCase() {
         val context = ApiLookupView.DESCRIPTION_GLOBAL_ROOT
 
         assertTrue(VisibleSymbolResolver.resolve(identifier, context) is VisibleSymbol.BuiltinModule)
-        assertNull(identifier.importDeclaration(context))
+        assertNull(IdentifierReferenceQuery.resolve(identifier))
     }
 
     fun testHookParameterDoesNotLeakToFollowingTopLevelTargetCall() {

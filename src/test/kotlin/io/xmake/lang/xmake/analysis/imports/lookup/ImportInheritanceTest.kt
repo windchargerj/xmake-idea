@@ -1,6 +1,7 @@
 package io.xmake.lang.xmake.analysis.imports.lookup
 
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.xmake.analysis.imports.importsAt
 
 /**
  * An inherited module joins the importing scope twice: its functions become reachable
@@ -67,7 +68,7 @@ class ImportInheritanceTest : XMakeTestCase() {
         }.editor {
             imports().importsExactly("core.base.json").inheritsExactly("core.base.json")
             imports().inheritedApi("encode").isExposedAs("core.base.json.encode")
-            val view = project.testImportLookup().viewAt(xmakeFile)
+            val view = xmakeFile.importsAt()
             assertEquals(1, view.inheritedCallableApis.count { it.name == "encode" })
         }
     }
@@ -101,7 +102,7 @@ class ImportInheritanceTest : XMakeTestCase() {
             imports().inheritsExactly("alpha", "beta")
                 .visibleName("_super").fromImport("beta")
             imports().inheritedApi("shared").isExposedAs("alpha.shared")
-            val view = project.testImportLookup().viewAt(xmakeFile)
+            val view = xmakeFile.importsAt()
             assertEquals(listOf("alpha.shared", "beta.shared"), view.inheritedCallableApis.map { it.fullName })
         }
     }

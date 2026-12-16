@@ -4,6 +4,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
 import io.xmake.lang.lua.editor.completion.LuaCompletionCandidateSource
 import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
+import io.xmake.lang.xmake.analysis.imports.importsAt
 import io.xmake.lang.xmake.analysis.names.luaEnvironment
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.language.XMakeFile
@@ -23,20 +24,22 @@ internal object XMakeIdentifierCompletionSource {
 
         if (place != null) candidates.addVisibleDeclarations(file, place, apiContext, seenNames)
 
-        candidates += XMakeModuleCompletionSource.visibleBuiltinModulePathCompletions(project, apiContext, seenNames)
-        if (apiContext.hasScriptScope) {
-            candidates += XMakeModuleCompletionSource.importedReceiverCompletions(project, file, place, seenNames)
+        val source = file ?: place?.containingFile as? XMakeFile
+        if (apiContext.hasScriptScope && source != null) {
+            val imports = source.importsAt(place)
+            for (name in imports.importedNames.sorted()) {
+                if (seenNames.add(name)) candidates += XMakeCompletionCandidate.Module(name, "imported module")
+            }
+            candidates += imports.inheritedCallableApis.newCallables(seenNames)
         }
 
+        candidates += XMakeModuleCompletionSource.visibleBuiltinModulePathCompletions(project, apiContext, seenNames)
         val scopeKinds = (file ?: place)?.let(::projectScopeKinds).orEmpty()
         candidates += XMakeApiCompletionSource.topLevelCallableCompletions(project, apiContext, scopeKinds, seenNames)
 
         candidates += XMakeDomainStructuralCompletionSource.siblingStructuralEntryCompletions(
             project, apiContext, scopeKinds, structuralEntryPrefix, seenNames
         )
-        if (apiContext.hasScriptScope) {
-            candidates += XMakeApiCompletionSource.inheritedCallableCompletions(project, file, place, seenNames)
-        }
         for (keyword in LuaCompletionCandidateSource.keywords()) {
             if (seenNames.add(keyword)) candidates += XMakeCompletionCandidate.Keyword(keyword)
         }

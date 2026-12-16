@@ -8,12 +8,22 @@ import io.xmake.lang.lua.analysis.LuaLabelVisibility
 import io.xmake.lang.lua.analysis.LuaNameVisibility
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
+import io.xmake.lang.xmake.analysis.description.ownership.isScopeVisible
+import io.xmake.lang.xmake.analysis.description.ownership.projectScopeKinds
 import io.xmake.lang.xmake.analysis.description.project.DescriptionGlobals
+import io.xmake.lang.xmake.analysis.imports.importsAt
+import io.xmake.lang.xmake.analysis.lookup.ApiContextualAvailability
 import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.scopes.LookupContext
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
+import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.language.XMakeFile
+import io.xmake.lang.xmake.script.modules.ModulePath
+
+/** A member requires a receiver unless an import explicitly exposes it. */
+internal val ApiModel.isUnqualifiedApi: Boolean
+    get() = !isModuleApi && !isInstanceApi
 
 internal val ApiLookupView.luaEnvironment: LuaEnvironment?
     get() = if (includesEnvironmentBindings) descriptionEnvironment else null
@@ -22,6 +32,7 @@ private val descriptionEnvironment = LuaEnvironment(DescriptionGlobals::writesBe
 
 internal object VisibleSymbolResolver {
 
+    @RequiresReadLock
     fun resolve(
         element: LuaIdentifier,
         context: ApiLookupView = LookupContext.forIdentifier(element)
@@ -36,10 +47,10 @@ internal object VisibleSymbolResolver {
             return VisibleSymbol.LuaBinding(it)
         }
         if (LuaIdentifierRoles.isMemberName(element) || LuaIdentifierRoles.isTableKey(element)) return null
-        val file = element.containingFile as? XMakeFile
-        return element.project.xmakeAnalysis.names.resolve(element.name, context, file, element)
+        return resolveXMakeName(element, element.name, context)
     }
 
+    @RequiresReadLock
     fun find(
         place: PsiElement,
         name: String,
@@ -50,28 +61,33 @@ internal object VisibleSymbolResolver {
         LuaNameVisibility.findBinding(place, name, beforeOffset, context.luaEnvironment)?.let { declaration ->
             return VisibleSymbol.LuaBinding(declaration)
         }
+        return resolveXMakeName(place, name, context, beforeOffset)
+    }
+
+    private fun resolveXMakeName(
+        place: PsiElement,
+        name: String,
+        context: ApiLookupView,
+        beforeOffset: Int? = null,
+    ): VisibleSymbol? {
+        if (name.isBlank()) return null
         val file = place.containingFile as? XMakeFile
-        val lookupPlace = file?.let { lookupPlace(it, place, beforeOffset) } ?: place
-
-        return place.project.xmakeAnalysis.names.resolve(name, context, file, lookupPlace)
-    }
-
-    private fun lookupPlace(file: XMakeFile, fallback: PsiElement, beforeOffset: Int): PsiElement {
-        if (beforeOffset == fallback.textOffset || file.textLength <= 0) {
-            return fallback
+        if (context.hasScriptScope && file != null) {
+            val useSite = if (beforeOffset == null || beforeOffset == place.textOffset || file.textLength == 0) {
+                place
+            } else {
+                file.findElementAt(beforeOffset.coerceIn(0, file.textLength - 1)) ?: place
+            }
+            val imports = file.importsAt(useSite)
+            imports.resolveReceiver(name)?.let { return it }
+            imports.resolveInheritedApi(name)?.let { return VisibleSymbol.InheritedApi(name, it) }
         }
-        val offset = beforeOffset.coerceIn(0, file.textLength - 1)
-        return file.findElementAt(offset) ?: fallback
-    }
-}
 
-@RequiresReadLock
-internal fun LuaIdentifier.importDeclaration(context: ApiLookupView): PsiElement? {
-    ApplicationManager.getApplication().assertReadAccessAllowed()
-    if (LuaIdentifierRoles.isMemberName(this) || LuaIdentifierRoles.isTableKey(this)) return null
-    if (!context.hasScriptScope || name.isBlank()) return null
-    if (project.isDisposed || !isValid) return null
-    val file = containingFile as? XMakeFile ?: return null
-    if (!file.isValid || file.project !== project) return null
-    return project.xmakeAnalysis.imports.findReceiverBindingDeclarationElement(file, name, this)
+        val catalog = place.project.xmakeAnalysis.catalog
+        if (catalog.isBuiltinModulePath(name, context)) return VisibleSymbol.BuiltinModule(ModulePath(name))
+        return catalog.findByName(name).firstOrNull { api ->
+            api.isUnqualifiedApi && ApiContextualAvailability.isAvailable(api, context) &&
+                api.isScopeVisible { projectScopeKinds(file ?: place) }
+        }?.let(VisibleSymbol::BuiltinApi)
+    }
 }

@@ -1,9 +1,8 @@
 package io.xmake.lang.intellij.project
 
-import com.intellij.openapi.components.service
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
-import io.xmake.lang.xmake.analysis.project.XMakeProjectAnalysis
+import io.xmake.lang.xmake.analysis.names.VisibleSymbolResolver
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.resolution.MemberReceiver
 import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierResolution
@@ -18,17 +17,17 @@ import java.io.File
 
 class ProjectAnalysisServiceTest : XMakeTestCase() {
 
-    fun testRegisteredAnalysisTracksTheProjectCatalog() {
-        val registered = project.service<XMakeProjectAnalysis>()
-        assertTrue(registered.catalog.isRuntimeCatalogReady)
+    fun testProjectCatalogTracksClearingAndReloadingWithoutReplacingTheIndex() {
+        val catalog = project.xmakeAnalysis.catalog
+        assertTrue(catalog.isRuntimeCatalogReady)
 
         clearApiCatalog()
-        assertFalse(registered.catalog.isRuntimeCatalogReady)
-        assertFalse(project.xmakeAnalysis.catalog.isRuntimeCatalogReady)
+        assertSame(catalog, project.xmakeAnalysis.catalog)
+        assertFalse(catalog.isRuntimeCatalogReady)
 
         publishXMakeApis(recordedApis())
-        assertTrue(registered.catalog.isRuntimeCatalogReady)
-        assertTrue(project.xmakeAnalysis.catalog.isRuntimeCatalogReady)
+        assertSame(catalog, project.xmakeAnalysis.catalog)
+        assertTrue(catalog.isRuntimeCatalogReady)
     }
 
     fun testImportedAliasResolvesToTheSameModuleAcrossProjectQueries() {
@@ -40,18 +39,17 @@ class ProjectAnalysisServiceTest : XMakeTestCase() {
                 """
             )
         }.editor {
-            val analysis = project.service<XMakeProjectAnalysis>()
             val receiver = identifiers("codec").single()
             val scope = ApiLookupView.SCRIPT_GLOBAL_ROOT
             val path = ModulePath("core.base.json")
 
-            assertEquals(path, analysis.imports.findReceiverBindingFacts(xmakeFile, "codec", receiver)?.modulePath)
+            val symbol = VisibleSymbolResolver.resolve(receiver, scope) as VisibleSymbol.ImportedModule
+            assertEquals(path, symbol.modulePath)
             val call = IdentifierResolution(identifiers("encode").single(), scope)
             val module = requireNotNull(call.memberCall).receiver as MemberReceiver.Module
             assertEquals(path, module.path)
-            assertTrue(analysis.modules.completionMembers(module, scope).functions.any { it.name == "encode" })
-            val symbol = project.xmakeAnalysis.names.resolve("codec", scope, xmakeFile, receiver)
-            assertEquals(path, (symbol as? VisibleSymbol.ImportedModule)?.modulePath)
+            assertSame(symbol.binding, module.exactBinding)
+            assertEquals("core.base.json.encode", call.resolve()?.api?.fullName)
         }
     }
 

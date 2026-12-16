@@ -3,7 +3,9 @@ package io.xmake.lang.xmake.analysis.resolution.identifier
 import io.xmake.lang.lua.analysis.calls.LuaCallSyntax
 import io.xmake.lang.lua.analysis.calls.LuaIncompleteMemberAccess
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
 import io.xmake.lang.xmake.analysis.inference.receiver.MemberReceiverTypeInference
+import io.xmake.lang.xmake.analysis.lookup.ImportedModuleBinding
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
 import io.xmake.lang.xmake.analysis.lookup.ResolvedApi
 import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
@@ -14,7 +16,9 @@ import io.xmake.lang.xmake.analysis.resolution.memberReceiver
 import io.xmake.lang.xmake.analysis.resolution.toMemberAccess
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.types.XMakeType
+import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.script.modules.ImportedObjectKind
+import io.xmake.lang.xmake.script.modules.isModuleLike
 
 /** A member call remains a member call even if its receiver or its API is unknown. */
 internal class QualifiedMemberCall private constructor(
@@ -24,12 +28,12 @@ internal class QualifiedMemberCall private constructor(
     root: VisibleSymbol?,
     access: MemberAccess,
 ) {
-    private val analysis = identifier.project.xmakeAnalysis
+    private val catalog = identifier.project.xmakeAnalysis.catalog
 
     val receiver = if (path == null || root == null) {
         MemberReceiver.Unknown
     } else {
-        root.memberReceiver(path, access, analysis.catalog, context)
+        root.memberReceiver(path, access, catalog, context)
     }
 
     val resolvedApi: ResolvedApi? by lazy(LazyThreadSafetyMode.NONE) {
@@ -37,12 +41,12 @@ internal class QualifiedMemberCall private constructor(
             is MemberReceiver.Instance -> QualifiedApiSelector.InstanceMethod(receiver.type, identifier.name)
             is MemberReceiver.Module -> {
                 val binding = receiver.exactBinding
-                if (binding != null) return@lazy analysis.imports.resolveMember(binding, identifier.name, context)
+                if (binding != null) return@lazy binding.resolveMember(identifier.name, catalog, context)
                 QualifiedApiSelector.ModuleFunction(receiver.path, identifier.name)
             }
             is MemberReceiver.Incompatible, MemberReceiver.Unknown -> return@lazy null
         }
-        analysis.catalog.resolveQualifiedSelector(selector, context)?.let { ResolvedApi(it) }
+        catalog.resolveQualifiedSelector(selector, context)?.let { ResolvedApi(it) }
     }
 
     /** A missing API is conclusive only for a receiver whose members we know. */
@@ -61,7 +65,7 @@ internal class QualifiedMemberCall private constructor(
                 // Installed directories can expose a catalog tree despite having no Lua type.
                 val binding = value.importedModule ?: return false
                 binding.kind == ImportedObjectKind.DIRECTORY && !binding.isLocal &&
-                    analysis.catalog.hasExtensionModuleOrChildren(binding.modulePath.value)
+                    catalog.hasExtensionModuleOrChildren(binding.modulePath.value)
             }
         }
     }
@@ -89,4 +93,22 @@ internal class QualifiedMemberCall private constructor(
             return QualifiedMemberCall(name, context, path, symbol, access.separator.toMemberAccess())
         }
     }
+}
+
+internal fun ImportedModuleBinding.resolveMember(
+    name: String,
+    catalog: ProjectApiCatalog,
+    context: ApiLookupView,
+): ResolvedApi? {
+    if (!context.hasScriptScope || !kind.isModuleLike) return null
+    if (isCatalogNamespace) {
+        val selector = QualifiedApiSelector.ModuleFunction(modulePath, name)
+        return catalog.resolveQualifiedSelector(selector, context)?.let { ResolvedApi(it) }
+    }
+
+    val declaration = memberDeclarations.firstOrNull { it.name == name }
+    val api = apis.firstOrNull { it.name == name }
+        ?: declaration?.let { ApiModel.luaModuleExport(modulePath, name) }
+        ?: return null
+    return ResolvedApi(api, declaration)
 }

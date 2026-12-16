@@ -1,6 +1,7 @@
 package io.xmake.lang.xmake.analysis.imports.lookup
 
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.xmake.analysis.imports.importsAt
 import io.xmake.lang.xmake.analysis.modules.ModuleExports
 import io.xmake.lang.xmake.analysis.modules.PsiModuleExport
 import io.xmake.lang.xmake.catalog.api.ApiAvailability
@@ -78,7 +79,7 @@ class ModuleInScopeTest : XMakeTestCase() {
             imports().importsExactly("modules.json")
                 .visibleName("legacy").fromImport("modules.json")
                 .visibleName("json").isCaptureOnlyFrom("modules.json")
-            val module = project.testImportLookup().viewAt(xmakeFile).importedModules.single()
+            val module = xmakeFile.importsAt().importedModules.single()
             assertEquals("modules.json", module.modulePath.value)
             assertEquals(listOf("open"), module.memberDeclarations.map { it.name })
             assertEquals(ImportedObjectKind.MODULE, module.kind)
@@ -94,7 +95,7 @@ class ModuleInScopeTest : XMakeTestCase() {
         }.editor {
             imports().visibleName("json").isNotVisible()
                 .importedModule("core.base.json").hasNoReceiverNames()
-            val module = project.testImportLookup().viewAt(xmakeFile).importedModules.single()
+            val module = xmakeFile.importsAt().importedModules.single()
             assertFalse(module.hasReturnCapture)
         }
     }

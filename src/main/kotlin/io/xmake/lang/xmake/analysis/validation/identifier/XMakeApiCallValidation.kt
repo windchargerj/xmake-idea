@@ -3,6 +3,7 @@ package io.xmake.lang.xmake.analysis.validation.identifier
 import io.xmake.lang.lua.analysis.validation.IdentifierValidationIssue
 import io.xmake.lang.lua.analysis.validation.IdentifierValidationSeverity
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.xmake.analysis.imports.importsAt
 import io.xmake.lang.xmake.analysis.lookup.ApiContextualAvailability
 import io.xmake.lang.xmake.analysis.lookup.ApiContextualAvailability.Availability
 import io.xmake.lang.xmake.analysis.names.isUnqualifiedApi
@@ -40,8 +41,7 @@ internal object XMakeApiCallValidation {
         apiContext: ApiLookupView,
     ): IdentifierValidationIssue? {
         val name = element.name
-        val api = element.project.xmakeAnalysis
-        val apiModels = api.catalog.findByName(name).filter { it.isUnqualifiedApi }
+        val apiModels = element.project.xmakeAnalysis.catalog.findByName(name).filter { it.isUnqualifiedApi }
         val availableModels = apiModels.filter { ApiContextualAvailability.isAvailable(it, apiContext) }
         if (availableModels.isNotEmpty()) {
             if (availableModels.none { it.isDeprecatedRootApi }) return null
@@ -56,7 +56,7 @@ internal object XMakeApiCallValidation {
         if (apiModels.isEmpty()) return null
         // Script lookup already considered receiver bindings. Other callers can share an imported name.
         val file = element.containingFile as? XMakeFile
-        if (!apiContext.hasScriptScope && file != null && api.imports.isImportedReceiver(file, name, element)) return null
+        if (!apiContext.hasScriptScope && file?.importsAt(element)?.resolveReceiver(name) != null) return null
         if (apiModels.any { ApiContextualAvailability.availabilityOf(it, apiContext) == Availability.UNKNOWN }) return null
 
         // A global with unknown registration may still be available through the interpreter.

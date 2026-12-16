@@ -4,7 +4,6 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
-import io.xmake.lang.xmake.analysis.names.importDeclaration
 import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierResolution
 import io.xmake.lang.xmake.analysis.scopes.LookupContext
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
@@ -29,10 +28,7 @@ internal object IdentifierReferenceQuery {
                 if (target.containingFile != element.containingFile && target.containingFile.virtualFile == null) return null
                 return ReferenceTarget.Declaration(target)
             }
-            is VisibleSymbol.ImportedModule ->
-                element.importDeclaration(context)?.let {
-                    return ReferenceTarget.Declaration(it)
-                }
+            is VisibleSymbol.ImportedModule -> return symbol.declaration?.let(ReferenceTarget::Declaration)
             else -> Unit
         }
         val result = resolver.resolve() ?: return null

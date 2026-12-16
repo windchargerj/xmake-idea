@@ -1,16 +1,13 @@
 package io.xmake.lang.xmake.analysis.imports.lookup
 
-import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ReadAction
-import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
-import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.xmake.lang.xmake.analysis.imports.syntax.PsiImport
+import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
 import io.xmake.lang.xmake.catalog.api.ApiModel
 
 /** Imports visible at one script location. */
 class ImportsInScope internal constructor(
-    private val project: Project,
     declarations: List<PsiImport>,
     bindingsFor: (List<PsiImport>) -> List<ResolvedImportBinding>,
 ) {
@@ -49,6 +46,12 @@ class ImportsInScope internal constructor(
 
     fun resolveInheritedApi(name: String): ApiModel? = read { inheritedApis[name] }
 
+    // The winning import owns the declaration. Several aliases can share the same exports.
+    internal fun resolveReceiver(name: String): VisibleSymbol.ImportedModule? = read {
+        val receiver = receivers[name] ?: return@read null
+        VisibleSymbol.ImportedModule(name, receiver.exports, receiver.importCallPointer)
+    }
+
     fun resolveReceiverModule(name: String): ModuleInScope? = read {
         receivers[name]?.let { modulesByKey.getValue(it.exports.resolutionKey) }
     }
@@ -62,15 +65,6 @@ class ImportsInScope internal constructor(
         if (binding.captureName == null) return false
         val element = importCallPointer?.element ?: return false
         return element === call || (element.containingFile === call.containingFile && element.textRange == call.textRange)
-    }
-
-    @RequiresReadLock
-    fun receiverImportCall(name: String): PsiElement? {
-        ApplicationManager.getApplication().assertReadAccessAllowed()
-        if (project.isDisposed) return null
-        return receivers[name]?.importCallPointer?.element?.takeIf { element ->
-            element.project === project && element.isValid
-        }
     }
 
     private inline fun <T> read(crossinline action: () -> T): T =

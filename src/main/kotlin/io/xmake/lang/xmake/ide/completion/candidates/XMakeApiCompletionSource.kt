@@ -1,7 +1,6 @@
 package io.xmake.lang.xmake.ide.completion.candidates
 
 import com.intellij.openapi.project.Project
-import com.intellij.psi.PsiElement
 import io.xmake.lang.xmake.analysis.arguments.DocumentedParameter
 import io.xmake.lang.xmake.analysis.description.ownership.isScopeVisible
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
@@ -15,7 +14,6 @@ import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
 import io.xmake.lang.xmake.ide.completion.api.ApiCompletionEntryKind
 import io.xmake.lang.xmake.ide.completion.api.ApiCompletionInsertKind
 import io.xmake.lang.xmake.ide.completion.api.toApiCompletionEntry
-import io.xmake.lang.xmake.language.XMakeFile
 import io.xmake.lang.xmake.script.instances.InstanceType
 
 internal object XMakeApiCompletionSource {
@@ -89,29 +87,12 @@ internal object XMakeApiCompletionSource {
                 )
             }
 
-    fun inheritedCallableCompletions(
-        project: Project,
-        file: XMakeFile?,
-        place: PsiElement?,
-        seenNames: MutableSet<String>
-    ): List<XMakeCompletionCandidate> {
-        val sourceFile = file ?: (place?.containingFile as? XMakeFile) ?: return emptyList()
-        val inheritedPlace = when {
-            place == null || place.containingFile == sourceFile -> place
-            sourceFile.textLength <= 0 -> sourceFile
-            else -> sourceFile.findElementAt(place.textOffset.coerceIn(0, sourceFile.textLength - 1)) ?: sourceFile
-        }
-
-        return project.xmakeAnalysis.imports.inheritedCallableApis(sourceFile, inheritedPlace)
-            .newCallables(seenNames)
-    }
-
-    private fun List<ApiModel>.newCallables(seenNames: MutableSet<String>): List<XMakeCompletionCandidate> =
-        mapNotNull { api ->
-            if (!seenNames.add(api.name)) return@mapNotNull null
-            XMakeCompletionCandidate.Api(api.toApiCompletionEntry())
-        }
-
     fun instanceCompletionView(context: ApiLookupView): ApiLookupView =
         ApiLookupView.Direct(ExecutionScope.Script(context.primary.root))
 }
+
+internal fun List<ApiModel>.newCallables(seenNames: MutableSet<String>): List<XMakeCompletionCandidate> =
+    mapNotNull { api ->
+        if (!seenNames.add(api.name)) return@mapNotNull null
+        XMakeCompletionCandidate.Api(api.toApiCompletionEntry())
+    }

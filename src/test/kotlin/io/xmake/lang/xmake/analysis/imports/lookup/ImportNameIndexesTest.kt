@@ -1,6 +1,7 @@
 package io.xmake.lang.xmake.analysis.imports.lookup
 
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.xmake.analysis.imports.importsAt
 
 class ImportNameIndexesTest : XMakeTestCase() {
 
@@ -21,7 +22,7 @@ class ImportNameIndexesTest : XMakeTestCase() {
             imports().inheritedApi("shared").isExposedAs("one.shared")
                 .inheritedApi("other").isExposedAs("two.other")
                 .visibleName("_super").fromImport("three")
-            val view = project.testImportLookup().viewAt(xmakeFile)
+            val view = xmakeFile.importsAt()
             // Completion keeps the first candidate for each short name.
             val candidatesByName = view.inheritedCallableApis.groupBy({ it.name }, { it.fullName })
             assertEquals(
@@ -53,7 +54,7 @@ class ImportNameIndexesTest : XMakeTestCase() {
                 .visibleName("third").fromImport("replacement")
                 .visibleName("second").fromImport("another")
                 .visibleModule("third").exposesApis("after")
-            val visibleNames = project.testImportLookup().viewAt(xmakeFile).importedNames
+            val visibleNames = xmakeFile.importsAt().importedNames
             assertEquals(listOf("second", "third"), visibleNames.sorted())
         }
     }

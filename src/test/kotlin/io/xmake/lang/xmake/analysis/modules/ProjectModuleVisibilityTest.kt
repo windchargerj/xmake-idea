@@ -4,12 +4,14 @@ import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.arguments.resolveMemberApi
-import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
 import io.xmake.lang.xmake.analysis.identifiers.CallClassifier
+import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.resolution.MemberReceiver
 import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierResolution
 import io.xmake.lang.xmake.analysis.scopes.LookupContext
+import io.xmake.lang.xmake.ide.completion.candidates.XMakeCompletionCandidate
+import io.xmake.lang.xmake.ide.completion.candidates.XMakeModuleCompletionSource
 
 /**
  * Doc-backed module lookup coverage for xmake imports.
@@ -81,8 +83,8 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
         val probe = identifiers("probe").single()
         val base = moduleOf(probe)
         assertEquals("core.base", base.path.value)
-        val members = project.xmakeAnalysis.modules.completionMembers(base, LookupContext.forIdentifier(probe))
-        assertContainsElements(members.children, "json")
+        val children = XMakeModuleCompletionSource.nestedModuleCompletions(project, base, LookupContext.forIdentifier(probe))
+        assertContainsElements(children, XMakeCompletionCandidate.Module("json", "core.base"))
     }
 
     fun testTreatsImportedLocalModuleAsVisibleAndUsesLocalFunctions() = code {
@@ -95,8 +97,7 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
         val call = identifiers("greet").single()
         val module = moduleOf(call)
         assertEquals("modules.hello1", module.path.value)
-        val members = project.xmakeAnalysis.modules.completionMembers(module, LookupContext.forIdentifier(call))
-        assertEquals(listOf("greet"), members.functions.map { it.name })
+        assertEquals(listOf("greet"), completedFunctions(module, call).map { it.name })
     }
 
     fun testTreatsRootDirImportedLocalModuleAsVisible() = code {
@@ -123,11 +124,9 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
             assertFalse(receiverOf(original) is MemberReceiver.Module)
             val module = moduleOf(aliased)
             assertEquals("hello4", module.path.value)
-            val analysis = project.xmakeAnalysis
-            val binding = requireNotNull(analysis.imports.findReceiverBindingFacts(xmakeFile, "h", aliased))
-            val members = analysis.modules.completionMembers(module, LookupContext.forIdentifier(aliased))
-            assertEquals(setOf("greet", "farewell"), members.functions.map { it.name }.toSet())
-            assertEquals(binding.apis, members.functions)
+            val functions = completedFunctions(module, aliased)
+            assertEquals(setOf("greet", "farewell"), functions.map { it.name }.toSet())
+            assertEquals(requireNotNull(module.exactBinding).apis, functions)
         }
         code { targetHook(body = "$statement\nhello4.<caret>") }.completion { hides("greet", "farewell") }
         code { targetHook(body = "$statement\nh.<caret>") }.completion { shows("greet", "farewell") }
@@ -159,8 +158,8 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
                 assertEquals(projectFile("mods/$root/hello.lua").virtualFile, target.containingFile.virtualFile)
 
                 val receiver = requireNotNull(resolution.memberCall).receiver as MemberReceiver.Module
-                val members = project.xmakeAnalysis.modules.completionMembers(receiver, context)
-                assertEquals(setOf("from_$root", "shared"), members.functions.map { it.name }.toSet())
+                val functions = completedFunctions(receiver, call)
+                assertEquals(setOf("from_$root", "shared"), functions.map { it.name }.toSet())
             }
         }
     }
@@ -200,7 +199,7 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
             val resolution = IdentifierResolution(call, context)
             val module = requireNotNull(resolution.memberCall).receiver as MemberReceiver.Module
             assertEquals("core.base.json", module.path.value)
-            assertTrue(analysis.modules.completionMembers(module, context).functions.isEmpty())
+            assertTrue(completedFunctions(module, call).isEmpty())
             assertNull(resolution.resolve())
         }
     }
@@ -222,6 +221,11 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
             }
         }
     }
+
+    private fun completedFunctions(module: MemberReceiver.Module, call: LuaIdentifier) =
+        XMakeModuleCompletionSource.nestedModuleCompletions(project, module, LookupContext.forIdentifier(call))
+            .filterIsInstance<XMakeCompletionCandidate.Api>()
+            .map { it.entry.api }
 
     private fun moduleOf(call: LuaIdentifier) = receiverOf(call) as MemberReceiver.Module
 

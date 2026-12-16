@@ -2,9 +2,9 @@ package io.xmake.lang.test.dsl
 
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
+import io.xmake.lang.xmake.analysis.imports.importsAt
 import io.xmake.lang.xmake.analysis.imports.lookup.ImportsInScope
 import io.xmake.lang.xmake.analysis.imports.lookup.ModuleInScope
-import io.xmake.lang.xmake.analysis.imports.lookup.testImportLookup
 import io.xmake.lang.xmake.language.XMakeFile
 import io.xmake.lang.xmake.script.modules.ImportedObjectKind
 import org.junit.Assert.assertEquals
@@ -14,10 +14,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 
 fun Project.importsAt(file: XMakeFile): ImportLookupSubject =
-    ImportLookupSubject(testImportLookup().viewAt(file))
+    ImportLookupSubject(file.importsAt())
 
 fun Project.importsAt(file: XMakeFile, place: PsiElement): ImportLookupSubject =
-    ImportLookupSubject(testImportLookup().viewAt(file, place))
+    ImportLookupSubject(file.importsAt(place))
 
 class ImportLookupSubject internal constructor(
     private val view: ImportsInScope,

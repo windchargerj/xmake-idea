@@ -3,6 +3,7 @@ package io.xmake.lang.xmake.analysis.imports.lookup
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
+import io.xmake.lang.xmake.analysis.imports.importsAt
 
 class ImportReturnCaptureLookupTest : XMakeTestCase() {
 
@@ -19,7 +20,7 @@ class ImportReturnCaptureLookupTest : XMakeTestCase() {
             val calls = PsiTreeUtil.findChildrenOfType(xmakeFile, LuaFunctionCall::class.java)
                 .filter { it.calledFunction?.name == "import" }
                 .sortedBy { it.textOffset }
-            val view = project.testImportLookup().viewAt(xmakeFile)
+            val view = xmakeFile.importsAt()
             assertEquals(3, calls.size)
             assertEquals("core.base.json", view.resolveReturnCaptureModule(calls[0])?.modulePathText)
             assertNull(view.resolveReturnCaptureModule(calls[1]))

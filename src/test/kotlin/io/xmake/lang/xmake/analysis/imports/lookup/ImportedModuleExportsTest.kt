@@ -1,8 +1,9 @@
 package io.xmake.lang.xmake.analysis.imports.lookup
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.imports.importsAt
 import io.xmake.lang.xmake.analysis.modules.findIndexedModuleExports
+import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 
 class ImportedModuleExportsTest : XMakeTestCase() {
 
@@ -34,7 +35,7 @@ class ImportedModuleExportsTest : XMakeTestCase() {
                 """
             )
         }.editor {
-            val imported = requireNotNull(project.testImportLookup().findReceiverModule(xmakeFile, "hello_decl"))
+            val imported = requireNotNull(xmakeFile.importsAt().resolveReceiverModule("hello_decl"))
             val declaration = imported.memberDeclarations.single()
             assertEquals("greet", declaration.name)
             assertEquals("greet", declaration.declarationText)

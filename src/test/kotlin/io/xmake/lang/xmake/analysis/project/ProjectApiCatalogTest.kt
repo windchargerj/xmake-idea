@@ -1,7 +1,9 @@
 package io.xmake.lang.xmake.analysis.project
 
-import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
+import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
+import io.xmake.lang.xmake.analysis.names.VisibleSymbolResolver
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
@@ -9,17 +11,18 @@ import io.xmake.project.language.XMakeApis
 
 class ProjectApiCatalogTest : XMakeTestCase() {
 
-    fun testFacadeLookupRefreshesAfterApiReload() {
-        val api = project.xmakeAnalysis.names
+    fun testBuiltinNameLookupRefreshesAfterApiReload() {
+        val place = identifierAtCaret("pr<caret>obe()")
         val root = ApiLookupView.DESCRIPTION_GLOBAL_ROOT
-        assertNotNull(api.findUnqualifiedApi("set_project", root))
-        assertNull(api.findUnqualifiedApi("fresh_global", root))
+        assertNotNull(VisibleSymbolResolver.find(place, "set_project", context = root))
+        assertNull(VisibleSymbolResolver.find(place, "fresh_global", context = root))
         publishXMakeApis(XMakeApis(
             descriptionBuiltinApis = listOf("fresh_global")
         ))
 
-        assertEquals("fresh_global", api.findUnqualifiedApi("fresh_global", root)?.fullName)
-        assertNull(api.findUnqualifiedApi("set_project", root))
+        val fresh = VisibleSymbolResolver.find(place, "fresh_global", context = root) as VisibleSymbol.BuiltinApi
+        assertEquals("fresh_global", fresh.api.fullName)
+        assertNull(VisibleSymbolResolver.find(place, "set_project", context = root))
     }
 
     fun testApiDeclarationModelsRefreshAfterApiReload() {

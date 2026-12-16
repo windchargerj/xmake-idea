@@ -1,6 +1,7 @@
 package io.xmake.lang.xmake.analysis.imports.lookup
 
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.xmake.analysis.imports.importsAt
 
 class ImportReceiverShadowingTest : XMakeTestCase() {
 
@@ -30,10 +31,10 @@ class ImportReceiverShadowingTest : XMakeTestCase() {
                 """
             )
         }.editor {
-            val view = project.testImportLookup().viewAt(xmakeFile, identifiers("json").last())
+            val view = xmakeFile.importsAt(identifiers("json").last())
             assertEquals(listOf("json"), view.importedNames)
             assertEquals("core.base.json", view.resolveReceiverModule("json")?.modulePathText)
-            assertEquals("""import("core.base.json")""", view.receiverImportCall("json")?.text)
+            assertEquals("""import("core.base.json")""", view.resolveReceiver("json")?.declaration?.text)
             assertEquals("core.base.option", view.importedModules.single { "json" in it.captureNames }.modulePathText)
         }
     }
@@ -53,14 +54,11 @@ class ImportReceiverShadowingTest : XMakeTestCase() {
                 """
             )
         }.editor {
-            val lookup = project.testImportLookup()
             val uses = identifiers("shared")
             val paths = listOf("core.base.json", "core.base.option", "core.base.semver", "core.base.option")
-            assertEquals(paths, uses.map { lookup.findReceiverModule(xmakeFile, "shared", it)?.modulePathText })
-            val calls = identifiers("import")
-            assertEquals(calls.map { it.textOffset }, uses.map {
-                lookup.viewAt(xmakeFile, it).receiverImportCall("shared")?.textOffset
-            })
+            val receivers = uses.map { requireNotNull(xmakeFile.importsAt(it).resolveReceiver("shared")) }
+            assertEquals(paths, receivers.map { it.modulePath.value })
+            assertEquals(identifiers("import").map { it.textOffset }, receivers.map { it.declaration?.textOffset })
         }
     }
 }

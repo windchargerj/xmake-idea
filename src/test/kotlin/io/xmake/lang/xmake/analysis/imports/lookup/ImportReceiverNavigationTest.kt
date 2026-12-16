@@ -7,6 +7,7 @@ import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiElement
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.xmake.analysis.imports.importsAt
 
 class ImportReceiverNavigationTest : XMakeTestCase() {
 
@@ -24,12 +25,10 @@ class ImportReceiverNavigationTest : XMakeTestCase() {
 
         val identifier = identifierAtCaret()
 
-        val view = project.testImportLookup().viewAt(file, identifier)
-        val module = view.resolveReceiverModule("json")
-
-        assertEquals("core.base.json", module?.modulePathText)
+        val receiver = requireNotNull(file.importsAt(identifier).resolveReceiver("json"))
+        assertEquals("core.base.json", receiver.modulePath.value)
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            val declaration = view.receiverImportCall("json")
+            val declaration = receiver.declaration
             assertTrue(declaration != null && declaration.isValid)
             assertEquals("""add_imports("core.base.json")""", declaration?.text)
         }
@@ -46,17 +45,17 @@ class ImportReceiverNavigationTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         )
-        val view = project.testImportLookup().viewAt(file)
-        assertNotNull(view.resolveReceiverModule("json"))
+        val view = file.importsAt()
+        val receiver = requireNotNull(view.resolveReceiver("json"))
 
         val failure = ApplicationManager.getApplication().executeOnPooledThread<Throwable?> {
-            runCatching { view.receiverImportCall("json") }.exceptionOrNull()
+            runCatching { receiver.declaration }.exceptionOrNull()
         }.get()
 
         assertTrue("raw declaration lookup must require caller read access", failure is AssertionError)
     }
 
-    fun testSameViewNeverReturnsStaleDeclarationAfterImportReparse() {
+    fun testReceiverNeverReturnsStaleDeclarationAfterImportReparse() {
         val file = configureXMakeLua(
             """
             target("demo")
@@ -67,11 +66,10 @@ class ImportReceiverNavigationTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         )
-        val lookup = project.testImportLookup()
-        val view = lookup.viewAt(file)
-        assertNotNull(view.resolveReceiverModule("json"))
+        val view = file.importsAt()
+        val receiver = requireNotNull(view.resolveReceiver("json"))
         val oldDeclaration = ReadAction.computeBlocking<PsiElement, RuntimeException> {
-            requireNotNull(view.receiverImportCall("json"))
+            requireNotNull(receiver.declaration)
         }
         val oldRange = ReadAction.computeBlocking<TextRange, RuntimeException> { oldDeclaration.textRange }
         val document = requireNotNull(PsiDocumentManager.getInstance(project).getDocument(file))
@@ -83,9 +81,9 @@ class ImportReceiverNavigationTest : XMakeTestCase() {
 
         assertFalse(ReadAction.computeBlocking<Boolean, RuntimeException> { oldDeclaration.isValid })
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            val sameViewDeclaration = view.receiverImportCall("json")
-            assertNotSame(oldDeclaration, sameViewDeclaration)
-            assertTrue(sameViewDeclaration == null || sameViewDeclaration.isValid)
+            val currentDeclaration = receiver.declaration
+            assertNotSame(oldDeclaration, currentDeclaration)
+            assertTrue(currentDeclaration == null || currentDeclaration.isValid)
         }
 
         WriteCommandAction.runWriteCommandAction(project) {
@@ -96,10 +94,10 @@ class ImportReceiverNavigationTest : XMakeTestCase() {
         }
         PsiDocumentManager.getInstance(project).commitDocument(document)
 
-        val refreshedView = lookup.viewAt(file)
-        assertEquals("core.base.option", refreshedView.resolveReceiverModule("json")?.modulePathText)
+        val refreshed = requireNotNull(file.importsAt().resolveReceiver("json"))
+        assertEquals("core.base.option", refreshed.modulePath.value)
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            val refreshedDeclaration = requireNotNull(refreshedView.receiverImportCall("json"))
+            val refreshedDeclaration = requireNotNull(refreshed.declaration)
             assertTrue(refreshedDeclaration.isValid)
             assertTrue(
                 refreshedDeclaration.text.contains("core.base.option")
@@ -121,15 +119,16 @@ class ImportReceiverNavigationTest : XMakeTestCase() {
             """.trimIndent()
         )
 
-        val lookup = project.testImportLookup()
         ReadAction.computeBlocking<Unit, RuntimeException> {
             val call = """import("core.base.json")"""
-            val earlier = lookup.viewAt(file, file.findElementAt(file.text.indexOf("json.encode")))
-            val later = lookup.viewAt(file, file.findElementAt(file.text.lastIndexOf("json.encode")))
-            assertEquals("core.base.json", earlier.resolveReceiverModule("json")?.modulePathText)
-            assertEquals("core.base.json", later.resolveReceiverModule("json")?.modulePathText)
-            assertEquals(file.text.indexOf(call), earlier.receiverImportCall("json")?.textOffset)
-            assertEquals(file.text.lastIndexOf(call), later.receiverImportCall("json")?.textOffset)
+            val earlier = file.importsAt(file.findElementAt(file.text.indexOf("json.encode")))
+            val later = file.importsAt(file.findElementAt(file.text.lastIndexOf("json.encode")))
+            val first = requireNotNull(earlier.resolveReceiver("json"))
+            val second = requireNotNull(later.resolveReceiver("json"))
+            assertEquals("core.base.json", first.modulePath.value)
+            assertEquals(first.modulePath, second.modulePath)
+            assertEquals(file.text.indexOf(call), first.declaration?.textOffset)
+            assertEquals(file.text.lastIndexOf(call), second.declaration?.textOffset)
             assertEquals(1, later.importedModules.size)
         }
     }
@@ -146,13 +145,12 @@ class ImportReceiverNavigationTest : XMakeTestCase() {
             )
         }.editor {
             val uses = identifiers("json")
-            val lookup = project.testImportLookup()
-            val before = lookup.viewAt(xmakeFile, uses.first())
-            val after = lookup.viewAt(xmakeFile, uses.last())
-            assertEquals("core.base.json", before.resolveReceiverModule("json")?.modulePathText)
-            assertEquals("core.base.option", after.resolveReceiverModule("json")?.modulePathText)
-            assertEquals("""import("core.base.json")""", before.receiverImportCall("json")?.text)
-            assertEquals("""import("core.base.option", {alias = "json"})""", after.receiverImportCall("json")?.text)
+            val before = requireNotNull(xmakeFile.importsAt(uses.first()).resolveReceiver("json"))
+            val after = requireNotNull(xmakeFile.importsAt(uses.last()).resolveReceiver("json"))
+            assertEquals("core.base.json", before.modulePath.value)
+            assertEquals("core.base.option", after.modulePath.value)
+            assertEquals("""import("core.base.json")""", before.declaration?.text)
+            assertEquals("""import("core.base.option", {alias = "json"})""", after.declaration?.text)
         }
     }
 
@@ -167,13 +165,13 @@ class ImportReceiverNavigationTest : XMakeTestCase() {
                 """
             )
         }.editor {
-            val view = project.testImportLookup().viewAt(xmakeFile)
+            val view = xmakeFile.importsAt()
             val modules = view.importedModules
             assertEquals(listOf(listOf("from_a"), listOf("from_b")), modules.map { module -> module.apis.map { it.name } })
             val receiver = requireNotNull(view.resolveReceiverModule("h"))
             assertEquals(listOf("from_b"), receiver.apis.map { it.name })
             assertEquals(modules.last().resolutionKey, receiver.resolutionKey)
-            assertEquals("""import("hello", {rootdir = "mods/b", alias = "h"})""", view.receiverImportCall("h")?.text)
+            assertEquals("""import("hello", {rootdir = "mods/b", alias = "h"})""", view.resolveReceiver("h")?.declaration?.text)
         }
     }
 
@@ -187,13 +185,13 @@ class ImportReceiverNavigationTest : XMakeTestCase() {
                 """
             )
         }.editor {
-            val view = project.testImportLookup().viewAt(xmakeFile)
+            val view = xmakeFile.importsAt()
             val module = view.importedModules.single()
             assertEquals(listOf("from_a"), module.apis.map { it.name })
             val receiver = requireNotNull(view.resolveReceiverModule("h"))
             assertEquals(listOf("from_a"), receiver.apis.map { it.name })
             assertEquals(module.resolutionKey, receiver.resolutionKey)
-            assertEquals("""import("hello", {rootdir = "./mods/a", alias = "h"})""", view.receiverImportCall("h")?.text)
+            assertEquals("""import("hello", {rootdir = "./mods/a", alias = "h"})""", view.resolveReceiver("h")?.declaration?.text)
         }
     }
 
@@ -208,11 +206,11 @@ class ImportReceiverNavigationTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         )
-        val view = project.testImportLookup().viewAt(file)
+        val view = file.importsAt()
 
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            assertEquals("import(\"core.base.json\", {alias = \"first\"})", view.receiverImportCall("first")?.text)
-            assertEquals("import(\"core.base.json\", {alias = \"second\"})", view.receiverImportCall("second")?.text)
+            assertEquals("import(\"core.base.json\", {alias = \"first\"})", view.resolveReceiver("first")?.declaration?.text)
+            assertEquals("import(\"core.base.json\", {alias = \"second\"})", view.resolveReceiver("second")?.declaration?.text)
         }
     }
 
@@ -227,11 +225,11 @@ class ImportReceiverNavigationTest : XMakeTestCase() {
             target_end()
             """.trimIndent()
         )
-        val view = project.testImportLookup().viewAt(file)
+        val view = file.importsAt()
 
         ReadAction.computeBlocking<Unit, RuntimeException> {
-            assertEquals("import(\"core.base.json\")", view.receiverImportCall("json")?.text)
-            assertEquals("inherit(\"core.base.json\")", view.receiverImportCall("_super")?.text)
+            assertEquals("import(\"core.base.json\")", view.resolveReceiver("json")?.declaration?.text)
+            assertEquals("inherit(\"core.base.json\")", view.resolveReceiver("_super")?.declaration?.text)
         }
     }
 }

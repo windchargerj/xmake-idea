@@ -8,9 +8,6 @@ import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
 
 internal interface XMakeProjectAnalysis {
     val catalog: ProjectApiCatalog
-    val imports: ProjectImports
-    val modules: ProjectModules
-    val names: ProjectNames
 
     /** Execution facts only. Building these must never require a scope snapshot. */
     fun descriptionBindings(file: PsiFile): DescriptionBindings
