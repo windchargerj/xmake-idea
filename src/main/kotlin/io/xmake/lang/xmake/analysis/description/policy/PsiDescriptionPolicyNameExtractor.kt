@@ -2,10 +2,10 @@ package io.xmake.lang.xmake.analysis.description.policy
 
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
+import io.xmake.lang.lua.analysis.calls.isDirectGlobalCall
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaString
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
-import io.xmake.lang.xmake.analysis.calls.PsiPlainXMakeCallEligibility
 
 object PsiDescriptionPolicyNameExtractor {
 
@@ -16,11 +16,12 @@ object PsiDescriptionPolicyNameExtractor {
             ?: PsiTreeUtil.getParentOfType(element, LuaString::class.java, false)
             ?: return false
         val call = PsiTreeUtil.getParentOfType(string, LuaFunctionCall::class.java) ?: return false
-        if (!PsiPlainXMakeCallEligibility.isEligiblePlainXMakeCall(call, SET_POLICY_CALL_NAMES)) {
+        if (!call.isDirectGlobalCall(SET_POLICY_CALL_NAMES)) {
             return false
         }
         val firstArgument = call.arguments.firstOrNull() ?: return false
-        return firstArgument == string || PsiTreeUtil.isAncestor(firstArgument, string, false)
+        // A literal nested in a concatenation or a table is only part of the value.
+        return firstArgument.textRange == string.textRange
     }
 
     fun staticPolicyName(element: PsiElement): String? {

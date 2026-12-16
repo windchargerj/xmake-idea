@@ -1,7 +1,16 @@
 package io.xmake.lang.xmake.ide.reference
 
+import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.editor.ex.util.EditorUtil
+import com.intellij.psi.search.LocalSearchScope
+import com.intellij.usageView.UsageInfo
+import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.refactoring.BaseRefactoringProcessor.ConflictsInTestsException
+import com.intellij.refactoring.rename.RenameHandlerRegistry
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.lua.psi.LuaString
+import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
 import org.junit.Assert.assertThrows
 import org.junit.function.ThrowingRunnable
 
@@ -42,6 +51,133 @@ class XMakeDeclaredNameRenameTest : XMakeTestCase() {
             renameAtCaret("base")
                 .documentContains("target(\"base\")")
                 .documentContains("add_deps(\"base\")")
+        }
+    }
+
+    fun testRenamingPreservesAnExplicitNamespaceQualifier() {
+        code {
+            """
+            namespace("b")
+                target("lib")
+                target_end()
+            namespace_end()
+            target("demo")
+                add_deps("b::l<caret>ib")
+            target_end()
+            """.trimIndent()
+        }.editor {
+            renameAtCaret("base")
+                .documentContains("target(\"base\")")
+                .documentContains("add_deps(\"b::base\")")
+                .documentDoesNotContain("\"lib\"")
+        }
+    }
+
+    fun testRenamingFromAQualifiedDependencyChangesOnlyTheOriginalName() {
+        code {
+            """
+            target("a::lib")
+            target_end()
+            namespace("p")
+                target("a::lib")
+                target_end()
+                target("app")
+                    add_deps("a::l<caret>ib", "p::a::lib")
+                target_end()
+            namespace_end()
+            """
+        }.editor {
+            renameAtCaret("base").documentIs(
+                """
+                target("a::base")
+                target_end()
+                namespace("p")
+                    target("a::lib")
+                    target_end()
+                    target("app")
+                        add_deps("a::base", "p::a::lib")
+                    target_end()
+                namespace_end()
+                """,
+            )
+        }
+    }
+
+    fun testRenamingARelativeDependencyCannotRedirectItToAnExistingQualifiedName() {
+        val source = """
+            target("a::base")
+            target_end()
+            namespace("p")
+                target("a::lib")
+                target_end()
+                target("app")
+                    add_deps("a::l<caret>ib")
+                target_end()
+            namespace_end()
+        """.trimIndent()
+        code { source }.editor {
+            val conflicts = assertThrows(ConflictsInTestsException::class.java, ThrowingRunnable { renameAtCaret("base") })
+            assertTrue(conflicts.messages.joinToString(), conflicts.messages.any { "'a::lib' no longer refer to it" in it })
+            view().documentIs(source.replace("<caret>", ""))
+        }
+    }
+
+    fun testRenamingAGlobalDeclarationCannotCaptureARelativeQualifiedDependency() {
+        val source = """
+            target("a::co<caret>re")
+            target_end()
+            namespace("p")
+                target("a::lib")
+                target_end()
+                target("app")
+                    add_deps("a::lib")
+                target_end()
+            namespace_end()
+        """.trimIndent()
+        code { source }.editor {
+            val conflicts = assertThrows(ConflictsInTestsException::class.java, ThrowingRunnable { renameAtCaret("lib") })
+            assertTrue(conflicts.messages.joinToString(), conflicts.messages.any { "'a::lib' refer to it" in it })
+            view().documentIs(source.replace("<caret>", ""))
+        }
+    }
+
+    fun testRenamingIsRefusedWhenANewShortNameWouldBeCapturedByAGlobalObject() {
+        val scenario = code {
+            """
+            target("base")
+            target_end()
+            namespace("b")
+                target("lib")
+                target_end()
+                target("app")
+                    add_deps("l<caret>ib")
+                target_end()
+            namespace_end()
+            """.trimIndent()
+        }
+        scenario.editor {
+            val conflicts = assertThrows(ConflictsInTestsException::class.java, ThrowingRunnable { renameAtCaret("base") })
+            assertTrue(conflicts.messages.joinToString(), conflicts.messages.any { it.contains("'lib'") })
+            view().documentContains("target(\"lib\")")
+            view().documentContains("add_deps(\"lib\")")
+        }
+    }
+
+    fun testRenamingIsRefusedWhenTheReferenceHasDifferentPossibleScopes() {
+        val scenario = code {
+            """
+            local function shared()
+                add_deps("shared")
+            end
+            target("sh<caret>ared", function() shared() end)
+            option("shared", function() shared() end)
+            """.trimIndent()
+        }
+        scenario.editor {
+            val conflicts = assertThrows(ConflictsInTestsException::class.java, ThrowingRunnable { renameAtCaret("base") })
+            assertTrue(conflicts.messages.joinToString(), conflicts.messages.any { it.contains("ambiguous") })
+            view().documentContains("add_deps(\"shared\")")
+            view().documentContains("target(\"shared\"")
         }
     }
 
@@ -206,8 +342,72 @@ class XMakeDeclaredNameRenameTest : XMakeTestCase() {
         code {
             """target("co\x72<caret>e") target_end()"""
         }.editor {
-            assertThrows(AssertionError::class.java, ThrowingRunnable { renameAtCaret("base") })
+            val context = EditorUtil.getEditorDataContext(myFixture.editor)
+            assertNull(RenameHandlerRegistry.getInstance().getRenameHandler(context))
+            assertNull(myFixture.file.findReferenceAt(myFixture.caretOffset))
             view().documentIs("""target("co\x72e") target_end()""")
         }
     }
+
+    /** One reopened object may have declaration sites in several loaded files. The declaration
+     *  the caller invoked is always in the write scope, but other files enter only through its
+     *  usages. */
+    fun testRenameElementWritesOnlyFilesNamedByTheUsageSet() {
+        val scenario = code {
+            file("sub/xmake.lua", "target(\"core\") target_end()")
+            """
+            includes("sub")
+            target("core")
+            target_end()
+            target("demo")
+                add_deps("core")
+            target_end()
+            """.trimIndent()
+        }
+
+        scenario.editor {
+            val declaration = myFixture.file.findString("core").first()
+            val references = PsiTreeUtil.findChildrenOfType(myFixture.file, LuaString::class.java)
+                .filter { LuaStaticStringLiterals.exactUnescapedStaticContentText(it) == "core" }
+            val inScopeReference = requireNotNull(references.last())
+            WriteCommandAction.runWriteCommandAction(project) {
+                XMakeDeclaredNameRenameProcessor().renameElement(
+                    declaration,
+                    "base",
+                    arrayOf(UsageInfo(inScopeReference)),
+                    null,
+                )
+            }
+
+            view().documentContains("add_deps(\"base\")")
+            assertEquals("target(\"core\") target_end()", projectFile("sub/xmake.lua").text)
+        }
+    }
+    fun testFindReferencesFollowsTheSearchScope() {
+        val scenario = code {
+            file("sub/xmake.lua", "target(\"core\") target_end()")
+            """
+            includes("sub")
+            target("demo")
+                add_deps("core")
+            target_end()
+            """.trimIndent()
+        }
+        scenario.editor {
+            val declaration = projectFile("sub/xmake.lua").findString("core").single()
+            val processor = XMakeDeclaredNameRenameProcessor()
+
+            assertTrue(
+                processor.findReferences(declaration, LocalSearchScope(declaration.containingFile), true).isEmpty(),
+            )
+            assertTrue(
+                !processor.findReferences(declaration, GlobalSearchScope.allScope(declaration.project), true).isEmpty(),
+            )
+        }
+    }
 }
+
+private fun com.intellij.psi.PsiFile.findString(content: String): List<LuaString> =
+    PsiTreeUtil.findChildrenOfType(this, LuaString::class.java)
+        .filter { LuaStaticStringLiterals.exactUnescapedStaticContentText(it) == content }
+        .sortedBy { it.textOffset }

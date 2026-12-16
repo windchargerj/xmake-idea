@@ -199,7 +199,7 @@ class XMakeReferenceProviderHostTest : XMakeTestCase() {
         publishXMakeApis(XMakeApis(
             descriptionBuiltinModuleApis = listOf("path.join")
         ))
-        val reference = configureAndFindProviderReference(
+        val reference = assertReferenceAtCaretOwnsIdentifier(
             """
             local joined = path.jo<caret>in("src", "main.c")
             """.trimIndent(),
@@ -260,31 +260,6 @@ class XMakeReferenceProviderHostTest : XMakeTestCase() {
     ): PsiReference {
         val builder = IdeCodeBuilder()
         return assertReferenceAtCaretOwnsIdentifier(builder.code(), expectedName)
-    }
-
-    private fun configureAndFindProviderReference(code: String, expectedName: String? = null): PsiReference {
-        var result: PsiReference? = null
-        this.code { code }.editor {
-            val caretOffset = myFixture.caretOffset
-            val identifier = if (expectedName != null) {
-                PsiTreeUtil.findChildrenOfType(myFixture.file, LuaIdentifier::class.java)
-                    .asSequence()
-                    .filter { it.text == expectedName }
-                    .minByOrNull { candidate ->
-                        when {
-                            caretOffset in candidate.textRange.startOffset..candidate.textRange.endOffset -> 0
-                            caretOffset < candidate.textRange.startOffset -> candidate.textRange.startOffset - caretOffset
-                            else -> caretOffset - candidate.textRange.endOffset
-                        }
-                    }
-            } else {
-                findIdentifierAtCaret(caretOffset)
-            }
-            result = identifier?.let {
-                provider.getReferencesByElement(it, ProcessingContext()).firstOrNull()
-            }
-        }
-        return requireNotNull(result) { "Reference not found at caret" }
     }
 
     private fun PsiReference.assertResolvesToIdentifier(expectedName: String): PsiNameIdentifierOwner {

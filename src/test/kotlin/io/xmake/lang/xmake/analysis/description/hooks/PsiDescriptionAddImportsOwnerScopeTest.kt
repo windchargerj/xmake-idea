@@ -13,14 +13,14 @@ class PsiDescriptionAddImportsOwnerScopeTest : XMakeTestCase() {
 
         assertEquals(
             ConfigurationDomainType.TARGET,
-            PsiDescriptionAddImportsOwnerScope.resolve(call) { apiName ->
+            AddImportsScope.resolve(call) { apiName ->
                 queriedApis += apiName
                 true
             },
         )
         assertEquals(listOf("target.add_imports"), queriedApis)
 
-        assertNull(PsiDescriptionAddImportsOwnerScope.resolve(call) { false })
+        assertNull(AddImportsScope.resolve(call) { false })
     }
 
     fun testSupportedConfigurationOwnersUseExactApiGate() {
@@ -43,13 +43,13 @@ class PsiDescriptionAddImportsOwnerScopeTest : XMakeTestCase() {
 
             assertEquals(
                 expectedType,
-                PsiDescriptionAddImportsOwnerScope.resolve(call) { apiName ->
+                AddImportsScope.resolve(call) { apiName ->
                     queriedApis += apiName
                     apiName == expectedApi
                 },
             )
             assertEquals(listOf(expectedApi), queriedApis)
-            assertNull(PsiDescriptionAddImportsOwnerScope.resolve(call) { false })
+            assertNull(AddImportsScope.resolve(call) { false })
         }
     }
 
@@ -64,7 +64,7 @@ class PsiDescriptionAddImportsOwnerScopeTest : XMakeTestCase() {
             )
 
             assertNull(
-                PsiDescriptionAddImportsOwnerScope.resolve(call) { apiName ->
+                AddImportsScope.resolve(call) { apiName ->
                     fail("unhandled owner must not query API availability: $apiName")
                     true
                 },
@@ -84,7 +84,7 @@ class PsiDescriptionAddImportsOwnerScopeTest : XMakeTestCase() {
         )
 
         assertNull(
-            PsiDescriptionAddImportsOwnerScope.resolve(call) { apiName ->
+            AddImportsScope.resolve(call) { apiName ->
                 fail("script context must not query description owner availability: $apiName")
                 true
             },

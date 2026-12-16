@@ -4,9 +4,9 @@ import com.intellij.openapi.editor.Editor
 import com.intellij.pom.PomTargetPsiElement
 import com.intellij.psi.ManipulatableTarget
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiReference
 import com.intellij.psi.search.SearchScope
-import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.refactoring.listeners.RefactoringElementListener
 import com.intellij.refactoring.rename.RenamePsiElementProcessor
 import com.intellij.usageView.UsageInfo
@@ -15,22 +15,58 @@ import com.intellij.util.containers.MultiMap
 import io.xmake.lang.lua.psi.LuaString
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
 import io.xmake.lang.lua.psi.shape.LuaStringManipulator
-import io.xmake.lang.xmake.analysis.description.project.XMakeDeclaredNames
+import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations
+import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations.DeclarationKey
 
-/** Renames what a project declares: `target("core")` and every `add_deps("core")` that refers
- *  to it, across the description files the IDE reads as xmake. A name is the content of a
- *  string, which the platform's own renaming of named elements does not reach. */
+/** A declared name lives inside a Lua string. Renames preserve each site's namespace qualifier. */
 class XMakeDeclaredNameRenameProcessor : RenamePsiElementProcessor() {
 
     private val strings = LuaStringManipulator()
 
-    override fun canProcessElement(element: PsiElement): Boolean = declarationBehind(element) != null
+    override fun canProcessElement(element: PsiElement): Boolean = renameTarget(element) != null
+
+    override fun substituteElementToRename(element: PsiElement, editor: Editor?): PsiElement? =
+        declarationBehind(element)
+
+    private data class RenameTarget(val declaration: LuaString, val key: DeclarationKey)
+
+    private fun renameTarget(element: PsiElement): RenameTarget? {
+        val declaration = declarationBehind(element) ?: return null
+        if (XMakeQualifiedNameSyntax.contentOf(declaration) == null) return null
+        val key = XMakeDeclarations.keyForDeclaration(declaration) ?: return null
+        if (!XMakeQualifiedNameSyntax.isValidShortName(key.name)) return null
+        return RenameTarget(declaration, key)
+    }
+
+    private fun declarationBehind(element: PsiElement): LuaString? {
+        val source = if (element is PomTargetPsiElement) {
+            (element.target as? ManipulatableTarget)?.navigationElement ?: return null
+        } else {
+            element
+        }
+        return XMakeDeclarations.declarationStringAt(source)
+    }
 
     override fun findReferences(
         element: PsiElement,
         scope: SearchScope,
         searchInNonJavaFiles: Boolean,
-    ): Collection<PsiReference> = namesReferringTo(declarationBehind(element) ?: return emptyList())
+    ): Collection<PsiReference> {
+        val (declaration, key) = renameTarget(element) ?: return emptyList()
+
+        return XMakeDeclarations.resolvedReferences(declaration)
+            .filter { it.key == key }
+            .filter { site -> scopeContains(scope, site) }
+            .mapNotNull { site ->
+                val content = LuaStaticStringLiterals.exactUnescapedStaticContentRange(site.string) ?: return@mapNotNull null
+                site.string.containingFile.findReferenceAt(site.string.textRange.startOffset + content.startOffset)
+            }
+    }
+
+    private fun scopeContains(scope: SearchScope, site: XMakeDeclarations.ResolvedReference): Boolean {
+        val file = site.string.containingFile.virtualFile ?: site.source ?: return true
+        return scope.contains(file)
+    }
 
     override fun findExistingNameConflicts(
         element: PsiElement,
@@ -38,10 +74,22 @@ class XMakeDeclaredNameRenameProcessor : RenamePsiElementProcessor() {
         conflicts: MultiMap<PsiElement, String>,
         allRenames: Map<PsiElement, String>,
     ) {
-        val name = declarationBehind(element) ?: return
-        val keyword = XMakeDeclaredNames.keywordOf(name) ?: return
-        if (XMakeDeclaredNames.declared(name, keyword).contains(newName)) {
-            conflicts.putValue(element, "The project already declares $keyword '$newName'")
+        val (declaration, key) = renameTarget(element) ?: return
+        if (!XMakeQualifiedNameSyntax.isValidShortName(newName)) return
+
+        if (XMakeDeclarations.hasNameConflict(declaration, key, newName)) {
+            conflicts.putValue(element, "The project already declares ${key.kind} '$newName'")
+        }
+        val impact = XMakeDeclarations.renameImpact(declaration, key, newName)
+        val action = "Renaming ${key.kind} '${key.name}' to '$newName'"
+        for (captured in impact.captured) {
+            conflicts.putValue(element, "$action would make '$captured' refer to it")
+        }
+        for (invalid in impact.invalidated) {
+            conflicts.putValue(element, "$action would make '$invalid' no longer refer to it")
+        }
+        for (ambiguous in impact.ambiguous) {
+            conflicts.putValue(element, "$action is ambiguous for '$ambiguous'")
         }
     }
 
@@ -51,45 +99,35 @@ class XMakeDeclaredNameRenameProcessor : RenamePsiElementProcessor() {
         usages: Array<out UsageInfo>,
         listener: RefactoringElementListener?,
     ) {
-        val name = declarationBehind(element) ?: return
-        val referring = usages.mapNotNull { usage ->
-            usage.getReference()?.takeIf { it.isReferenceTo(name) }
-                ?.let { PsiTreeUtil.getParentOfType(it.element, LuaString::class.java, false) }
+        val target = renameTarget(element) ?: return
+        if (!XMakeQualifiedNameSyntax.isValidShortName(newName)) return
+
+        val usageFiles = usages.mapNotNull { it.element?.containingFile }.toHashSet()
+        val changes = target.changesIn(usageFiles, newName)
+
+        // Check every quoting style before changing the first string.
+        if (changes.any { !strings.holdsAsIs(listOf(it.string), it.content) }) {
+            val original = LuaStaticStringLiterals.exactUnescapedStaticContentText(target.declaration)
+            throw IncorrectOperationException("'$newName' cannot be written into every string holding '$original' as it is")
         }
-        if (!strings.holdsAsIs(referring + name, newName)) {
-            throw IncorrectOperationException("'$newName' cannot be written into every string holding '${nameIn(name)}' as it is")
-        }
-        strings.handleContentChange(name, newName)
-        referring.forEach { strings.handleContentChange(it, newName) }
+        for (change in changes) strings.handleContentChange(change.string, change.content)
     }
 
-    /** The IDE comes for a declaration to the target the platform stands for it; the string its
-     *  name is written in is what gets renamed. */
-    override fun substituteElementToRename(element: PsiElement, editor: Editor?): PsiElement? = declarationBehind(element)
+    private data class StringChange(val string: LuaString, val content: String)
 
-    /** The references of the names that refer to [declaration] in the project's description files. */
-    private fun namesReferringTo(declaration: LuaString): List<PsiReference> {
-        val text = nameIn(declaration) ?: return emptyList()
-        val names = ArrayList<PsiReference>()
-        XMakeDeclaredNames.visitDescriptionFiles(declaration) { _, file ->
-            for (string in PsiTreeUtil.findChildrenOfType(file, LuaString::class.java)) {
-                if (nameIn(string) != text) continue
-                val content = LuaStaticStringLiterals.exactUnescapedStaticContentRange(string) ?: continue
-                file.findReferenceAt(string.textRange.startOffset + content.startOffset)?.let { reference ->
-                    if (reference.isReferenceTo(declaration)) names += reference
-                }
-            }
-            false
-        }
-        return names
-    }
+    /** Conflicts are project-wide. Only declarations can be edited outside the usage files,
+     *  and only in the file where the rename started. */
+    private fun RenameTarget.changesIn(usageFiles: Set<PsiFile>, newName: String): List<StringChange> {
+        val declarationFile = declaration.containingFile
+        val declarations = XMakeDeclarations.declarationSitesOf(declaration, key)
+            .map { it.string }
+            .filter { it.containingFile == declarationFile || it.containingFile in usageFiles }
+            .map { StringChange(it, XMakeDeclarations.renamedDeclarationContent(it, newName) ?: newName) }
 
-    private fun nameIn(string: LuaString): String? = LuaStaticStringLiterals.exactUnescapedStaticContentText(string)
+        val references = XMakeDeclarations.resolvedReferences(declaration)
+            .filter { it.key == key && it.string.containingFile in usageFiles }
+            .map { StringChange(it.string, XMakeDeclarations.renamedReferenceContent(it.string, newName) ?: newName) }
 
-    /** The string the name is declared in: the element itself, or the target the platform stands
-     *  for it when the caret is on the declaration. */
-    private fun declarationBehind(element: PsiElement): LuaString? = when (element) {
-        is PomTargetPsiElement -> (element.target as? ManipulatableTarget)?.navigationElement?.let(XMakeDeclaredNames::declarationNameAround)
-        else -> XMakeDeclaredNames.declarationNameAround(element)
+        return (declarations + references).distinctBy { it.string }
     }
 }

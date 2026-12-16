@@ -14,7 +14,7 @@ import io.xmake.lang.xmake.script.modules.ModulePath
  * whose positional entries are static strings. Invalid means this read found no non-blank
  * static module path, not that Xmake rejects the value at runtime.
  */
-internal object PsiDescriptionAddImportsModulePathExtractor {
+internal object AddImportsModulePaths {
 
     fun extract(arg: PsiElement): List<Result> {
         val table = LuaStaticTableConstructors.table(arg)
@@ -30,8 +30,8 @@ internal object PsiDescriptionAddImportsModulePathExtractor {
             ?: return listOf(Result.Invalid(table))
 
         val entries = fieldList.children.mapNotNull { field ->
-            PsiTreeUtil.findChildOfType(field, LuaExpression::class.java)?.let { expression ->
-                if ("=" in field.text) {
+            PsiTreeUtil.getChildOfType(field, LuaExpression::class.java)?.let { expression ->
+                if (field.firstChild !== expression) {
                     Result.Invalid(field)
                 } else {
                     extractModulePath(expression) ?: Result.Invalid(field)

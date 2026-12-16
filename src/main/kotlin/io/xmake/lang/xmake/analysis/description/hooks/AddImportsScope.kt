@@ -1,7 +1,8 @@
 package io.xmake.lang.xmake.analysis.description.hooks
 
+
 import io.xmake.lang.lua.psi.LuaFunctionCall
-import io.xmake.lang.xmake.analysis.context.PsiDomainContextQuery
+import io.xmake.lang.xmake.analysis.context.domainState
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
@@ -11,7 +12,7 @@ import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
  * the root of the description reads target's. A null result does not establish that an Xmake
  * scope is illegal, unsupported, or absent.
  */
-internal object PsiDescriptionAddImportsOwnerScope {
+internal object AddImportsScope {
     private val supportedDomains = setOf(
         ConfigurationDomainType.TARGET,
         ConfigurationDomainType.OPTION,
@@ -23,7 +24,7 @@ internal object PsiDescriptionAddImportsOwnerScope {
         call: LuaFunctionCall,
         apiExists: (String) -> Boolean
     ): ConfigurationDomainType? {
-        val domainState = PsiDomainContextQuery.stateAt(call)
+        val domainState = call.domainState()
         val domainType = domainState.configurationType
         if (domainType == null) {
             if (domainState.domain != DomainKind.DESCRIPTION) {

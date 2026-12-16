@@ -5,13 +5,12 @@ import com.intellij.pom.PomTarget
 import com.intellij.psi.ManipulatableTarget
 import com.intellij.psi.PsiElement
 import com.intellij.util.Consumer
-import io.xmake.lang.xmake.analysis.description.project.XMakeDeclaredNames
+import io.xmake.lang.xmake.analysis.description.project.XMakeDeclarations
 
-/** Declares to the platform the name a declaring call writes, `target("core")`: the caret is on
- *  that name when the IDE renames it, though the content of a string is no named element. */
+/** Exposes the name string in calls such as `target("core")` as a rename target. */
 class XMakeDeclaredNameDeclarationSearcher : PomDeclarationSearcher() {
 
     override fun findDeclarationsAt(element: PsiElement, offsetInElement: Int, consumer: Consumer<in PomTarget>) {
-        XMakeDeclaredNames.declarationNameAround(element)?.let { consumer.consume(ManipulatableTarget(it)) }
+        XMakeDeclarations.declarationStringAt(element)?.let { consumer.consume(ManipulatableTarget(it)) }
     }
 }

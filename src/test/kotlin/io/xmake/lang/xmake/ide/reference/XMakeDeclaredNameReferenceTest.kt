@@ -10,6 +10,26 @@ import io.xmake.lang.lua.psi.LuaFunctionCall
  *  that declares it. */
 class XMakeDeclaredNameReferenceTest : XMakeTestCase() {
 
+    fun testQualifiedDependencyPrefersTheOriginalNameOverItsNamespaceRelativeNamesake() {
+        val reference = referenceIn(
+            """
+            namespace("p")
+                target("a::lib")
+                target_end()
+                target("app")
+                    add_deps("a::l<caret>ib")
+                target_end()
+            namespace_end()
+            target("a::lib")
+            target_end()
+            """,
+        )
+        val declaration = requireNotNull(reference.resolve())
+        assertEquals("a::lib", reference.canonicalText)
+        assertEquals(myFixture.file.text.lastIndexOf("\"a::lib\""), declaration.textRange.startOffset)
+        assertTrue(reference.isReferenceTo(declaration))
+    }
+
     fun testADependencyNameRefersToTheTargetThatDeclaresIt() {
         val reference = referenceIn(
             """
@@ -24,6 +44,47 @@ class XMakeDeclaredNameReferenceTest : XMakeTestCase() {
         assertEquals("core", reference.canonicalText)
         assertEquals("\"core\"", declaration(reference)?.text)
         assertEquals("target", declaringCall(reference)?.calleeName)
+    }
+
+    fun testAnOptionInTheThenBranchLeavesTheElseDependencyInTargetScope() {
+        val reference = referenceIn(
+            """
+            target("core")
+            target_end()
+            option("core")
+            option_end()
+            target("demo")
+                if flag then
+                    option("feature")
+                else
+                    add_deps("co<caret>re")
+                end
+            target_end()
+            """.trimIndent(),
+        )
+
+        assertEquals("\"core\"", declaration(reference)?.text)
+        assertEquals("target", declaringCall(reference)?.calleeName)
+    }
+
+    fun testAnElseDependencyAfterATrueElseifDoesNotResolve() {
+        configure(
+            """
+            target("core")
+            target_end()
+            target("demo")
+                if flag then
+                    set_kind("binary")
+                elseif true then
+                    set_kind("static")
+                else
+                    add_deps("co<caret>re")
+                end
+            target_end()
+            """,
+        )
+
+        assertNull(referenceAtCaret())
     }
 
     fun testTheReferenceCoversTheNameInsideTheQuotes() {
@@ -299,7 +360,9 @@ class XMakeDeclaredNameReferenceTest : XMakeTestCase() {
         configure(
             """
             local add_deps = function () end
-            add_deps("co<caret>re")
+            target("app")
+                add_deps("co<caret>re")
+            target_end()
             """.trimIndent(),
         )
 
@@ -320,7 +383,7 @@ class XMakeDeclaredNameReferenceTest : XMakeTestCase() {
 
     private var sources = 0
 
-    /** Each source sits in a directory of its own, so one is the project root of the next. */
+    /** Separate projects keep declarations from leaking between examples. */
     private fun referenceIn(code: String, included: Map<String, String> = emptyMap()): PsiReference {
         configure(code, included)
         return requireNotNull(referenceAtCaret()) { "No reference at the caret" }

@@ -17,7 +17,7 @@ class DescriptionIncludesLoadsTest : XMakeTestCase() {
 
     /** xmake evaluates every argument and loads what it gets, warning on a path no file matches
      *  and going on (`core/base/interpreter.lua`, `api_builtin_includes`). One argument the IDE
-     *  cannot expand therefore hides only itself. */
+     *  cannot expand therefore hides only itself, while remaining visible as unknown. */
     fun testAnArgumentThatNamesNothingHidesOnlyItself() {
         val first = myFixture.addFileToProject("mixed/first.lua", "return true").virtualFile
         val later = myFixture.addFileToProject("mixed/later.lua", "return true").virtualFile
@@ -28,9 +28,18 @@ class DescriptionIncludesLoadsTest : XMakeTestCase() {
 
         val loads = loadsOf(source)
 
-        assertEquals(listOf(0, 2), loads.map { it.argumentOrdinal })
-        assertEquals(listOf("first.lua", "later.lua"), loads.map { it.requestedSubpath })
-        assertEquals(listOf(listOf(first.path), listOf(later.path)), loads.map { it.files.map { f -> f.path } })
+        assertEquals(listOf(0, 1, 2), loads.map { it.argumentIndex })
+        assertEquals(listOf("first.lua", null, "later.lua"), loads.map { it.pathText })
+        assertEquals(
+            listOf(listOf(first.path), emptyList(), listOf(later.path)),
+            loads.map { it.files.map { f -> f.path } },
+        )
+        assertTrue(loads[0].outcome is IncludePathResolver.Outcome.Matched)
+        assertEquals(
+            IncludePathResolver.UnknownReason.DYNAMIC_ARGUMENT,
+            (loads[1].outcome as IncludePathResolver.Outcome.Unknown).reason,
+        )
+        assertTrue(loads[2].outcome is IncludePathResolver.Outcome.Matched)
     }
 
     fun testATableArgumentLoadsEachPositionalItem() {
@@ -40,8 +49,8 @@ class DescriptionIncludesLoadsTest : XMakeTestCase() {
 
         val loads = loadsOf(source)
 
-        assertEquals(listOf(0, 0), loads.map { it.argumentOrdinal })
-        assertEquals(listOf("first.lua", "second.lua"), loads.map { it.requestedSubpath })
+        assertEquals(listOf(0, 0), loads.map { it.argumentIndex })
+        assertEquals(listOf("first.lua", "second.lua"), loads.map { it.pathText })
         assertEquals(first.path, loads[0].files.single().path)
         assertEquals(second.path, loads[1].files.single().path)
     }
@@ -52,11 +61,12 @@ class DescriptionIncludesLoadsTest : XMakeTestCase() {
 
         val loads = loadsOf(source)
 
-        assertEquals(listOf("nested"), loads.map { it.requestedSubpath })
+        assertEquals(listOf("nested"), loads.map { it.pathText })
         assertEquals(listOf(nested.path), loads.single().files.map { it.path })
     }
 
-    fun testAMissingSubpathNamesNoLoadAndTheOthersStay() {
+    /** A missing literal file is a definite no-match, distinct from a missing parent directory. */
+    fun testAMissingFileInAnExistingDirectoryNamesNoLoad() {
         myFixture.addFileToProject("missing/first.lua", "return true")
         val source = configureProjectFile(
             "missing/xmake.lua",
@@ -65,14 +75,70 @@ class DescriptionIncludesLoadsTest : XMakeTestCase() {
 
         val loads = loadsOf(source)
 
-        assertEquals(listOf("first.lua"), loads.map { it.requestedSubpath })
-        assertEquals(listOf(1), loads.map { it.argumentOrdinal })
+        assertEquals(listOf(0, 1), loads.map { it.argumentIndex })
+        assertEquals(
+            IncludeFilePattern.NoMatchReason.NO_FILES,
+            (loads[0].outcome as IncludePathResolver.Outcome.NoMatch).reason,
+        )
+        assertTrue(loads[1].outcome is IncludePathResolver.Outcome.Matched)
+    }
+
+    /** A missing intermediate directory is another definite reason: it is not a wildcard the IDE
+     *  failed to expand. */
+    fun testAMissingIntermediateDirectoryIsReportedSeparately() {
+        val source = configureProjectFile("missing-dir/xmake.lua", "includes(\"absent/child\")")
+
+        val load = loadsOf(source).single()
+
+        assertEquals("absent/child", load.pathText)
+        assertEquals(
+            IncludeFilePattern.NoMatchReason.MISSING_DIRECTORY,
+            (load.outcome as IncludePathResolver.Outcome.NoMatch).reason,
+        )
+    }
+
+    /** A malformed wildcard is unknown, not a proof that xmake would load nothing. */
+    fun testAnInvalidWildcardIsUnknown() {
+        val source = configureProjectFile("invalid/xmake.lua", "includes(\"child?.lua\")")
+
+        val load = loadsOf(source).single()
+
+        assertEquals("child?.lua", load.pathText)
+        assertEquals(
+            IncludePathResolver.UnknownReason.INVALID_PATH,
+            (load.outcome as IncludePathResolver.Outcome.Unknown).reason,
+        )
+    }
+
+    /** The read budget is not silently treated as "nothing matches"; it is unknown. */
+    fun testAReadBudgetExceededIsUnknown() {
+        myFixture.addFileToProject("budget/child.lua", "return true")
+        val source = configureProjectFile("budget/xmake.lua", "includes(\"child*.lua\")")
+        val directory = source.virtualFile!!.parent
+
+        val result = IncludeFilePattern.filesIn(
+            project,
+            directory,
+            "child*.lua",
+            maxReadEntries = 0,
+        )
+
+        assertEquals(
+            IncludeFilePattern.UnknownReason.READ_LIMIT_EXCEEDED,
+            (result as IncludeFilePattern.Result.Unknown).reason,
+        )
     }
 
     fun testAPatternReachingItsOwnFileLeavesThatFileOut() {
         val source = configureProjectFile("self/xmake.lua", "includes(\"*.lua\")")
 
-        assertTrue(loadsOf(source).isEmpty())
+        val load = loadsOf(source).single()
+
+        assertEquals("*.lua", load.pathText)
+        assertEquals(
+            IncludeFilePattern.NoMatchReason.CALLER_FILE,
+            (load.outcome as IncludePathResolver.Outcome.NoMatch).reason,
+        )
     }
 
     /** `@builtin/<name>` loads `includes/<name>/xmake.lua` under the program directory. */
@@ -97,8 +163,8 @@ class DescriptionIncludesLoadsTest : XMakeTestCase() {
 
         val loads = loadsOf(source)
 
-        assertEquals(listOf(0, 1), loads.map { it.argumentOrdinal })
-        assertEquals(listOf("plugins", "more"), loads.map { it.requestedSubpath })
+        assertEquals(listOf(0, 1), loads.map { it.argumentIndex })
+        assertEquals(listOf("plugins", "more"), loads.map { it.pathText })
         assertEquals(
             listOf(listOf(alpha.path, beta.path), listOf(extra.path)),
             loads.map { load -> load.files.map { it.path } },
@@ -115,7 +181,27 @@ class DescriptionIncludesLoadsTest : XMakeTestCase() {
             """.trimIndent(),
         )
 
-        assertNull(loadsOfOrNull(source))
+        val calls = PsiTreeUtil.findChildrenOfType(source, LuaFunctionCall::class.java)
+        assertEquals(listOf("includes", "other"), calls.map { it.calleeName })
+        for (call in calls) {
+            assertNull(call.text, IncludePathResolver.resolve(call, source.virtualFile!!))
+        }
+    }
+
+    /** A cached argument answer stays stable, then VFS structure changes invalidate it. */
+    fun testACachedAnswerIsInvalidatedByANewMatchingFile() {
+        myFixture.addFileToProject("pattern/child-a.lua", "return true")
+        val source = configureProjectFile("pattern/xmake.lua", "includes(\"child*.lua\")")
+
+        val first = loadsOf(source)
+        assertEquals(1, first.single().files.size)
+        assertSame(first, loadsOf(source))
+        myFixture.addFileToProject("pattern/child-b.lua", "return true")
+
+        val second = loadsOf(source)
+
+        assertNotSame(first, second)
+        assertEquals(listOf("child-a.lua", "child-b.lua"), second.single().files.map { it.name })
     }
 
     fun testRequiresReadAccessAndPropagatesCancellation() {
@@ -124,7 +210,7 @@ class DescriptionIncludesLoadsTest : XMakeTestCase() {
         val call = requireNotNull(callNamed(source))
 
         val failure = AppExecutorUtil.getAppExecutorService().submit<Any> {
-            runCatching { DescriptionIncludesLoads.of(call, source.virtualFile!!) }
+            runCatching { IncludePathResolver.resolve(call, source.virtualFile!!) }
                 .exceptionOrNull() ?: "no failure"
         }.get(30, TimeUnit.SECONDS)
         assertTrue(failure.toString(), failure is Throwable)
@@ -135,7 +221,7 @@ class DescriptionIncludesLoadsTest : XMakeTestCase() {
             ProgressManager.getInstance().runProcess(
                 Computable {
                     indicator.cancel()
-                    DescriptionIncludesLoads.of(call, source.virtualFile!!)
+                    IncludePathResolver.resolve(call, source.virtualFile!!)
                 },
                 indicator,
             )
@@ -145,11 +231,8 @@ class DescriptionIncludesLoadsTest : XMakeTestCase() {
         assertTrue("loading must propagate cancellation", canceled)
     }
 
-    private fun loadsOf(source: PsiFile): List<DescriptionIncludesLoads.Load> =
-        requireNotNull(loadsOfOrNull(source))
-
-    private fun loadsOfOrNull(source: PsiFile): List<DescriptionIncludesLoads.Load>? =
-        callNamed(source)?.let { DescriptionIncludesLoads.of(it, source.virtualFile!!) }
+    private fun loadsOf(source: PsiFile): List<IncludePathResolver.PathResolution> =
+        requireNotNull(IncludePathResolver.resolve(requireNotNull(callNamed(source)), source.virtualFile!!))
 
     private fun configureProjectFile(path: String, text: String): PsiFile {
         val file = myFixture.addFileToProject(path, text)

@@ -52,11 +52,19 @@ class PsiDescriptionPolicyNameExtractorTest : XMakeTestCase() {
         )
         assertFalse(PsiDescriptionPolicyNameExtractor.isFirstPolicyNameArgument(policyString("other('name')")))
 
-        val noArgumentFile = configureXMakeLua("set_policy()")
-        assertTrue(PsiTreeUtil.findChildrenOfType(noArgumentFile, LuaString::class.java).isEmpty())
+        for (code in listOf("set_policy()", "set_policy(name, true)")) {
+            val callee = identifierAtCaret(code.replace("set_policy", "set_<caret>policy"))
+            assertTrue(PsiTreeUtil.findChildrenOfType(myFixture.file, LuaString::class.java).isEmpty())
+            assertNull(PsiDescriptionPolicyNameExtractor.staticPolicyName(callee))
+        }
+    }
 
-        val dynamicFile = configureXMakeLua("set_policy(name, true)")
-        assertTrue(PsiTreeUtil.findChildrenOfType(dynamicFile, LuaString::class.java).isEmpty())
+    fun testStringInsideADynamicArgumentIsNotAStaticPolicyName() {
+        for (code in listOf("set_policy(prefix .. 'part', true)", "set_policy({'part'}, true)")) {
+            val part = policyString(code)
+            assertFalse(code, PsiDescriptionPolicyNameExtractor.isFirstPolicyNameArgument(part))
+            assertNull(code, PsiDescriptionPolicyNameExtractor.staticPolicyName(part))
+        }
     }
 
     fun testRejectsLexicallyShadowedCalls() {

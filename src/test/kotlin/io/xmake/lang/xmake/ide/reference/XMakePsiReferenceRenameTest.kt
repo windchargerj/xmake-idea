@@ -5,14 +5,11 @@ import com.intellij.psi.PsiNameIdentifierOwner
 import com.intellij.psi.PsiReference
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.util.IncorrectOperationException
-import com.intellij.util.ProcessingContext
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaDeclarationOwners
 import io.xmake.lang.lua.psi.LuaIdentifier
 
 class XMakePsiReferenceRenameTest : XMakeTestCase() {
-
-    private val provider = XMakeReferenceProvider()
 
     fun testLocalVariableReferenceCanBeRenamed() {
         val reference = configureAndFindReference(
@@ -190,11 +187,9 @@ class XMakePsiReferenceRenameTest : XMakeTestCase() {
     }
 
     private fun configureAndFindReference(code: String): PsiReference {
-        var result: PsiReference? = null
-        this.code { code }.editor {
-            val identifier = identifierAtCaret()
-            result = provider.getReferencesByElement(identifier, ProcessingContext()).single()
-        }
-        return requireNotNull(result)
+        configureXMakeLua(code)
+        val reference = requireNotNull(myFixture.file.findReferenceAt(myFixture.caretOffset))
+        assertSame(identifierAtCaret(), reference.element)
+        return reference
     }
 }

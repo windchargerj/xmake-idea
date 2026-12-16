@@ -17,33 +17,78 @@ import io.xmake.lang.xmake.catalog.XMAKE_LUA_FILE_NAME
  * of names. `@builtin/` names the `includes` directory of the xmake installation, the one the
  * module search reads.
  *
- * The files come sorted by path. An empty list means nothing matches, of which xmake warns and
- * then loads the rest. Null marks a path the IDE does not follow: one it cannot place, outside
- * the project directory or the xmake installation, or one with `?`, `[`, `]` or `|`. To xmake
- * `?` is no wildcard, and `|` separates exclusions (`core/base/os.lua`, `os.match`) whose
- * matching the IDE has not established.
+ * The result keeps "none matched" separate from "the IDE cannot decide". A missing directory or
+ * literal file is a definite [Result.NoMatch]. A malformed, unplaceable or too-large pattern is
+ * [Result.Unknown].
  */
 internal object IncludeFilePattern {
 
+    /** The files one path names, when the path is decidable. */
+    internal sealed interface Result {
+        data class Matched(val files: List<VirtualFile>) : Result
+
+        data class NoMatch(val reason: NoMatchReason) : Result
+
+        data class Unknown(val reason: UnknownReason) : Result
+    }
+
+    internal enum class NoMatchReason {
+        /** A directory on the path does not exist. */
+        MISSING_DIRECTORY,
+
+        /** The path exists far enough to match, but names no file the IDE would load. */
+        NO_FILES,
+
+        /** A match is the file that writes the include; the IDE excludes it to keep the walk finite. */
+        CALLER_FILE,
+    }
+
+    internal enum class UnknownReason {
+        /** The path is blank or uses a wildcard form the IDE has not established. */
+        INVALID_PATH,
+
+        /** The path points outside the caller directory and the builtin includes directory. */
+        UNPLACEABLE_PATH,
+
+        /** The builtin installation's includes directory cannot be found. */
+        BUILTIN_INCLUDES_UNAVAILABLE,
+
+        /** Reading all reachable directory entries would exceed the editor's walk budget. */
+        READ_LIMIT_EXCEEDED,
+    }
+
     private const val BUILTIN_PREFIX = "@builtin/"
 
-    /** A wildcard that reads more entries than this is not followed: xmake reads as many, and
-     *  the IDE has an editor to serve. */
-    private const val MAX_READ_ENTRIES = 100_000
+    /** Bound directory reads during editor queries, including recursive wildcards. */
+    private const val DEFAULT_MAX_READ_ENTRIES = 100_000
 
     private val REPEATED_SEPARATOR = Regex("/+")
 
-    fun filesIn(project: Project, directory: VirtualFile, path: String): List<VirtualFile>? {
+    fun filesIn(project: Project, directory: VirtualFile, path: String): Result =
+        filesIn(project, directory, path, DEFAULT_MAX_READ_ENTRIES)
+
+    /** [maxReadEntries] is an injection point for the read-budget test; production callers keep
+     *  the editor-sized default. */
+    internal fun filesIn(
+        project: Project,
+        directory: VirtualFile,
+        path: String,
+        maxReadEntries: Int,
+    ): Result {
+        require(maxReadEntries >= 0) { "maxReadEntries must not be negative" }
         ProgressManager.checkCanceled()
-        if (path.isBlank() || path.any { it in "?[]|" }) return null
+        if (path.isBlank() || path.any { it in "?[]|" }) {
+            return Result.Unknown(UnknownReason.INVALID_PATH)
+        }
         if (path.startsWith(BUILTIN_PREFIX)) {
-            val includes = xmakeIncludesDirectory(project) ?: return null
-            return filesUnder(includes, path.removePrefix(BUILTIN_PREFIX))
+            val includes = xmakeIncludesDirectory(project)
+                ?: return Result.Unknown(UnknownReason.BUILTIN_INCLUDES_UNAVAILABLE)
+            return filesUnder(includes, path.removePrefix(BUILTIN_PREFIX), maxReadEntries)
         }
         if (path.startsWith('@') || ':' in path || path.startsWith('/') || path.startsWith('\\') || "{rootdir}" in path) {
-            return null
+            return Result.Unknown(UnknownReason.UNPLACEABLE_PATH)
         }
-        return filesUnder(directory, path)
+        return filesUnder(directory, path, maxReadEntries)
     }
 
     private fun xmakeIncludesDirectory(project: Project): VirtualFile? =
@@ -51,42 +96,62 @@ internal object IncludeFilePattern {
             ?.let(ModuleFileFinder::findFile)
             ?.takeIf { it.isValid && it.isDirectory }
 
-    private fun filesUnder(base: VirtualFile, path: String): List<VirtualFile>? {
-        var target = path.replace('\\', '/').replace(REPEATED_SEPARATOR, "/")
-        if (target.startsWith("./")) target = target.substring(2)
-        if (target.isBlank()) return null
+    private fun filesUnder(base: VirtualFile, path: String, maxReadEntries: Int): Result {
+        val target = path.replace('\\', '/').replace(REPEATED_SEPARATOR, "/").removePrefix("./")
+        if (target.isBlank()) return Result.Unknown(UnknownReason.INVALID_PATH)
         val requested = if (target.endsWith(".lua")) target else "${target.trimEnd('/')}/${XMAKE_LUA_FILE_NAME}"
         val firstWildcard = requested.indexOf('*')
         if (firstWildcard < 0) {
-            return listOfNotNull(base.findFileByRelativePath(requested)?.takeIf { it.isValid && !it.isDirectory })
+            return literalFile(base, requested)
         }
-        return matched(base, requested, firstWildcard)
+        return matched(base, requested, firstWildcard, maxReadEntries)
+    }
+
+    /** A literal path either reaches a loadable file, misses after an existing parent, or misses
+     *  because an intermediate directory is absent. */
+    private fun literalFile(base: VirtualFile, requested: String): Result {
+        val target = base.findFileByRelativePath(requested)
+        if (target == null) {
+            val parentPath = requested.substringBeforeLast('/', "")
+            val parent = if (parentPath.isEmpty()) base else base.findFileByRelativePath(parentPath)
+            if (parent?.isValid != true || !parent.isDirectory) {
+                return Result.NoMatch(NoMatchReason.MISSING_DIRECTORY)
+            }
+            return Result.NoMatch(NoMatchReason.NO_FILES)
+        }
+        if (!target.isValid || target.isDirectory) return Result.NoMatch(NoMatchReason.NO_FILES)
+        return Result.Matched(listOf(target))
     }
 
     /** xmake reads the directory the first wildcard is in, as deep as the wildcards can reach,
      *  and keeps the files whose whole path the pattern covers. */
-    private fun matched(base: VirtualFile, pattern: String, firstWildcard: Int): List<VirtualFile>? {
+    private fun matched(base: VirtualFile, pattern: String, firstWildcard: Int, maxReadEntries: Int): Result {
         val rootPath = pattern.substring(0, firstWildcard).substringBeforeLast('/', "")
-        val root = if (rootPath.isEmpty()) base else base.findFileByRelativePath(rootPath) ?: return emptyList()
-        if (!root.isValid || !root.isDirectory) return emptyList()
+        val root = if (rootPath.isEmpty()) base else base.findFileByRelativePath(rootPath)
+        if (root?.isValid != true || !root.isDirectory) {
+            return Result.NoMatch(NoMatchReason.MISSING_DIRECTORY)
+        }
         val directoryDepth = if ("**" in pattern) Int.MAX_VALUE else pattern.substring(firstWildcard).count { it == '/' }
         val covers = Regex(
             pattern.translated(),
             if (base.fileSystem.isCaseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE),
         )
-        return PatternSearch(covers, directoryDepth, root, rootPath).files()
+        val found = PatternSearch(covers, directoryDepth, root, rootPath, maxReadEntries).files()
+            ?: return Result.Unknown(UnknownReason.READ_LIMIT_EXCEEDED)
+        return if (found.isEmpty()) Result.NoMatch(NoMatchReason.NO_FILES) else Result.Matched(found)
     }
 
     /** The directory walk of one wildcard pattern: it reads the directories its wildcards can
-     *  reach, keeps the files the pattern covers, and follows at most [MAX_READ_ENTRIES]
+     *  reach, keeps the files the pattern covers, and follows at most [maxReadEntries]
      *  entries. */
     private class PatternSearch(
         private val covers: Regex,
         private val directoryDepth: Int,
         private val root: VirtualFile,
         private val rootPath: String,
+        private val maxReadEntries: Int,
     ) {
-        private val read = ReadCount()
+        private var entriesRead = 0
         private val found = mutableListOf<VirtualFile>()
 
         /** The files the pattern covers, sorted by path; null when the read limit is passed. */
@@ -97,8 +162,8 @@ internal object IncludeFilePattern {
         private fun collect(directory: VirtualFile, directoryPath: String, depth: Int): Boolean {
             ProgressManager.checkCanceled()
             val children = directory.children
-            read.count += children.size
-            if (read.count > MAX_READ_ENTRIES) return false
+            entriesRead += children.size
+            if (entriesRead > maxReadEntries) return false
             children.forEach { child ->
                 val path = if (directoryPath.isEmpty()) child.name else "$directoryPath/${child.name}"
                 if (child.isDirectory) {
@@ -131,9 +196,5 @@ internal object IncludeFilePattern {
                 }
             }
         }
-    }
-
-    private class ReadCount {
-        var count = 0
     }
 }

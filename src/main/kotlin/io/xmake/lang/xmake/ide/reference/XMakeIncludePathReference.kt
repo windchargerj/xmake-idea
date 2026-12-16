@@ -8,7 +8,7 @@ import com.intellij.util.IncorrectOperationException
 import io.xmake.lang.lua.psi.LuaString
 
 /** A path of `includes(...)`: one reference to every file xmake loads for it. */
-internal class XMakeIncludePsiReference(
+internal class XMakeIncludePathReference(
     element: PsiElement,
     string: LuaString
 ) : XMakeStringPsiReference(element, string), PsiPolyVariantReference {
@@ -55,5 +55,5 @@ internal class XMakeIncludePsiReference(
 private class IncludeTarget(private val target: PsiElement) : ResolveResult {
     override fun getElement(): PsiElement = target
 
-    override fun isValidResult(): Boolean = true
+    override fun isValidResult(): Boolean = target.isValid
 }

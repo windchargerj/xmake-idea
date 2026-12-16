@@ -8,7 +8,7 @@ import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.xmake.lang.lua.psi.LuaDeclarationOwners
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaIdentifierRoles
-import io.xmake.lang.xmake.analysis.query.reference.IdentifierReferenceDeclarationResolution
+import io.xmake.lang.xmake.analysis.query.reference.ReferenceTarget
 import io.xmake.lang.xmake.analysis.query.reference.IdentifierReferenceSemantics
 import io.xmake.lang.xmake.ide.navigation.XMakeApiDeclarationService
 import io.xmake.lang.xmake.ide.navigation.XMakeSyntheticApiDeclaration
@@ -24,29 +24,29 @@ internal object ReferenceDeclarationResolver {
         val file = identifier.containingFile ?: return null
         if (!file.isValid || file.project !== project) return null
 
-        if (identifier.isDeclarationIdentifier()) {
+        if (LuaIdentifierRoles.isDeclarationName(identifier)) {
             return LuaDeclarationOwners.physical(identifier).validFor(project)
         }
 
         if (
             !referenceSemantics.isReferenceCandidate &&
-            referenceSemantics.declaration == null
+            referenceSemantics.target == null
         ) {
             return null
         }
 
-        return resolveDeclaration(identifier, referenceSemantics.declaration)
+        return resolveDeclaration(identifier, referenceSemantics.target)
             .validFor(project)
     }
 
     private fun resolveDeclaration(
         identifier: LuaIdentifier,
-        resolution: IdentifierReferenceDeclarationResolution?
+        resolution: ReferenceTarget?
     ): PsiElement? {
         return when (resolution) {
-            is IdentifierReferenceDeclarationResolution.Element -> declarationTarget(resolution.element)
-            is IdentifierReferenceDeclarationResolution.Api ->
-                resolution.virtualElement?.let(::declarationTarget)
+            is ReferenceTarget.Declaration -> declarationTarget(resolution.element)
+            is ReferenceTarget.Api ->
+                resolution.importedDeclaration?.let(::declarationTarget)
                     ?: identifier.project.service<XMakeApiDeclarationService>().syntheticDeclaration(resolution.api)
 
             null -> null
@@ -74,8 +74,3 @@ internal object ReferenceDeclarationResolver {
             synthetic.project.service<XMakeApiDeclarationService>().syntheticApiFullName(synthetic)
         }
 }
-
-private fun LuaIdentifier.isDeclarationIdentifier(): Boolean =
-    LuaIdentifierRoles.isLabel(this) ||
-            LuaIdentifierRoles.isDeclaration(this) ||
-            LuaIdentifierRoles.isFunctionDeclarationName(this)

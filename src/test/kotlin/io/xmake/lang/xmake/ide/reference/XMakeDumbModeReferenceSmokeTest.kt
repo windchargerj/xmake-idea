@@ -4,11 +4,8 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.DumbService
 import com.intellij.psi.PsiNameIdentifierOwner
 import com.intellij.psi.PsiReference
-import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.DumbModeTestUtils
-import com.intellij.util.ProcessingContext
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.lua.psi.LuaIdentifier
 
 /**
  * Smoke tests that verify reference resolution does not NPE or silently fail during dumb mode.
@@ -17,8 +14,6 @@ import io.xmake.lang.lua.psi.LuaIdentifier
  * returns non-null resolve targets for local declarations and imported module members.
  */
 class XMakeDumbModeReferenceSmokeTest : XMakeTestCase() {
-
-    private val provider = XMakeReferenceProvider()
 
     private fun runInDumbModeOnEdt(block: () -> Unit) {
         DumbModeTestUtils.runInDumbModeSynchronously(project) {
@@ -86,22 +81,11 @@ class XMakeDumbModeReferenceSmokeTest : XMakeTestCase() {
     }
 
     private fun findReferenceAtCaret(expectedName: String): PsiReference {
-        val caretOffset = myFixture.caretOffset
-        val identifier = PsiTreeUtil.findChildrenOfType(myFixture.file, LuaIdentifier::class.java)
-            .asSequence()
-            .filter { it.text == expectedName }
-            .minByOrNull { candidate ->
-                when {
-                    caretOffset in candidate.textRange.startOffset..candidate.textRange.endOffset -> 0
-                    caretOffset < candidate.textRange.startOffset -> candidate.textRange.startOffset - caretOffset
-                    else -> caretOffset - candidate.textRange.endOffset
-                }
-            }
-        val reference = identifier?.let {
-            provider.getReferencesByElement(it, ProcessingContext()).firstOrNull()
-        }
-        return requireNotNull(reference) {
+        val reference = requireNotNull(myFixture.file.findReferenceAt(myFixture.caretOffset)) {
             "Reference '$expectedName' not found at caret"
         }
+        assertEquals(expectedName, reference.canonicalText)
+        assertSame(myFixture.file.findElementAt(myFixture.caretOffset), reference.element)
+        return reference
     }
 }

@@ -1,9 +1,10 @@
 package io.xmake.lang.xmake.ide.reference
 
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.util.concurrency.AppExecutorUtil
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.query.reference.IdentifierReferenceDeclarationResolution
+import io.xmake.lang.xmake.analysis.query.reference.ReferenceTarget
 import io.xmake.lang.xmake.analysis.query.reference.IdentifierReferenceQuery
 import io.xmake.lang.xmake.ide.navigation.XMakeApiDeclarationService
 import java.util.concurrent.TimeUnit
@@ -21,25 +22,27 @@ class XMakePsiReferenceResolveTest : XMakeTestCase() {
 
     fun testDeclarationResolutionRequiresCallerReadAccess() {
         val identifier = identifierAtCaret("local value = 1\nlocal copy = val<caret>ue")
-        val failure = AppExecutorUtil.getAppExecutorService().submit<Any> {
-            runCatching { IdentifierReferenceQuery.declarationResolution(identifier) }.exceptionOrNull()
-                ?: "no failure"
-        }.get(30, TimeUnit.SECONDS)
-
-        assertNotNull(failure)
-        assertTrue(failure.toString(), failure is AssertionError)
+        assertNotNull(IdentifierReferenceQuery.resolve(identifier))
+        assertRequiresReadAccess { IdentifierReferenceQuery.resolve(identifier) }
     }
 
     fun testReferenceProjectionOverloadRequiresCallerReadAccess() {
         val identifier = identifierAtCaret("local value = 1\nlocal copy = val<caret>ue")
         val semantics = IdentifierReferenceQuery.semantics(identifier)
-        val failure = AppExecutorUtil.getAppExecutorService().submit<Any> {
-            runCatching { ReferenceDeclarationResolver.resolve(identifier, semantics) }.exceptionOrNull()
-                ?: "no failure"
-        }.get(30, TimeUnit.SECONDS)
+        assertNotNull(ReferenceDeclarationResolver.resolve(identifier, semantics))
+        assertRequiresReadAccess { ReferenceDeclarationResolver.resolve(identifier, semantics) }
+    }
 
-        assertNotNull(failure)
-        assertTrue(failure.toString(), failure is AssertionError)
+    private fun assertRequiresReadAccess(action: () -> Unit) {
+        val failure = AppExecutorUtil.getAppExecutorService().submit<Throwable> {
+            check(!ApplicationManager.getApplication().isReadAccessAllowed)
+            runCatching(action).exceptionOrNull() ?: error("Expected a read-access failure")
+        }.get(30, TimeUnit.SECONDS)
+        assertTrue("Expected a read-access assertion, got $failure", failure is AssertionError)
+        assertTrue(
+            failure.toString(),
+            generateSequence(failure) { it.cause }.any { "Read access" in it.message.orEmpty() },
+        )
     }
 
     fun testReferenceProjectionRejectsIdentifierInvalidatedByReparse() {
@@ -162,11 +165,11 @@ class XMakePsiReferenceResolveTest : XMakeTestCase() {
             """
         }.reference {
             val identifier = caretElement() as LuaIdentifier
-            val referenceResolution = IdentifierReferenceQuery.declarationResolution(identifier)
-                as? IdentifierReferenceDeclarationResolution.Api
+            val referenceResolution = IdentifierReferenceQuery.resolve(identifier)
+                as? ReferenceTarget.Api
 
             assertNotNull(referenceResolution)
-            val projectedDeclaration = requireNotNull(referenceResolution?.virtualElement)
+            val projectedDeclaration = requireNotNull(referenceResolution?.importedDeclaration)
             assertTrue(projectedDeclaration.text.contains("greet"))
             assertEquals("reference_projection.lua", projectedDeclaration.containingFile?.name)
 

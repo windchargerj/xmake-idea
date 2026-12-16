@@ -19,7 +19,7 @@ class XMakeReferenceContributor : PsiReferenceContributor() {
             xmakeElement,
             XMakeStringReferenceProvider(
                 XMakeIncludeReferenceResolver::isReferenceCandidate,
-                ::XMakeIncludePsiReference,
+                ::XMakeIncludePathReference,
             )
         )
         registrar.registerReferenceProvider(
@@ -32,8 +32,8 @@ class XMakeReferenceContributor : PsiReferenceContributor() {
         registrar.registerReferenceProvider(
             xmakeElement,
             XMakeStringReferenceProvider(
-                XMakeDeclaredNameReferenceResolver::isReferenceCandidate,
-                ::XMakeDeclaredNamePsiReference,
+                XMakeDeclarationReferenceResolver::isReferenceCandidate,
+                ::XMakeDeclarationReference,
             )
         )
     }

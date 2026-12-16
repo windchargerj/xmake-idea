@@ -13,11 +13,11 @@ class PsiDescriptionAddImportsModulePathExtractorTest : XMakeTestCase() {
     fun testExtractsExactSingleAndDoubleQuotedModulePaths() {
         assertEquals(
             listOf(valid("Core.Base=Json")),
-            PsiDescriptionAddImportsModulePathExtractor.extract(argument("add_imports(\"Core.Base=Json\")")),
+            AddImportsModulePaths.extract(argument("add_imports(\"Core.Base=Json\")")),
         )
         assertEquals(
             listOf(valid("core.base.option")),
-            PsiDescriptionAddImportsModulePathExtractor.extract(argument("add_imports('core.base.option')")),
+            AddImportsModulePaths.extract(argument("add_imports('core.base.option')")),
         )
     }
 
@@ -27,27 +27,28 @@ class PsiDescriptionAddImportsModulePathExtractorTest : XMakeTestCase() {
         )
         val fields = arrayFields(argument)
 
-        val results = PsiDescriptionAddImportsModulePathExtractor.extract(argument)
+        val results = AddImportsModulePaths.extract(argument)
 
         assertEquals(5, results.size)
         assertEquals(valid("Core.A"), results[0])
-        assertSame(fields[1], (results[1] as PsiDescriptionAddImportsModulePathExtractor.Result.Invalid).element)
+        assertSame(fields[1], (results[1] as AddImportsModulePaths.Result.Invalid).element)
         assertEquals(valid("Core.A"), results[2])
-        assertSame(fields[3], (results[3] as PsiDescriptionAddImportsModulePathExtractor.Result.Invalid).element)
+        assertSame(fields[3], (results[3] as AddImportsModulePaths.Result.Invalid).element)
         assertEquals(valid("core.a"), results[4])
     }
 
-    fun testKeepsTextEqualsHeuristicAndKeyedFieldsInvalid() {
+    fun testEqualsInsideAStringIsPositionalAndKeyedFieldsRemainInvalid() {
         val argument = argument("add_imports({\"a=b\", name = \"module\", [1] = \"other\"})")
         val fields = arrayFields(argument)
 
-        val results = PsiDescriptionAddImportsModulePathExtractor.extract(argument)
+        val results = AddImportsModulePaths.extract(argument)
 
         assertEquals(3, results.size)
-        results.forEachIndexed { index, result ->
+        assertEquals(valid("a=b"), results[0])
+        for (index in 1..2) {
             assertSame(
                 fields[index],
-                (result as PsiDescriptionAddImportsModulePathExtractor.Result.Invalid).element,
+                (results[index] as AddImportsModulePaths.Result.Invalid).element,
             )
         }
     }
@@ -59,11 +60,11 @@ class PsiDescriptionAddImportsModulePathExtractorTest : XMakeTestCase() {
             "add_imports(true)",
         ).forEach { code ->
             val argument = argument(code)
-            val result = PsiDescriptionAddImportsModulePathExtractor.extract(argument).single()
+            val result = AddImportsModulePaths.extract(argument).single()
 
             assertSame(
                 argument,
-                (result as PsiDescriptionAddImportsModulePathExtractor.Result.Invalid).element,
+                (result as AddImportsModulePaths.Result.Invalid).element,
             )
         }
     }
@@ -73,17 +74,17 @@ class PsiDescriptionAddImportsModulePathExtractorTest : XMakeTestCase() {
         val emptyTable = requireNotNull(
             PsiTreeUtil.findChildOfType(emptyTableArgument, LuaTableConstructor::class.java),
         )
-        val emptyResult = PsiDescriptionAddImportsModulePathExtractor.extract(emptyTableArgument).single()
+        val emptyResult = AddImportsModulePaths.extract(emptyTableArgument).single()
         assertSame(
             emptyTable,
-            (emptyResult as PsiDescriptionAddImportsModulePathExtractor.Result.Invalid).element,
+            (emptyResult as AddImportsModulePaths.Result.Invalid).element,
         )
 
         val dynamicArgument = argument("add_imports(({\"core.base.json\"}).modules)")
-        val dynamicResult = PsiDescriptionAddImportsModulePathExtractor.extract(dynamicArgument).single()
+        val dynamicResult = AddImportsModulePaths.extract(dynamicArgument).single()
         assertSame(
             dynamicArgument,
-            (dynamicResult as PsiDescriptionAddImportsModulePathExtractor.Result.Invalid).element,
+            (dynamicResult as AddImportsModulePaths.Result.Invalid).element,
         )
     }
 
@@ -102,7 +103,7 @@ class PsiDescriptionAddImportsModulePathExtractorTest : XMakeTestCase() {
     }
 
     private fun valid(modulePath: String) =
-        PsiDescriptionAddImportsModulePathExtractor.Result.Valid(
+        AddImportsModulePaths.Result.Valid(
             io.xmake.lang.xmake.script.modules.ModulePath(modulePath),
         )
 }

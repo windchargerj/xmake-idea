@@ -1,5 +1,6 @@
 package io.xmake.lang.xmake.ide.reference
 
+import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
 import com.intellij.psi.PsiFile
@@ -58,15 +59,7 @@ class XMakeIncludeReferenceTest : XMakeTestCase() {
         configureSource("refs/xmake.lua", "includes(\"se<caret>\")")
 
         val reference = requireNotNull(myFixture.file.findReferenceAt(myFixture.caretOffset))
-        val variantNames = mutableListOf<String>()
-        for (variant in reference.variants) {
-            variantNames.add(variant.toString())
-        }
-
-        assertTrue(
-            "expected sibling variants for typed prefix, got $variantNames",
-            variantNames.contains("second.lua"),
-        )
+        assertEquals(listOf("nested/", "second.lua"), reference.variants.toList())
     }
 
     fun testMissingAndUnsupportedStaticPathsDoNotResolve() {
@@ -119,12 +112,40 @@ class XMakeIncludeReferenceTest : XMakeTestCase() {
     /** `?` is no wildcard to xmake, and `|` separates exclusions whose matching the IDE has not
      *  established; it follows neither. */
     fun testQuestionMarkAndExclusionPatternsDoNotResolve() {
-        myFixture.addFileToProject("marks/src/a/xmake.lua", "target('a')")
-        listOf("src/?/xmake.lua", "src/*/xmake.lua|src/a/**").forEachIndexed { index, path ->
-            configureSource("marks/$index/xmake.lua", "includes(\"$path\")")
-
-            assertNull("path=$path", referenceOfTheOnlyString().resolve())
+        val target = myFixture.addFileToProject("marks/src/a/xmake.lua", "target('a')")
+        val paths = listOf("src/*/xmake.lua", "src/?/xmake.lua", "src/*/xmake.lua|src/other/**")
+        configureSource("marks/xmake.lua", paths.joinToString("\n") { "includes(\"$it\")" })
+        for ((index, path) in paths.withIndex()) {
+            val offset = myFixture.file.text.indexOf("\"$path\"") + 1
+            val reference = requireNotNull(myFixture.file.findReferenceAt(offset))
+            assertEquals(path, reference.canonicalText)
+            val expected = if (index == 0) listOf(target.virtualFile.url) else emptyList()
+            assertEquals(path, expected, resolvedUrls(reference))
+            if (index != 0) assertNull(path, reference.resolve())
         }
+    }
+
+    fun testIncludeTracksFileCreationAndDeletionWithoutEditingTheSource() {
+        configureSource("refresh/xmake.lua", """includes("ch<caret>ild.lua")""")
+        val reference = requireNotNull(referenceAtCaret() as? PsiPolyVariantReference)
+        assertNull(reference.resolve())
+        val child = myFixture.addFileToProject("refresh/child.lua", "return true")
+        val result = reference.multiResolve(false).single()
+        assertTrue(result.isValidResult)
+        assertEquals(child, result.element)
+        assertTrue(reference.isReferenceTo(child))
+        WriteCommandAction.runWriteCommandAction(project) { child.delete() }
+        assertFalse(result.isValidResult)
+        assertNull(reference.resolve())
+        assertTrue(reference.multiResolve(false).isEmpty())
+    }
+
+    fun testOnlyThePositionalPathOwnsAReferenceEvenWhenAFieldRepeatsIt() {
+        val child = myFixture.addFileToProject("paths/a.lua", "return true")
+        configureSource("paths/xmake.lua", """includes({"a.<caret>lua", ["a.lua"] = "a.lua"})""")
+        assertEquals(child.virtualFile.url, resolvedFileUrl())
+        val strings = PsiTreeUtil.findChildrenOfType(myFixture.file, LuaString::class.java).sortedBy { it.textOffset }
+        assertEquals(listOf(1, 0, 0), strings.map { it.firstChild.references.size })
     }
 
     /** xmake's `add_subdirs` and `add_subfiles` load what `includes` loads, with a deprecation
@@ -219,7 +240,7 @@ class XMakeIncludeReferenceTest : XMakeTestCase() {
             val firstResolved = requireNotNull(resolvedFile())
             assertEquals(ModuleSearchFilesystemPaths.normalizePath(firstXpack.path), firstResolved.virtualFile?.path)
             assertTrue(
-                DescriptionFiles.of(source).any { it.source.path == ModuleSearchFilesystemPaths.normalizePath(firstXpack.path) },
+                DescriptionFiles.of(source).any { it.virtualFile.path == ModuleSearchFilesystemPaths.normalizePath(firstXpack.path) },
             )
 
             publishXMakeApis(
@@ -234,7 +255,7 @@ class XMakeIncludeReferenceTest : XMakeTestCase() {
             val secondResolved = requireNotNull(resolvedFile())
             assertEquals(ModuleSearchFilesystemPaths.normalizePath(secondXpack.path), secondResolved.virtualFile?.path)
             assertTrue(
-                DescriptionFiles.of(source).any { it.source.path == ModuleSearchFilesystemPaths.normalizePath(secondXpack.path) },
+                DescriptionFiles.of(source).any { it.virtualFile.path == ModuleSearchFilesystemPaths.normalizePath(secondXpack.path) },
             )
 
             // An empty mapped layout (such as SSH) stays silent instead of falling back to the host installation.

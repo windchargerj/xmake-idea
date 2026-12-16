@@ -22,7 +22,7 @@ class DescriptionIncludesCallObservationTest : XMakeTestCase() {
             """.trimIndent(),
         )
 
-        val result = DescriptionIncludesCallObserver.observe(
+        val result = IncludeCallParser.parse(
             callNamed(file),
             FileIdentity("description.lua"),
         )
@@ -30,62 +30,59 @@ class DescriptionIncludesCallObservationTest : XMakeTestCase() {
         val observed = requireNotNull(result)
         assertEquals(
             listOf(
-                DescriptionIncludesArgumentKnowledge.ExactString("one"),
-                DescriptionIncludesArgumentKnowledge.TableLiteral(
+                IncludeArgument.ExactString("one"),
+                IncludeArgument.TableLiteral(
                     "{\"two\", rootdir = name}",
-                    strings = listOf("two"),
+                    positionalPaths = listOf("two"),
                 ),
-                DescriptionIncludesArgumentKnowledge.Dynamic("dynamic"),
+                IncludeArgument.Dynamic("dynamic"),
             ),
-            (observed.arguments as DescriptionIncludesArgumentListKnowledge.Complete).arguments,
+            (observed.arguments as IncludeArguments.Complete).values,
         )
     }
 
     fun testTableArgumentReportsItsPositionalStringsOnlyWhenAllAreExact() {
-        fun tableOf(text: String): DescriptionIncludesArgumentKnowledge.TableLiteral {
+        fun tableOf(text: String): IncludeArgument.TableLiteral {
             val file = configureXMakeLua("includes($text)")
             val observed = requireNotNull(
-                DescriptionIncludesCallObserver.observe(callNamed(file), FileIdentity("description.lua"))
+                IncludeCallParser.parse(callNamed(file), FileIdentity("description.lua"))
             )
             val arguments =
-                observed.arguments as DescriptionIncludesArgumentListKnowledge.Complete
-            return arguments.arguments.single() as DescriptionIncludesArgumentKnowledge.TableLiteral
+                observed.arguments as IncludeArguments.Complete
+            return arguments.values.single() as IncludeArgument.TableLiteral
         }
 
-        assertEquals(listOf("a/b.lua", "c.lua"), tableOf("""{"a/b.lua", "c.lua"}""").strings)
-        assertNull("a positional name is no path", tableOf("""{"a.lua", name}""").strings)
-        assertNull("a keyed item is not positional", tableOf("""{"a.lua", [1] = "b.lua"}""").strings)
-        assertEquals(listOf("a.lua"), tableOf("""{"a.lua", rootdir = name}""").strings)
+        assertEquals(listOf("a/b.lua", "c.lua"), tableOf("""{"a/b.lua", "c.lua"}""").positionalPaths)
+        assertNull("a positional name is no path", tableOf("""{"a.lua", name}""").positionalPaths)
+        assertNull("a keyed item is not positional", tableOf("""{"a.lua", [1] = "b.lua"}""").positionalPaths)
+        assertEquals(listOf("a.lua"), tableOf("""{"a.lua", rootdir = name}""").positionalPaths)
     }
 
     fun testStableEmptyCallIsCompleteEmptyArgumentObservation() {
         val file = configureXMakeLua("includes()")
 
-        val result = DescriptionIncludesCallObserver.observe(
+        val result = IncludeCallParser.parse(
             callNamed(file),
             FileIdentity("description.lua"),
         )
 
         val observed = requireNotNull(result)
         assertEquals(
-            DescriptionIncludesArgumentListKnowledge.Complete(emptyList()),
+            IncludeArguments.Complete(emptyList()),
             observed.arguments,
         )
     }
 
-    fun testRecoveryDoesNotBecomeCompleteEmpty() {
+    fun testUnfinishedArgumentListIsUnknown() {
         val file = configureXMakeLua("includes(\"one\", ")
 
-        val result = DescriptionIncludesCallObserver.observe(
+        val result = IncludeCallParser.parse(
             callNamed(file),
             FileIdentity("description.lua"),
         )
 
         val observed = requireNotNull(result)
-        assertFalse(
-            observed.arguments ==
-                DescriptionIncludesArgumentListKnowledge.Complete(emptyList()),
-        )
+        assertEquals(IncludeArguments.Unknown, observed.arguments)
     }
 
     fun testShadowedAndMemberCallsAreNotObserved() {
@@ -98,8 +95,10 @@ class DescriptionIncludesCallObservationTest : XMakeTestCase() {
             """.trimIndent(),
         )
 
-        calls(file).forEach { call ->
-            assertNull(call.text, DescriptionIncludesCallObserver.observe(call, FileIdentity("description.lua")))
+        val calls = calls(file)
+        assertEquals(listOf("includes", "includes", "other"), calls.map { it.calleeName })
+        calls.forEach { call ->
+            assertNull(call.text, IncludeCallParser.parse(call, FileIdentity("description.lua")))
         }
     }
 
@@ -108,7 +107,7 @@ class DescriptionIncludesCallObservationTest : XMakeTestCase() {
         val call = callNamed(file)
         WriteCommandAction.runWriteCommandAction(project) { call.delete() }
 
-        assertNull(DescriptionIncludesCallObserver.observe(call, FileIdentity("description.lua")))
+        assertNull(IncludeCallParser.parse(call, FileIdentity("description.lua")))
     }
 
     fun testACallInAFileCopyIsObservedLikeItsOriginal() {
@@ -120,11 +119,11 @@ class DescriptionIncludesCallObservationTest : XMakeTestCase() {
         assertTrue(copy.originalFile !== copy)
         val call = requireNotNull(PsiTreeUtil.findChildOfType(copy, LuaFunctionCall::class.java))
 
-        val observed = DescriptionIncludesCallObserver.observe(call, FileIdentity("description.lua"))
+        val observed = IncludeCallParser.parse(call, FileIdentity("description.lua"))
 
         assertEquals(
-            DescriptionIncludesArgumentListKnowledge.Complete(
-                listOf(DescriptionIncludesArgumentKnowledge.ExactString("value")),
+            IncludeArguments.Complete(
+                listOf(IncludeArgument.ExactString("value")),
             ),
             requireNotNull(observed).arguments,
         )
@@ -135,7 +134,7 @@ class DescriptionIncludesCallObservationTest : XMakeTestCase() {
         val call = callNamed(file)
         val failure = AppExecutorUtil.getAppExecutorService().submit<Any> {
             runCatching {
-                DescriptionIncludesCallObserver.observe(call, FileIdentity("description.lua"))
+                IncludeCallParser.parse(call, FileIdentity("description.lua"))
             }.exceptionOrNull() ?: "no failure"
         }.get(30, TimeUnit.SECONDS)
         assertTrue(failure is AssertionError)
@@ -146,7 +145,7 @@ class DescriptionIncludesCallObservationTest : XMakeTestCase() {
             ProgressManager.getInstance().runProcess(
                 Computable {
                     indicator.cancel()
-                    DescriptionIncludesCallObserver.observe(call, FileIdentity("description.lua"))
+                    IncludeCallParser.parse(call, FileIdentity("description.lua"))
                 },
                 indicator,
             )
