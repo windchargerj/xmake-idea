@@ -1,7 +1,7 @@
 package io.xmake.lang.lua.editor.formatting
 
+import com.intellij.application.options.CodeStyle
 import com.intellij.lang.ASTNode
-import com.intellij.psi.codeStyle.CodeStyleSettingsManager
 import com.intellij.psi.tree.TokenSet
 import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.grammar.LuaLexer
@@ -20,8 +20,7 @@ class LuaBlockSpacingTest : XMakeTestCase() {
             local binary = left ~ right
             """
         }.editor {
-            val settings = CodeStyleSettingsManager.getSettings(project)
-                .getCommonSettings(XMakeLanguage.INSTANCE)
+            val settings = CodeStyle.getSettings(file).getCommonSettings(file.language)
             val oldAdditive = settings.SPACE_AROUND_ADDITIVE_OPERATORS
             val oldBitwise = settings.SPACE_AROUND_BITWISE_OPERATORS
             try {
@@ -58,8 +57,7 @@ class LuaBlockSpacingTest : XMakeTestCase() {
             end
             """
         }.editor {
-            val settings = CodeStyleSettingsManager.getSettings(project)
-                .getCommonSettings(XMakeLanguage.INSTANCE)
+            val settings = CodeStyle.getSettings(file).getCommonSettings(file.language)
             val oldCall = settings.SPACE_BEFORE_METHOD_CALL_PARENTHESES
             val oldFunction = settings.SPACE_BEFORE_METHOD_PARENTHESES
             try {
@@ -86,28 +84,27 @@ class LuaBlockSpacingTest : XMakeTestCase() {
     }
 
     fun testCommonSettingsControlRenderedOperatorAndDelimitedBodySpacing() {
-        val settings = CodeStyleSettingsManager.getSettings(project)
-            .getCommonSettings(XMakeLanguage.INSTANCE)
-        val oldAdditive = settings.SPACE_AROUND_ADDITIVE_OPERATORS
-        val oldBitwise = settings.SPACE_AROUND_BITWISE_OPERATORS
-        val oldCall = settings.SPACE_BEFORE_METHOD_CALL_PARENTHESES
-        val oldFunction = settings.SPACE_BEFORE_METHOD_PARENTHESES
-        try {
-            settings.SPACE_AROUND_ADDITIVE_OPERATORS = false
-            settings.SPACE_AROUND_BITWISE_OPERATORS = false
-            settings.SPACE_BEFORE_METHOD_CALL_PARENTHESES = true
-            settings.SPACE_BEFORE_METHOD_PARENTHESES = true
+        code {
+            """
+            local function build(value)
+                local compact = left + -right
+                local bits = left ~ right
+                print(value)
+            end
+            """
+        }.editor {
+            val settings = CodeStyle.getSettings(file).getCommonSettings(file.language)
+            val oldAdditive = settings.SPACE_AROUND_ADDITIVE_OPERATORS
+            val oldBitwise = settings.SPACE_AROUND_BITWISE_OPERATORS
+            val oldCall = settings.SPACE_BEFORE_METHOD_CALL_PARENTHESES
+            val oldFunction = settings.SPACE_BEFORE_METHOD_PARENTHESES
+            try {
+                settings.SPACE_AROUND_ADDITIVE_OPERATORS = false
+                settings.SPACE_AROUND_BITWISE_OPERATORS = false
+                settings.SPACE_BEFORE_METHOD_CALL_PARENTHESES = true
+                settings.SPACE_BEFORE_METHOD_PARENTHESES = true
 
-            code {
-                """
-                local function build(value)
-                    local compact = left + -right
-                    local bits = left ~ right
-                    print(value)
-                end
-                """
-            }.formatting {
-                documentIs(
+                format().documentIs(
                     """
                     local function build (value)
                         local compact = left+-right
@@ -116,26 +113,28 @@ class LuaBlockSpacingTest : XMakeTestCase() {
                     end
                     """
                 )
+            } finally {
+                settings.SPACE_AROUND_ADDITIVE_OPERATORS = oldAdditive
+                settings.SPACE_AROUND_BITWISE_OPERATORS = oldBitwise
+                settings.SPACE_BEFORE_METHOD_CALL_PARENTHESES = oldCall
+                settings.SPACE_BEFORE_METHOD_PARENTHESES = oldFunction
             }
-        } finally {
-            settings.SPACE_AROUND_ADDITIVE_OPERATORS = oldAdditive
-            settings.SPACE_AROUND_BITWISE_OPERATORS = oldBitwise
-            settings.SPACE_BEFORE_METHOD_CALL_PARENTHESES = oldCall
-            settings.SPACE_BEFORE_METHOD_PARENTHESES = oldFunction
         }
     }
 
     fun testUnhandledNodePairHasNoCustomSpacing() {
         code { "local value = source" }.editor {
-            val settings = CodeStyleSettingsManager.getSettings(project)
-                .getCommonSettings(XMakeLanguage.INSTANCE)
+            val settings = CodeStyle.getSettings(file).getCommonSettings(file.language)
             val spacing = LuaBlockSpacing(XMakeLanguage.INSTANCE, settings)
-            val meaningfulNodes = descendants(file.node)
-                .filter(LuaFormattingNodeTraversal(XMakeLanguage.INSTANCE)::isMeaningfulNode)
-
-            val pair = meaningfulNodes.zipWithNext()
-                .first { (left, right) -> spacing.customSpacing(left, right) == null }
-            assertNull(spacing.customSpacing(pair.first, pair.second))
+            val assignment = descendants(file.node).singleToken(LuaLexer.EQ)
+            val siblings = LuaFormattingNodeTraversal(XMakeLanguage.INSTANCE).childrenOf(assignment.treeParent)
+            val index = siblings.indexOf(assignment)
+            val left = siblings[index - 1]
+            val right = siblings[index + 1]
+            assertEquals("value", left.text)
+            assertEquals("source", right.text)
+            assertNull(spacing.customSpacing(left, assignment))
+            assertNull(spacing.customSpacing(assignment, right))
         }
     }
 

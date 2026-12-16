@@ -58,13 +58,14 @@ abstract class LuaSyntaxHighlighterTestCase : XMakeTestCase() {
 
     private fun createAnswerFile(code: String, expectedKeys: List<String>): File {
         val tokens = tokenize(code)
+        assertEquals("Expected one highlighting expectation per token in `$code`: $tokens", expectedKeys.size, tokens.size)
 
         val sb = StringBuilder()
         tokens.forEachIndexed { index, token ->
             val escapedToken = token.replace(" ", "␣")
             sb.append(escapedToken)
             sb.append("\n")
-            if (index < expectedKeys.size && expectedKeys[index].isNotEmpty()) {
+            if (expectedKeys[index].isNotEmpty()) {
                 sb.append("    ")
                 sb.append(expectedKeys[index])
                 sb.append("\n")
