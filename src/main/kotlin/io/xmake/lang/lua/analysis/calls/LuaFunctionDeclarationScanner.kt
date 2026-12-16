@@ -3,32 +3,51 @@ package io.xmake.lang.lua.analysis.calls
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
-import io.xmake.lang.lua.psi.LuaAttributeNameList
+import io.xmake.lang.lua.analysis.LuaLiteralBranches
+import io.xmake.lang.lua.analysis.LuaLiteralBranches.Verdict
 import io.xmake.lang.lua.psi.LuaBlock
 import io.xmake.lang.lua.psi.LuaChunk
-import io.xmake.lang.lua.psi.LuaFunctionBody
-import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.psi.LuaStatement
-import io.xmake.lang.lua.psi.LuaVariableDefinition
-import io.xmake.lang.lua.psi.shape.LuaNamedFunction
-import io.xmake.lang.lua.psi.shape.definition
+import io.xmake.lang.lua.psi.shape.LuaNameWrite
+import io.xmake.lang.lua.psi.shape.nameWrites
 
-internal class LuaFunctionDeclaration(
-    val definition: LuaNamedFunction,
-    val isTopLevelScope: Boolean,
-    val isLocalFunction: Boolean,
-) {
-    val statement: LuaStatement get() = definition.statement
-    val body: LuaFunctionBody get() = definition.body
-    val declarationElement: LuaIdentifier get() = definition.path.last()
-    val path: List<String> = definition.path.map { it.name }
-    val name: String get() = path.last()
+internal class LuaFunctionDeclarationScan(val writes: List<LuaNameWrite>) {
+    val declarations: List<LuaNameWrite> get() = writes.filter { it.body != null }
+
+    /** A local shadows the environment from its declaration onward, even without an initializer. */
+    fun topLevelGlobalWrites(): Sequence<LuaNameWrite> = sequence {
+        val locals = mutableSetOf<String>()
+        for (write in writes) {
+            if (!write.isTopLevelScope) continue
+            val name = write.bareName?.name ?: continue
+            if (write.declaresLocal) locals += name
+            else if (name !in locals) yield(write)
+        }
+    }
 }
 
-internal data class LuaFunctionDeclarationScan(
-    val statements: List<LuaStatement>,
-    val declarations: List<LuaFunctionDeclaration>
-)
+/** Within one function or the chunk, only completed writes can supply a call or return. */
+internal fun LuaStatement.reachabilityAt(offset: Int): Verdict {
+    if (textRange.endOffset > offset) return Verdict.NEVER
+    var verdict = Verdict.ALWAYS
+    var block = parent as? LuaBlock
+    while (block != null) {
+        val owner = block.parent as? LuaStatement ?: break
+        if (!block.textRange.containsOffset(offset)) {
+            when (val flow = LuaLiteralBranches.of(owner)) {
+                LuaLiteralBranches.Unconditional -> Unit
+                LuaLiteralBranches.Uncertain -> verdict = Verdict.MAYBE
+                is LuaLiteralBranches.If -> {
+                    val branch = flow.branches.firstOrNull { it.block == block }
+                    if (owner.textRange.containsOffset(offset) || branch?.verdict == Verdict.NEVER) return Verdict.NEVER
+                    if (branch?.verdict != Verdict.ALWAYS) verdict = Verdict.MAYBE
+                }
+            }
+        }
+        block = owner.parent as? LuaBlock
+    }
+    return verdict
+}
 
 internal object LuaFunctionDeclarationScanner {
 
@@ -38,51 +57,19 @@ internal object LuaFunctionDeclarationScanner {
         SIMPLE_FUNCTION_NAME.matches(name)
 
     fun scan(root: PsiElement): LuaFunctionDeclarationScan? {
-        val statements = mutableListOf<LuaStatement>()
-        val declarations = mutableListOf<LuaFunctionDeclaration>()
-        // Top-level writes see earlier chunk locals. Track them in source order so
-        // checking each possible export never walks all preceding functions again.
-        val chunkLocals = mutableSetOf<String>()
-        var hasChunk = false
+        val writes = mutableListOf<LuaNameWrite>()
+        var hasLua = false
         PsiTreeUtil.processElements(root) { element ->
             when (element) {
-                is LuaChunk -> hasChunk = true
+                is LuaChunk -> hasLua = true
                 is LuaStatement -> {
                     ProgressManager.checkCanceled()
-                    statements += element
-                }
-                is LuaAttributeNameList -> {
-                    if ((element.parent as? LuaStatement)?.isTopLevel() == true) {
-                        PsiTreeUtil.getChildrenOfTypeAsList(element, LuaIdentifier::class.java)
-                            .mapTo(chunkLocals) { it.name }
-                    }
-                }
-                is LuaFunctionBody -> {
-                    if (element === root) return@processElements true
-                    val function = element.definition() ?: return@processElements true
-                    val topLevel = function.statement.isTopLevel()
-                    if (!function.isScannedDeclaration(topLevel)) return@processElements true
-                    val name = function.bareName?.name
-                    val local = function.declaresLocal || (topLevel && name in chunkLocals)
-                    if (topLevel && function.declaresLocal && name != null) chunkLocals += name
-                    declarations += LuaFunctionDeclaration(function, topLevel, local)
+                    hasLua = true
+                    writes += element.nameWrites()
                 }
             }
             true
         }
-        if (!hasChunk && statements.isEmpty()) return null
-        return LuaFunctionDeclarationScan(statements, declarations)
-    }
-
-    private fun LuaStatement.isTopLevel(): Boolean =
-        parent is LuaChunk || (parent is LuaBlock && parent.parent is LuaChunk)
-
-    /** The scan indexes named declarations and top-level writes to a single bare name.
-     *  A statement with multiple targets can define several independent functions. */
-    private fun LuaNamedFunction.isScannedDeclaration(topLevel: Boolean): Boolean {
-        if (body.parent === statement) return true
-        if (!topLevel) return false
-        val target = bareName?.parent as? LuaVariableDefinition ?: return false
-        return PsiTreeUtil.getChildrenOfTypeAsList(target.parent, LuaVariableDefinition::class.java).size == 1
+        return if (hasLua) LuaFunctionDeclarationScan(writes) else null
     }
 }

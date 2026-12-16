@@ -3,6 +3,7 @@ package io.xmake.lang.lua.analysis.calls
 import com.intellij.psi.PsiErrorElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.XMakeTestCase
+import io.xmake.lang.lua.psi.shape.LuaNameWrite
 
 class LuaFunctionDeclarationScannerTest : XMakeTestCase() {
 
@@ -18,7 +19,7 @@ class LuaFunctionDeclarationScannerTest : XMakeTestCase() {
     }
 
     fun testEarlierChunkLocalsPreventBothFormsOfFunctionWriteFromBeingExported() {
-        val declarations = declarations(
+        val scan = scan(
             """
             local a, b
             a = function() end
@@ -32,8 +33,9 @@ class LuaFunctionDeclarationScannerTest : XMakeTestCase() {
             other = function() end
             """.trimIndent(),
         )
-        assertEquals(listOf("a", "b", "c", "c", "public"), declarations.filter { it.isLocalFunction }.map { it.name })
-        assertEquals(listOf("public", "other"), declarations.filterNot { it.isLocalFunction }.map { it.name })
+        val globals = scan.topLevelGlobalWrites().toList()
+        assertEquals(listOf("a", "b", "c", "c", "public"), (scan.declarations - globals.toSet()).map { it.name })
+        assertEquals(listOf("public", "other"), globals.map { it.name })
     }
 
     fun testOnlyAnAssignedFunctionValueContributesADeclaration() {
@@ -45,12 +47,14 @@ class LuaFunctionDeclarationScannerTest : XMakeTestCase() {
             function api:run() end
             """.trimIndent(),
         )
-        assertEquals(listOf(listOf("direct"), listOf("api", "run")), declarations.map { it.path })
+        assertEquals(listOf("direct", "api.run"), declarations.map { it.path.joinToString(".") { name -> name.name } })
     }
 
-    private fun declarations(source: String): List<LuaFunctionDeclaration> {
+    private fun declarations(source: String): List<LuaNameWrite> = scan(source).declarations
+
+    private fun scan(source: String): LuaFunctionDeclarationScan {
         val file = configureXMakeLua(source)
         assertNull(source, PsiTreeUtil.findChildOfType(file, PsiErrorElement::class.java))
-        return requireNotNull(LuaFunctionDeclarationScanner.scan(file)).declarations
+        return requireNotNull(LuaFunctionDeclarationScanner.scan(file))
     }
 }

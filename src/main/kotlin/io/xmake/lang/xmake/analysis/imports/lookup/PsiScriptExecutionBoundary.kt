@@ -5,13 +5,14 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.analysis.LuaLiteralBranches
 import io.xmake.lang.lua.analysis.calls.LuaFunctionDeclarationScanner
+import io.xmake.lang.lua.analysis.calls.reachabilityAt
 import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaFunctionCall
-import io.xmake.lang.lua.psi.LuaFunctionDefinition
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.lua.psi.LuaIdentifierRoles
+import io.xmake.lang.lua.psi.LuaLexicalNameResolver
 import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 import io.xmake.lang.lua.psi.LuaStatement
+import io.xmake.lang.lua.psi.shape.directFunctionBody
 
 /** Discover which function bodies can run, then read calls in source order for import lookup. */
 internal object PsiScriptExecutionBoundary {
@@ -22,45 +23,33 @@ internal object PsiScriptExecutionBoundary {
     }
 
     private class Reachability(private val root: PsiElement) {
-        // The scanner indexes all declarations. CallCollector skips dead blocks when walking
-        // a scope, but a named function in such a block can still lead us to callees elsewhere.
-        private val declarations = LuaFunctionDeclarationScanner.scan(root)
-            ?.declarations.orEmpty()
-            .groupBy { it.path.joinToString(".") }
+        private val writes = LuaFunctionDeclarationScanner.scan(root)?.writes.orEmpty()
+            .groupBy { it.path.joinToString(".") { name -> name.name } }
+            .filterValues { candidates -> candidates.any { it.body != null } }
+        private val bindings = mutableMapOf<LuaIdentifier, LuaIdentifier?>()
 
         fun reachableBodies(): Set<LuaFunctionBody> = buildSet {
-            val rootCalls = CallCollector().collect(root)
-            retainCallbacks(rootCalls)
-            followNamedCalls(rootCalls)
-        }
-
-        // A direct function argument can be a custom hook. Keep its body for the source-order pass.
-        private fun MutableSet<LuaFunctionBody>.retainCallbacks(rootCalls: List<LuaFunctionCall>) {
-            for (call in rootCalls) {
-                ProgressManager.checkCanceled()
-                for (argument in call.arguments) {
-                    val body = PsiTreeUtil.findChildOfType(argument, LuaFunctionBody::class.java) ?: continue
-                    if (argument.text.trim() == body.parent.text) add(body)
-                }
-            }
-        }
-
-        private fun MutableSet<LuaFunctionBody>.followNamedCalls(rootCalls: List<LuaFunctionCall>) {
             val pending = ArrayDeque<PendingBody>()
-            for (call in rootCalls) {
+            for (call in CallCollector().collect(root)) {
                 ProgressManager.checkCanceled()
-                pending.enqueueCallees(call, executionOffset = call.textRange.startOffset)
+                // Each group in a chain can receive callbacks. Fields and operands are not arguments.
+                for (group in call.argumentLists) {
+                    for (argument in group.arguments) argument.directFunctionBody()?.let(::add)
+                }
+                pending.enqueueCallees(call, call.textOffset)
             }
 
-            // Visit once, starting with the latest call. Recursion cannot reopen a body.
+            // Calls on opposite sides of a redefinition may reach different helpers.
+            val visited = mutableSetOf<PendingBody>()
+            val calls = mutableMapOf<LuaFunctionBody, List<LuaFunctionCall>>()
             while (pending.isNotEmpty()) {
                 ProgressManager.checkCanceled()
-                val (body, executionOffset) = pending.removeLast()
-                if (!add(body)) continue
-
-                // A nested call sees declarations available when the outer call runs.
-                for (call in CallCollector().collect(body)) {
-                    pending.enqueueCallees(call, executionOffset)
+                val next = pending.removeLast()
+                if (!visited.add(next)) continue
+                add(next.body)
+                val nested = calls.getOrPut(next.body) { CallCollector().collect(next.body) }
+                for (call in nested) {
+                    pending.enqueueCallees(call, next.executionOffset)
                 }
             }
         }
@@ -68,13 +57,32 @@ internal object PsiScriptExecutionBoundary {
         private data class PendingBody(val body: LuaFunctionBody, val executionOffset: Int)
 
         private fun ArrayDeque<PendingBody>.enqueueCallees(call: LuaFunctionCall, executionOffset: Int) {
-            val name = calledPath(call) ?: return
-            for (declaration in declarations[name].orEmpty()) {
-                if (declaration.statement.textOffset > executionOffset) continue
-                val body = PsiTreeUtil.findChildOfType(declaration.statement, LuaFunctionBody::class.java) ?: continue
-                addLast(PendingBody(body, executionOffset))
+            val path = calledPath(call) ?: return
+            val candidates = writes[path] ?: return
+            val receiver = call.firstChild as? LuaIdentifier ?: return
+            val binding = receiver.lexicalBinding()
+            val caller = call.enclosingFunction()
+            for (write in candidates.asReversed()) {
+                ProgressManager.checkCanceled()
+                val scope = write.statement.enclosingFunction()
+                if (scope != null && !PsiTreeUtil.isAncestor(scope, call, true)) continue
+                // The RHS sees the previous value. Captures see chunk writes up to the outer call.
+                val offset = if (scope == caller) call.textOffset else executionOffset
+                val verdict = write.statement.reachabilityAt(offset)
+                if (verdict == LuaLiteralBranches.Verdict.NEVER) continue
+                val target = if (write.declaresLocal) write.bareName else write.path.first().lexicalBinding()
+                if (target != binding) continue
+                write.body?.let { addLast(PendingBody(it, executionOffset)) }
+                if (verdict == LuaLiteralBranches.Verdict.ALWAYS) break
             }
         }
+
+        private fun LuaIdentifier.lexicalBinding(): LuaIdentifier? {
+            if (this !in bindings) bindings[this] = LuaLexicalNameResolver.findVisibleLexicalDeclaration(this, name)
+            return bindings[this]
+        }
+
+        private fun PsiElement.enclosingFunction() = PsiTreeUtil.getParentOfType(this, LuaFunctionBody::class.java)
 
         // Only dotted paths can match declarations. A colon dispatches a method on its receiver.
         private fun calledPath(call: LuaFunctionCall): String? {
@@ -87,11 +95,11 @@ internal object PsiScriptExecutionBoundary {
                     ?.takeIf { it.text == "." }
                     ?: break
                 val previous = LuaPsiVisibleLeaves.previousWithin(dot, call) as? LuaIdentifier
-                    ?: break
+                    ?: return null
                 parts.addFirst(previous.name)
                 identifier = previous
             }
-            return parts.joinToString(".")
+            return parts.joinToString(".").takeIf { identifier == call.firstChild }
         }
     }
 
@@ -108,11 +116,7 @@ internal object PsiScriptExecutionBoundary {
             ProgressManager.checkCanceled()
             for (child in element.children) {
                 when (child) {
-                    is LuaFunctionDefinition -> {
-                        if (reachableBodies == null) continue
-                        val body = PsiTreeUtil.getChildOfType(child, LuaFunctionBody::class.java)
-                        if (body != null && body in reachableBodies) walk(body)
-                    }
+                    is LuaFunctionBody -> if (reachableBodies?.contains(child) == true) walk(child)
                     is LuaStatement -> walkStatement(child)
                     else -> {
                         if (child is LuaFunctionCall) calls += child
@@ -124,19 +128,12 @@ internal object PsiScriptExecutionBoundary {
 
         private fun walkStatement(statement: LuaStatement) {
             ProgressManager.checkCanceled()
-            if (LuaIdentifierRoles.isFunctionDeclarationStatement(statement)) {
-                if (reachableBodies == null) return
-                val body = PsiTreeUtil.findChildOfType(statement, LuaFunctionBody::class.java)
-                if (body != null && body in reachableBodies) walk(body)
-                return
-            }
-
             val flow = LuaLiteralBranches.of(statement) as? LuaLiteralBranches.If ?: return walk(statement)
-            for (branch in flow.branches) {
-                val canRun = branch.verdict != LuaLiteralBranches.Verdict.NEVER
+            for ((condition, block, verdict) in flow.branches) {
+                val canRun = verdict != LuaLiteralBranches.Verdict.NEVER
                 // Only the final pass records conditions of branches known to be unreachable.
-                if (canRun || reachableBodies != null) branch.condition?.let(::walk)
-                if (canRun) walk(branch.block)
+                if (canRun || reachableBodies != null) condition?.let(::walk)
+                if (canRun) walk(block)
             }
         }
     }

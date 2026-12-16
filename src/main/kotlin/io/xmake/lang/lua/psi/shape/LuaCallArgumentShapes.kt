@@ -8,7 +8,6 @@ import io.xmake.lang.lua.psi.LuaArgs
 import io.xmake.lang.lua.psi.LuaExpressionList
 import io.xmake.lang.lua.psi.LuaFunctionBody
 import io.xmake.lang.lua.psi.LuaFunctionCall
-import io.xmake.lang.lua.psi.LuaFunctionDefinition
 import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
 
 object LuaCallArgumentShapes {
@@ -55,18 +54,9 @@ object LuaCallArgumentShapes {
         when {
             LuaStaticStringLiterals.contentText(this) != null -> LuaCallArgumentKind.STRING
             LuaStaticTableConstructors.table(this) != null -> LuaCallArgumentKind.TABLE
-            staticFunctionBody() != null -> LuaCallArgumentKind.FUNCTION
+            directFunctionBody() != null -> LuaCallArgumentKind.FUNCTION
             else -> LuaCallArgumentKind.DYNAMIC
         }
-
-    private fun PsiElement.staticFunctionBody(): LuaFunctionBody? {
-        if (this is LuaFunctionBody) {
-            return this
-        }
-
-        val functionDefinition = PsiTreeUtil.getChildOfType(this, LuaFunctionDefinition::class.java) ?: return null
-        return PsiTreeUtil.getChildOfType(functionDefinition, LuaFunctionBody::class.java)
-    }
 }
 
 /** A function literal passed as an argument, excluding functions inside fields or indices. */

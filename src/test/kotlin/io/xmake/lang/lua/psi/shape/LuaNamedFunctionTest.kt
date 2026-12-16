@@ -44,6 +44,7 @@ class LuaNamedFunctionTest : XMakeTestCase() {
             listOf("first", "second", null, "third", "fourth", "fifth", null),
             functions.map { it.definition()?.bareName?.name },
         )
+        assertEquals(listOf("object", "field"), functions[2].definition()?.path?.map { it.name })
         for (body in functions) {
             val name = body.definition()?.bareName ?: continue
             val value = requireNotNull(LuaAssignmentInitializerShapes.initializerExpression(name))

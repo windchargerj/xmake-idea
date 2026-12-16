@@ -5,6 +5,87 @@ import io.xmake.lang.lua.psi.shape.LuaCallArgumentShapes
 import io.xmake.lang.xmake.language.XMakeFile
 
 class PsiScriptExecutionBoundaryTest : XMakeTestCase() {
+    fun testAParallelWriteTakesEffectOnlyAfterTheLastInitializer() {
+        val file = configureXMakeLua(
+            """
+            local f, g = function() import("before") end, function() import("unused") end
+            g, f, result = function() import("other") end, function() import("unused.new") end, f()
+            g()
+            """.trimIndent()
+        )
+        assertEquals(listOf("before", "other"), reachableImports(file))
+    }
+
+    fun testOnlyTheLastVisibleWriteSuppliesTheCalledBody() {
+        val file = configureXMakeLua(
+            """
+            function run() import("old") end
+            run = function() import("replacement") end
+            run()
+            local run = function() import("local") end
+            run = nil
+            run()
+            function stopped() import("stopped") end
+            stopped = false
+            stopped()
+            """.trimIndent()
+        )
+        assertEquals(listOf("replacement"), reachableImports(file))
+    }
+
+    fun testCallbacksBelongToTheirDirectArgumentGroupIncludingParenthesizedValues() {
+        val file = configureXMakeLua(
+            """
+            hook((function() import("grouped") end))((function() import("second") end))
+            hook({ callback = function() import("field") end })
+            hook(function() import("operand") end and replacement)
+            """.trimIndent()
+        )
+        assertEquals(listOf("grouped", "second"), reachableImports(file))
+    }
+
+    fun testRepeatedCallsSeeTheHelpersAvailableAtEachInvocation() {
+        val file = configureXMakeLua(
+            """
+            local function run() helper() end
+            function helper() import("first") end
+            run()
+            function helper() import("skipped") end
+            function helper() import("last") end
+            run()
+            """.trimIndent()
+        )
+        assertEquals(listOf("first", "last"), reachableImports(file))
+    }
+
+    fun testPossibleReplacementKeepsBothBodiesAndADeadWriteCannotMaskThem() {
+        val file = configureXMakeLua(
+            """
+            local helper = function() import("initial") end
+            if enabled then helper = function() import("possible") end end
+            if false then helper = nil end
+            helper()
+            """.trimIndent()
+        )
+        assertEquals(listOf("initial", "possible"), reachableImports(file))
+    }
+
+    fun testDottedCallUsesItsOwnReceiverAndFunctionSlot() {
+        val file = configureXMakeLua(
+            """
+            local api = {}
+            local unused
+            unused, api.run = function() import("unused") end, function() import("member") end
+            do
+                local api = {}
+                function api.run() import("shadow") end
+            end
+            api.run()
+            """.trimIndent()
+        )
+        assertEquals(listOf("member"), reachableImports(file))
+    }
+
     fun testAFunctionDeclaredAfterACallDoesNotReachThatCall() {
         val file = configureXMakeLua(
             """

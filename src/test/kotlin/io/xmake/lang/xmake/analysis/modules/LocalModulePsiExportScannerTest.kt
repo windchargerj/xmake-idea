@@ -4,6 +4,62 @@ import io.xmake.lang.XMakeTestCase
 
 class LocalModulePsiExportScannerTest : XMakeTestCase() {
 
+    fun testSandboxExportsFollowEachGlobalSlotAndItsLastWrite() {
+        val source = """
+            local t, hidden = {}
+            function replaced() end
+            hidden, t.field, first, replaced = function() end, function() end, function() end, (function() end)
+            function removed() end
+            function cleared() end
+            removed, cleared = false
+            local first
+            first = nil
+            local function helper() end
+            function helper() end
+        """.trimIndent()
+        val exports = LocalModuleExportExtractor.extractTopLevelPublicFunctionFacts(project, source)
+        assertEquals(setOf("first", "replaced"), exports.map { it.name }.toSet())
+        for (export in exports) {
+            assertEquals(export.name, source.indexOf(export.name, source.indexOf("t.field")), export.declarationOffset)
+        }
+    }
+
+    fun testReturnedTableFollowsParallelAssignmentsAndUsesTheLastMemberWrite() {
+        val source = """
+            local M, N
+            M, N = { hidden = true }, { version = 1, gone = true }
+            M, N = N, M
+            function M.run() end
+            M.run, M.gone, public = false, nil, function() end
+            local alias = M
+            M, M.extra = N, function() end
+        """.trimIndent()
+        fun members(name: String) = LocalModuleExportExtractor.extractReturnedTableFacts(project, "$source\nreturn $name")
+        assertEquals(listOf("hidden"), members("M").map { it.name })
+        val exports = members("alias")
+        assertEquals(setOf("version", "run", "extra"), exports.map { it.name }.toSet())
+        assertEquals(source.indexOf("run,"), exports.single { it.name == "run" }.declarationOffset)
+    }
+
+    fun testCoreTableIgnoresDeadRebindingsAndBlockLocalShadows() {
+        val source = """
+            local M
+            M = { version = 1 }
+            if false then M = other end
+            do
+                local M
+                M = { hidden = true }
+                function M.shadow() end
+            end
+            function M.run() end
+            function M.run() end
+            return M
+        """.trimIndent()
+        val exports = LocalModuleExportExtractor.extractReturnedTableFacts(project, source)
+        assertEquals(setOf("run", "version"), exports.map { it.name }.toSet())
+        assertEquals(source.lastIndexOf("run()"), exports.single { it.name == "run" }.declarationOffset)
+    }
+
     fun testScansTheKnownDeclarations() {
         val file = requireNotNull(
             LocalModuleTextPsiParser.parse(
