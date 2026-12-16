@@ -1,11 +1,10 @@
 package io.xmake.lang.xmake.language
 
 import com.intellij.lang.annotation.HighlightSeverity
+import com.intellij.openapi.application.runReadActionBlocking
 import com.intellij.openapi.application.runWriteAction
 import com.intellij.openapi.components.service
 import com.intellij.openapi.fileEditor.FileEditorManager
-import com.intellij.openapi.progress.ProgressIndicator
-import com.intellij.openapi.project.DumbModeTask
 import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtil
@@ -13,6 +12,7 @@ import com.intellij.psi.PsiErrorElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.testFramework.DumbModeTestUtils
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.util.xmlb.XmlSerializer
 import io.xmake.lang.XMakeTestCase
@@ -25,11 +25,8 @@ import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
 import io.xmake.lang.xmake.catalog.api.XMakeEngineCapabilitiesFact
 import io.xmake.lang.xmake.catalog.api.XMakeRuntimeApiFacts
 import io.xmake.lang.xmake.catalog.api.XMakeRuntimeEnvironment
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
-/** The Lua syntax a project's files are parsed with: the dialect its settings fix, else the one
- *  its xmake reports, else Lua 5.5 until it reports. */
+/** Syntax selection, persistence and reparsing of project and external files. */
 class ProjectLuaDialectTest : XMakeTestCase() {
 
     fun testUntilXmakeReportsTheProjectParsesAsLua55() {
@@ -64,7 +61,6 @@ class ProjectLuaDialectTest : XMakeTestCase() {
         assertEquals("In use: LuaJIT, fixed here", dialect.inUse())
     }
 
-    /** An engine that adds up to no Lua version is followed as it answered. */
     fun testAReportMatchingNoLuaVersionIsFollowedAsAnswered() {
         report(engine = engine(bitwise = true), xmakeVersion = "2.5.7")
 
@@ -139,8 +135,6 @@ class ProjectLuaDialectTest : XMakeTestCase() {
         assertEquals("local y <close> = nil", parsedAgain.text)
     }
 
-    /** A file of the project named `xmake.lua` in another case is of the type too, so it parses
-     *  again like any other. */
     fun testAFileNamedInAnotherCaseParsesAgainWithItsTextIntact() {
         val directory = myFixture.tempDirFixture.findOrCreateDir("probe")
         val virtualFile = runWriteAction {
@@ -160,8 +154,9 @@ class ProjectLuaDialectTest : XMakeTestCase() {
     fun testAnOpenFileFromOutsideTheProjectParsesAgain() {
         val outside = temporaryDirectory("outside").resolve("xmake.lua").also { it.writeText("local x <const> = 1") }
         val openFile = requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByIoFile(outside))
-        FileEditorManager.getInstance(project).openFile(openFile, false)
+        myFixture.openFileInEditor(openFile)
         try {
+            assertTrue(openFile in FileEditorManager.getInstance(project).openFiles)
             assertTrue(errorsIn(requireNotNull(PsiManager.getInstance(project).findFile(openFile))).isEmpty())
 
             project.luaDialect.fix(LuaDialect.LUAJIT)
@@ -174,33 +169,39 @@ class ProjectLuaDialectTest : XMakeTestCase() {
         }
     }
 
-    /** While the indexes update, which finding the project's files by name needs, they wait and
-     *  parse again once the updates are over. */
-    fun testFilesParseAgainOnceTheIndexesAreBack() {
+    fun testFilesParseWithTheLatestDialectOnceIndexesAreReady() {
         val file = configureXMakeLua("local x <const> = 1")
-        val updating = CountDownLatch(1)
-        object : DumbModeTask() {
-            override fun performInDumbMode(indicator: ProgressIndicator) {
-                updating.await(30, TimeUnit.SECONDS)
+        val virtualFile = file.virtualFile
+        val manager = PsiManager.getInstance(project)
+        val dialect = project.luaDialect
+        assertTrue(errorsIn(file).isEmpty())
+
+        DumbModeTestUtils.runInDumbModeSynchronously(project) {
+            assertTrue(DumbService.getInstance(project).isDumb)
+            dialect.fix(LuaDialect.LUA_5_4)
+            dialect.fix(LuaDialect.LUAJIT)
+            runReadActionBlocking {
+                assertSame(file, manager.findFile(virtualFile))
+                assertTrue(errorsIn(file).isEmpty())
             }
-        }.queue(project)
-        try {
-            awaitUntil { DumbService.getInstance(project).isDumb }
-            project.luaDialect.fix(LuaDialect.LUAJIT)
-            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-
-            assertSame(file, PsiManager.getInstance(project).findFile(file.virtualFile))
-        } finally {
-            updating.countDown()
         }
-        awaitUntil { !DumbService.getInstance(project).isDumb }
-        awaitUntil { errorsIn(requireNotNull(PsiManager.getInstance(project).findFile(file.virtualFile))).isNotEmpty() }
 
-        assertTrue(errorsIn(requireNotNull(PsiManager.getInstance(project).findFile(file.virtualFile))).isNotEmpty())
+        awaitUntil { errorsIn(requireNotNull(manager.findFile(virtualFile))).isNotEmpty() }
+        assertTrue(errorsIn(requireNotNull(manager.findFile(virtualFile))).isNotEmpty())
     }
 
-    /** The descriptor registers a relay under the catalog's port; a word through it parses the
-     *  files again. */
+    fun testEngineChangeDoesNotInvalidateAFixedDialect() {
+        val dialect = project.luaDialect
+        dialect.fix(LuaDialect.LUA_5_5)
+        val before = dialect.modificationCount
+        report(engine = engine(), xmakeVersion = "2.5.7")
+
+        project.service<XMakeEngineListener>().luaEngineChanged()
+
+        assertEquals(before, dialect.modificationCount)
+        assertEquals(LuaDialect.LUA_5_5.syntax, dialect.syntax())
+    }
+
     fun testTheCatalogsPortReachesTheProjectsLuaDialect() {
         val file = configureXMakeLua("local x <const> = 1")
         report(engine = engine(), xmakeVersion = "2.5.7")
@@ -211,14 +212,12 @@ class ProjectLuaDialectTest : XMakeTestCase() {
         assertTrue(errorsIn(requireNotNull(PsiManager.getInstance(project).findFile(file.virtualFile))).isNotEmpty())
     }
 
-    /** What the editor shows follows: the errors of the dialect in use appear without a touch. */
     fun testTheEditorShowsTheErrorsOfTheDialectInUse() {
         val file = configureXMakeLua("local x <const> = 1")
         assertTrue(myFixture.doHighlighting().none { it.severity == HighlightSeverity.ERROR })
 
         project.luaDialect.fix(LuaDialect.LUAJIT)
-        // The reparse comes as a queued event, and the fixture's highlighting runs queued
-        //  events while refusing a change of the model: the wait reads the file, not the editor.
+        // Wait for reparsing before starting the next highlighting pass.
         awaitUntil { errorsIn(requireNotNull(PsiManager.getInstance(project).findFile(file.virtualFile))).isNotEmpty() }
 
         assertTrue(myFixture.doHighlighting().any { it.severity == HighlightSeverity.ERROR })
@@ -238,17 +237,10 @@ class ProjectLuaDialectTest : XMakeTestCase() {
     private fun errorsIn(file: PsiFile): Collection<PsiErrorElement> =
         PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java)
 
-    /** Pumps the event queue until [condition] holds, giving up after ten seconds. */
     private fun awaitUntil(condition: () -> Boolean) {
-        val giveUpAt = System.currentTimeMillis() + 10_000
-        while (!condition() && System.currentTimeMillis() < giveUpAt) {
-            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-            Thread.sleep(20)
-        }
-        assertTrue(condition())
+        PlatformTestUtil.waitWithEventsDispatching("Lua dialect reparse", { condition() }, 10)
     }
 
-    /** What an engine answered, with the answers a xmake engine of today gives by default. */
     private fun engine(
         integerDivision: Boolean = false,
         bitwise: Boolean = false,
@@ -265,7 +257,6 @@ class ProjectLuaDialectTest : XMakeTestCase() {
         globalAsName = globalAsName,
     )
 
-    /** xmake answers with this engine; it names no API. */
     private fun report(engine: XMakeEngineCapabilitiesFact, xmakeVersion: String) {
         val catalog = XMakeApiCatalog.from(
             XMakeRuntimeApiFacts(

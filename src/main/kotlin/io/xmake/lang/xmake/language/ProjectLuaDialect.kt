@@ -1,43 +1,56 @@
 package io.xmake.lang.xmake.language
 
-import com.intellij.openapi.application.ApplicationManager
-import com.intellij.openapi.application.ModalityState
-import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.application.EDT
+import com.intellij.openapi.application.smartReadAction
 import com.intellij.openapi.components.PersistentStateComponent
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.State
 import com.intellij.openapi.components.Storage
 import com.intellij.openapi.components.service
 import com.intellij.openapi.fileEditor.FileEditorManager
-import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.ModificationTracker
-import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.search.FileTypeIndex
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.util.FileContentUtilCore
 import io.xmake.lang.lua.dialect.LuaDialect
 import io.xmake.lang.lua.dialect.LuaSyntax
 import io.xmake.lang.xmake.catalog.api.XMakeEngineCapabilitiesFact
-import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Project syntax follows the selected Xmake engine unless the user fixes a dialect. */
 @Service(Service.Level.PROJECT)
 @State(name = "XMakeLuaDialect", storages = [Storage("xmake.xml")])
-class ProjectLuaDialect(private val project: Project) :
-    PersistentStateComponent<ProjectLuaDialect.State>, ModificationTracker {
+class ProjectLuaDialect(
+    private val project: Project,
+    scope: CoroutineScope,
+) : PersistentStateComponent<ProjectLuaDialect.State>, ModificationTracker {
 
     // Settings and engine updates may invalidate syntax caches concurrently.
-    private val changes = AtomicLong()
+    private val changes = MutableStateFlow(0L)
 
-    override fun getModificationCount(): Long = changes.get()
+    override fun getModificationCount(): Long = changes.value
 
     data class State(
-        /** The Lua dialect the project's files are parsed as; null follows what its xmake reports. */
+        /** A null override follows the project's Xmake engine. */
         var luaDialect: LuaDialect? = null,
     )
 
+    @Volatile
     private var myState = State()
+
+    init {
+        scope.launch {
+            changes.filter { it != 0L }.collectLatest(::reparseXMakeFiles)
+        }
+    }
 
     override fun getState(): State = myState
 
@@ -47,27 +60,25 @@ class ProjectLuaDialect(private val project: Project) :
 
     fun fix(dialect: LuaDialect?) {
         val before = syntax()
-        myState.luaDialect = dialect
-        if (syntax() != before) reparseXMakeFiles()
+        myState = State(dialect)
+        if (syntax() != before) invalidateSyntax()
     }
 
-    fun luaEngineChanged() = reparseXMakeFiles()
+    fun luaEngineChanged() {
+        if (myState.luaDialect == null) invalidateSyntax()
+    }
 
-    // Query the file index off the dispatch thread, then reparse on it once indexing finishes.
-    private fun reparseXMakeFiles() {
-        changes.incrementAndGet()
-        ApplicationManager.getApplication().executeOnPooledThread {
-            val indexed = ReadAction.compute<List<VirtualFile>, RuntimeException> {
-                FileTypeIndex.getFiles(XMakeFileType, GlobalSearchScope.allScope(project)).toList()
-            }
-            ApplicationManager.getApplication().invokeLater({
-                if (!project.isDisposed) {
-                    DumbService.getInstance(project).runWhenSmart {
-                        val files = indexed + FileEditorManager.getInstance(project).openFiles
-                        FileContentUtilCore.reparseFiles(files.filter { it.fileType === XMakeFileType })
-                    }
-                }
-            }, ModalityState.nonModal())
+    private fun invalidateSyntax() = changes.update { it + 1 }
+
+    private suspend fun reparseXMakeFiles(revision: Long) {
+        val files = smartReadAction(project) {
+            FileTypeIndex.getFiles(XMakeFileType, GlobalSearchScope.allScope(project)).toMutableSet()
+        }
+        withContext(Dispatchers.EDT) {
+            if (project.isDisposed || revision != changes.value) return@withContext
+            // Open editors can include files outside the indexed project.
+            files.addAll(FileEditorManager.getInstance(project).openFiles)
+            FileContentUtilCore.reparseFiles(files.filter { it.isValid && XMakeFileType.isFileOfType(it) })
         }
     }
 
