@@ -4,13 +4,14 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.ModificationTracker
 import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
-import io.xmake.lang.xmake.analysis.lookup.projectScopeKinds
 import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
+import io.xmake.lang.xmake.analysis.lookup.projectScopeKinds
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.lang.xmake.catalog.api.ApiModel
+import io.xmake.lang.xmake.catalog.api.XMakeApiCatalog
 import io.xmake.lang.xmake.description.scope.ConfigurationDomainType
 import io.xmake.lang.xmake.language.xmakeCatalogSource
 import io.xmake.lang.xmake.script.instances.InstanceType
@@ -25,26 +26,21 @@ class ProjectApiIndex(private val project: Project) : ProjectApiSemantics {
 
     @Volatile private var cachedState: CachedProjectApiIndex? = null
 
-    private val runtimeCatalogModificationTracker = ModificationTracker {
-        currentState().modificationCount
-    }
-
-    override val apiModificationTracker: ModificationTracker
-        get() = runtimeCatalogModificationTracker
-
     private val lock = Any()
 
-    private fun currentState(): CachedProjectApiIndex {
+    override val apiModificationTracker = ModificationTracker { catalogState().modificationCount }
+
+    internal fun catalogState(): CachedProjectApiIndex {
         val source = project.xmakeCatalogSource
         val snapshot = source.apiCatalog()
-        cachedState?.takeIf { it.source === source && it.runtimeCatalog == snapshot }?.let { return it }
+        cachedState?.takeIf { it.matches(source, snapshot) }?.let { return it }
 
         return synchronized(lock) {
             // Read again once we own the lock, so an older reader cannot replace newer work.
             val currentSource = project.xmakeCatalogSource
             val currentSnapshot = currentSource.apiCatalog()
             val previous = cachedState
-            if (previous != null && previous.source === currentSource && previous.runtimeCatalog == currentSnapshot) {
+            if (previous != null && previous.matches(currentSource, currentSnapshot)) {
                 return@synchronized previous
             }
 
@@ -59,28 +55,24 @@ class ProjectApiIndex(private val project: Project) : ProjectApiSemantics {
         }
     }
 
-    internal fun catalogState(): CachedProjectApiIndex = currentState()
-
-    private fun index(): ProjectApiModelIndex = currentState().index
+    private fun index(): ProjectApiModelIndex = catalogState().index
 
     /** Whether xmake answered the API dump with anything. Until it does, no API or builtin module
      *  name can be told from a typo. */
     override val isRuntimeCatalogReady: Boolean
-        get() = (currentState().runtimeCatalog as? CatalogSnapshot.Ready)?.value?.knowsAnyApi == true
+        get() = catalogState().catalog?.knowsAnyApi == true
 
+    // Scope discovery reads the runtime directly, without forcing a model index rebuild.
     override val projectScopeKinds: List<String>
         get() = projectScopeKinds(project)
 
     override val isProjectDescriptionLoaded: Boolean?
-        get() = (currentState().runtimeCatalog as? CatalogSnapshot.Ready)
-            ?.value
-            ?.environment
-            ?.projectDescriptionLoaded
+        get() = catalogState().catalog?.environment?.projectDescriptionLoaded
 
     override fun apiDeclarationModels(): List<ApiModel> = index().apiDeclarationModels()
 
     override fun apiDeclarationSnapshot(): ApiDeclarationSnapshot {
-        val state = currentState()
+        val state = catalogState()
         return ApiDeclarationSnapshot(state.models, state.modificationCount)
     }
 
@@ -146,6 +138,13 @@ internal class CachedProjectApiIndex(
     val index: ProjectApiModelIndex,
     val modificationCount: Long,
 ) {
+    // A replacement source can start at the same revision as the previous one.
+    fun matches(source: XMakeCatalogSource, snapshot: CatalogSnapshot<XMakeApiCatalog>): Boolean =
+        this.source === source && runtimeCatalog == snapshot
+
+    val catalog: XMakeApiCatalog?
+        get() = (runtimeCatalog as? CatalogSnapshot.Ready)?.value
+
     val models: List<ApiModel>
         get() = state.models
 

@@ -25,34 +25,31 @@ internal object RuntimeApiModelProjection {
     )
 
     private fun descriptionModels(catalog: XMakeApiCatalog): List<ApiModel> {
-        val apiTypes = catalog.runtimeApiRegistrations
-            .filter { it.apiType.isNotEmpty() }
-            .associate { it.name.value to it.apiType }
-
+        val registrations = DescriptionApiRegistrationProjection.Index(catalog)
         return buildList {
-            addAll(globalInterfaceModels(catalog, apiTypes))
-            addAll(scopeApiModels(catalog, apiTypes))
+            addAll(globalInterfaceModels(catalog, registrations))
+            addAll(scopeApiModels(catalog, registrations))
             addAll(builtinModuleApiModels(catalog))
         }
     }
 
     private fun globalInterfaceModels(
         catalog: XMakeApiCatalog,
-        apiTypes: Map<String, String>,
+        registrations: DescriptionApiRegistrationProjection.Index,
     ): List<ApiModel> = catalog.descriptionBuiltinApis.map { apiName ->
         ApiModel(
             fullName = apiName.value,
             name = apiName.value,
             type = ApiType.DescriptionApi.GlobalInterface,
             availability = ApiAvailability.DESCRIPTION_ONLY,
-            registration = DescriptionApiRegistrationProjection.project(apiName, catalog),
-            xmakeApiType = apiTypes[apiName.value],
+            registration = registrations.registrationFor(apiName),
+            xmakeApiType = registrations.exportedType(apiName),
         )
     }
 
     private fun scopeApiModels(
         catalog: XMakeApiCatalog,
-        apiTypes: Map<String, String>,
+        registrations: DescriptionApiRegistrationProjection.Index,
     ): List<ApiModel> = buildList {
         val seen = mutableSetOf<String>()
 
@@ -61,17 +58,17 @@ internal object RuntimeApiModelProjection {
             val fullName = api.value
             val (scope, name) = fullName.splitByDot()
             val domain = scope?.let(ConfigurationDomainType::forScopeKind) ?: continue
-            if (seen.add(fullName)) add(scopeApi(fullName, name, domain, apiTypes[fullName]))
+            if (seen.add(fullName)) add(scopeApi(fullName, name, domain, registrations.exportedType(api)))
         }
 
         val projectScopes = catalog.environment.projectScopeKinds.toSet()
-        for (registration in catalog.runtimeApiRegistrations) {
-            val fullName = registration.name.value
+        for ((api, _, apiType) in registrations.records) {
+            val fullName = api.value
             val (scope, name) = fullName.splitByDot()
             if (scope == null || name.isBlank()) continue
             val domain = ConfigurationDomainType.forScopeKind(scope) ?: continue
             if (domain is ConfigurationDomainType.Custom && domain.keyword !in projectScopes) continue
-            if (seen.add(fullName)) add(scopeApi(fullName, name, domain, registration.apiType.ifEmpty { null }))
+            if (seen.add(fullName)) add(scopeApi(fullName, name, domain, apiType.ifEmpty { null }))
         }
     }
 

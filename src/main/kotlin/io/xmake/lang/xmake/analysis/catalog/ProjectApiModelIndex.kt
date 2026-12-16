@@ -11,33 +11,45 @@ import io.xmake.lang.xmake.modules.path.ModulePathUtils
 import io.xmake.lang.xmake.script.instances.InstanceType
 import io.xmake.lang.xmake.script.modules.ModulePath
 
-internal class ProjectApiModelIndex private constructor(private val entries: List<ApiModel>) {
-    private val entriesByName = entries.groupBy(ApiModel::name)
-    private val entriesByType = entries.groupBy(ApiModel::type)
-    private val configurationDomainEntries = entries.filter { it.type is ApiType.DescriptionApi.ConfigurationDomainEntry }
-    private val moduleApisByPath = entries.filter { it.isModuleApi }.groupBy { it.modulePath!! }
-    private val instanceApisByType = entries.filter { it.isInstanceApi }.groupBy { it.instanceType!! }
+internal class ProjectApiModelIndex private constructor(private val models: List<ApiModel>) {
+    private val entriesByName = models.groupBy(ApiModel::name)
+    // Composition order decides which declaration wins when multiple domains export a name.
+    private val firstByFullName = buildMap {
+        for (entry in models) putIfAbsent(entry.fullName, entry)
+    }
+    private val entriesByType = models.groupBy(ApiModel::type)
+    private val configurationDomainEntries = models.filter { it.type is ApiType.DescriptionApi.ConfigurationDomainEntry }
+    private val scriptCallables = scriptApis().filterNot { it.isModuleApi || it.isInstanceApi }
 
-    private val extensionModulesByName = entries
+    // Callable modules contribute a path, but are never members of their own receiver.
+    private val modulePaths = models.mapNotNullTo(linkedSetOf()) { it.modulePath }
+    private val moduleFunctionsByPath = models
+        .filter { it.isModuleApi && it.type !is ApiType.ScriptApi.CallableExtensionModule }
+        .groupBy { it.modulePath!! }
+    private val instanceApisByType = models.filter { it.isInstanceApi }.groupBy { it.instanceType!! }
+    private val extensionModulesByName = models
         .filter { it.type is ApiType.ScriptApi.ExtensionModuleApi }
         .groupBy { it.modulePath!!.value }
-    private val callableExtensionModules = entries
-        .filter { it.type is ApiType.ScriptApi.CallableExtensionModule }
-        .mapNotNullTo(mutableSetOf()) { it.modulePath?.value }
-    private val descriptionBuiltinModules = entries
-        .filter { it.type is ApiType.DescriptionApi.BuiltinModuleApi }
-        .groupBy { it.modulePath!!.value }.keys
-    private val scriptBuiltinModules = entries
-        .filter { it.type is ApiType.ScriptApi.BuiltinModuleApi && !it.modulePath!!.value.startsWith(CORE_MODULE_PREFIX) }
-        .groupBy { it.modulePath!!.value }.keys
+    private val callableExtensionModules = entriesByType.keys
+        .filterIsInstance<ApiType.ScriptApi.CallableExtensionModule>()
+        .mapTo(linkedSetOf()) { it.modulePath.value }
+    private val extensionModules = extensionModulesByName.keys + callableExtensionModules
+    private val descriptionBuiltinModules = entriesByType.keys
+        .filterIsInstance<ApiType.DescriptionApi.BuiltinModuleApi>()
+        .mapTo(linkedSetOf()) { it.modulePath.value }
+    private val scriptBuiltinModules = entriesByType.keys
+        .filterIsInstance<ApiType.ScriptApi.BuiltinModuleApi>()
+        .map { it.modulePath.value }
+        .filterNotTo(linkedSetOf()) { it.startsWith(CORE_MODULE_PREFIX) }
+    private val scriptModules = scriptBuiltinModules + extensionModules
 
-    fun apiDeclarationModels(): List<ApiModel> = entries
+    fun apiDeclarationModels(): List<ApiModel> = models
 
     fun findByName(name: String): List<ApiModel> = entriesByName[name] ?: emptyList()
 
-    fun findByFullName(fullName: String): ApiModel? = entries.firstOrNull { it.fullName == fullName }
+    fun findByFullName(fullName: String): ApiModel? = firstByFullName[fullName]
 
-    fun scriptApis(): List<ApiModel> = entries.filter { it.isScriptApi }
+    fun scriptApis(): List<ApiModel> = models.filter { it.isScriptApi }
 
     fun scriptTopLevelApiNames(): Set<String> =
         entriesOfType(ApiType.ScriptApi.TopLevelApi)
@@ -47,8 +59,6 @@ internal class ProjectApiModelIndex private constructor(private val entries: Lis
         val candidates = context.scopes().flatMap(::topLevelCandidatesIn).distinct()
         return candidates.filter { candidate ->
             ApiContextualAvailability.isAvailable(candidate, context) &&
-                !candidate.isModuleApi &&
-                !candidate.isInstanceApi &&
                 // Existing calls to deprecated aliases still resolve, but completion omits them.
                 !candidate.isDeprecatedRootApi
         }
@@ -70,39 +80,33 @@ internal class ProjectApiModelIndex private constructor(private val entries: Lis
                     addAll(configurationItems(type))
                 }
             }
-            DomainKind.SCRIPT -> scriptApis()
+            DomainKind.SCRIPT -> scriptCallables
             DomainKind.UNKNOWN -> emptyList()
         }
 
     private fun entriesOfType(type: ApiType): List<ApiModel> = entriesByType[type].orEmpty()
 
-    fun moduleFunctions(modulePath: ModulePath, context: ApiLookupView): List<ApiModel> {
-        val candidates = moduleApisByPath[modulePath].orEmpty()
-            .filterNot { it.type is ApiType.ScriptApi.CallableExtensionModule }
-        return candidates.filter { ApiContextualAvailability.isAvailable(it, context) }
-    }
+    fun moduleFunctions(modulePath: ModulePath, context: ApiLookupView): List<ApiModel> =
+        moduleFunctionsByPath[modulePath].orEmpty().filter { ApiContextualAvailability.isAvailable(it, context) }
 
-    fun instanceApis(instanceType: InstanceType, context: ApiLookupView): List<ApiModel> {
-        val apis = instanceApisByType[instanceType].orEmpty()
-        return apis.filter { ApiContextualAvailability.isAvailable(it, context) }
-    }
+    fun instanceApis(instanceType: InstanceType, context: ApiLookupView): List<ApiModel> =
+        instanceApisByType[instanceType].orEmpty().filter { ApiContextualAvailability.isAvailable(it, context) }
 
     fun instanceTypes(): Set<InstanceType> = instanceApisByType.keys
 
-    fun findApiByQualifiedSelector(selector: QualifiedApiSelector, context: ApiLookupView): ApiModel? {
-        return when (selector) {
-            is QualifiedApiSelector.ModuleFunction -> moduleFunctions(selector.modulePath, context)
-                .firstOrNull { it.name == selector.functionName }
-
-            is QualifiedApiSelector.InstanceMethod -> instanceApis(selector.instanceType, context)
-                .firstOrNull { it.name == selector.methodName }
+    fun findApiByQualifiedSelector(selector: QualifiedApiSelector, context: ApiLookupView): ApiModel? =
+        when (selector) {
+            is QualifiedApiSelector.ModuleFunction -> moduleFunctionsByPath[selector.modulePath]?.firstOrNull {
+                it.name == selector.functionName && ApiContextualAvailability.isAvailable(it, context)
+            }
+            is QualifiedApiSelector.InstanceMethod -> instanceApisByType[selector.instanceType]?.firstOrNull {
+                it.name == selector.methodName && ApiContextualAvailability.isAvailable(it, context)
+            }
         }
-    }
 
-    fun indexedModulePaths(): Set<ModulePath> = moduleApisByPath.keys
+    fun indexedModulePaths(): Set<ModulePath> = modulePaths
 
-    fun extensionModulePaths(): Set<String> =
-        extensionModulesByName.keys + callableExtensionModules
+    fun extensionModulePaths(): Set<String> = extensionModules.toSet()
 
     fun descriptionBuiltinModulePaths(): Set<String> = descriptionBuiltinModules
 
@@ -126,17 +130,12 @@ internal class ProjectApiModelIndex private constructor(private val entries: Lis
     }
 
     fun visibleChildModules(parentPath: String, context: ApiLookupView): List<String> {
-        val visibleModules = buildSet {
-            addAll(visibleBuiltinModulePaths(context))
-            if (context.isScript) {
-                addAll(extensionModulePaths())
-            }
-        }
+        val visibleModules = if (context.isScript) scriptModules else visibleBuiltinModulePaths(context)
         return ModulePathUtils.childModules(visibleModules, parentPath)
     }
 
     fun extensionChildModules(parentPath: String): List<String> =
-        ModulePathUtils.childModules(extensionModulePaths(), parentPath)
+        ModulePathUtils.childModules(extensionModules, parentPath)
 
     fun hasExtensionModuleOrChildren(modulePath: String): Boolean =
         isExtensionModulePath(modulePath) || extensionChildModules(modulePath).isNotEmpty()
@@ -152,7 +151,7 @@ internal class ProjectApiModelIndex private constructor(private val entries: Lis
     }
 
     fun isExtensionModulePath(modulePath: String): Boolean =
-        modulePath in extensionModulesByName || modulePath in callableExtensionModules
+        modulePath in extensionModules
 
     fun isCallableExtensionModule(modulePath: String): Boolean =
         modulePath in callableExtensionModules

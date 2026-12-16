@@ -30,14 +30,15 @@ class DescriptionApiRegistrationProjectionTest : TestCase() {
                 registration("set_project", "values"),
             ),
         )
+        val index = DescriptionApiRegistrationProjection.Index(catalog)
 
-        assertRegistration(catalog, "includes", DescriptionApiRegistration.INTERPRETER_ROOT_CONTROL)
-        assertRegistration(catalog, "print", DescriptionApiRegistration.INTERPRETER_BUILTIN_FUNCTION)
-        assertRegistration(catalog, "type", DescriptionApiRegistration.INTERPRETER_BUILTIN_FUNCTION)
-        assertRegistration(catalog, "is_host", DescriptionApiRegistration.INTERPRETER_BUILTIN_FUNCTION)
-        assertRegistration(catalog, "add_moduledirs", DescriptionApiRegistration.PROJECT_CUSTOM)
-        assertRegistration(catalog, "set_project", DescriptionApiRegistration.PROJECT_GENERATED)
-        assertRegistration(catalog, "unregistered", DescriptionApiRegistration.INTERPRETER_ROOT_CONTROL)
+        assertRegistration(index, "includes", DescriptionApiRegistration.INTERPRETER_ROOT_CONTROL)
+        assertRegistration(index, "print", DescriptionApiRegistration.INTERPRETER_BUILTIN_FUNCTION)
+        assertRegistration(index, "type", DescriptionApiRegistration.INTERPRETER_BUILTIN_FUNCTION)
+        assertRegistration(index, "is_host", DescriptionApiRegistration.INTERPRETER_BUILTIN_FUNCTION)
+        assertRegistration(index, "add_moduledirs", DescriptionApiRegistration.PROJECT_CUSTOM)
+        assertRegistration(index, "set_project", DescriptionApiRegistration.PROJECT_GENERATED)
+        assertRegistration(index, "unregistered", DescriptionApiRegistration.INTERPRETER_ROOT_CONTROL)
     }
 
     fun testConflictingOrUnknownProviderTypesStayUnknown() {
@@ -49,9 +50,10 @@ class DescriptionApiRegistrationProjectionTest : TestCase() {
                 registration("future", "future-type"),
             ),
         )
+        val index = DescriptionApiRegistrationProjection.Index(catalog)
 
-        assertRegistration(catalog, "conflicted", DescriptionApiRegistration.UNKNOWN)
-        assertRegistration(catalog, "future", DescriptionApiRegistration.UNKNOWN)
+        assertRegistration(index, "conflicted", DescriptionApiRegistration.UNKNOWN)
+        assertRegistration(index, "future", DescriptionApiRegistration.UNKNOWN)
     }
 
     private fun catalog(
@@ -79,13 +81,13 @@ class DescriptionApiRegistrationProjectionTest : TestCase() {
     )
 
     private fun assertRegistration(
-        catalog: XMakeApiCatalog,
+        index: DescriptionApiRegistrationProjection.Index,
         name: String,
         expected: DescriptionApiRegistration,
     ) {
         assertEquals(
             expected,
-            DescriptionApiRegistrationProjection.project(XMakeApiName(name), catalog),
+            index.registrationFor(XMakeApiName(name)),
         )
     }
 }
