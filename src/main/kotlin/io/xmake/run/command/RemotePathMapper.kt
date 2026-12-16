@@ -41,24 +41,27 @@ private class WslMapper(private val distribution: WSLDistribution?) : RemotePath
     }
 }
 
-private class SshMapper(private val remoteRoot: String, private val project: Project) : RemotePathMapper {
+private class SshMapper(remoteRoot: String, project: Project) : RemotePathMapper {
+    private val root = remoteRoot.trimEnd('/')
+    private val localDirectory = try {
+        Path.of(project.xmakeProjectDirectories.resolveLocalSyncDirectory()).normalize()
+    } catch (_: RuntimeConfigurationError) {
+        null
+    } catch (_: InvalidPathException) {
+        null
+    }
+
     override fun toLocal(remotePath: Path): Path? {
-        val text = FileUtilRt.toSystemIndependentName(remotePath.toString())
-        val root = remoteRoot.trimEnd('/')
+        val localRoot = localDirectory ?: return null
         if (root.isEmpty()) return null
-        val localRoot = try {
-            Path.of(project.xmakeProjectDirectories.resolveLocalSyncDirectory())
-        } catch (notConfigured: RuntimeConfigurationError) {
-            // No project directory is configured, so nothing maps to this machine.
-            return null
-        }
+        val text = FileUtilRt.toSystemIndependentName(remotePath.toString())
         // The project directory itself maps to the local sync directory; a path under
         // it maps to the corresponding entry. Anything else has no local spelling.
         if (text == root) return localRoot
         val rootPrefix = "$root/"
         if (!text.startsWith(rootPrefix)) return null
         return try {
-            localRoot.resolve(text.removePrefix(rootPrefix)).normalize()
+            localRoot.resolve(text.removePrefix(rootPrefix)).normalize().takeIf { it.startsWith(localRoot) }
         } catch (unspellable: InvalidPathException) {
             // A path this machine cannot spell has no local entry.
             null

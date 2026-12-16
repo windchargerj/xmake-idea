@@ -99,7 +99,11 @@ fun Project.linkedProjectModel(): XMakeModel? {
 fun Project.lastModelProjectDirectory(): String? {
     val profile = activeOrSingleXMakeBuildProfile ?: return null
     val path = try {
-        readableModelPath(projectModelToolkit()?.host, xmakeCommands(profile).modelOutputPath)
+        val commands = xmakeCommands(profile)
+        // Locating an SSH model already requires the sync directory we are resolving.
+        // Its project directory is a path on the remote host, too.
+        if (commands.toolkit.host.type == ToolkitHostType.SSH) return null
+        readableModelPath(commands.toolkit.host, commands.modelOutputPath)
     } catch (notUsable: RuntimeConfigurationError) {
         // The project directory or the profile's toolkit is not usable, so no model here.
         null
