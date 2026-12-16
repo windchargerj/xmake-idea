@@ -33,18 +33,33 @@ import io.xmake.lang.xmake.language.XMakeFile
 import io.xmake.lang.xmake.language.luaDialect
 import io.xmake.project.language.XMakeApiValueCheck
 import io.xmake.project.language.XMakeApis
-import io.xmake.project.language.XMakePolicies
 import io.xmake.project.language.XMakeRuntimeApiRegistration
 import java.io.File
 import java.nio.file.Files
-import java.util.logging.Logger
-import kotlinx.serialization.json.Json
 
 abstract class XMakeTestCase : BasePlatformTestCase() {
 
     companion object {
-        private val Json = Json { ignoreUnknownKeys = true }
-        private val Log = Logger.getLogger(XMakeTestCase::class.java.name)
+        // Only the immutable catalog snapshots are shared. Each test publishes them on its own source.
+        private val defaultApiCatalog by lazy { editorApis().toTestCatalog() }
+        private val defaultPolicyCatalog by lazy {
+            val definitions = XMakeTestData.policies().map { policy ->
+                XMakePolicyDefinition(
+                    name = XMakePolicyName(policy.name),
+                    description = policy.description,
+                    valueSchema = XMakePolicyValueSchema.Unknown,
+                )
+            }
+            XMakePolicyCatalog.from(XMakeRuntimePolicyFacts(definitions))
+        }
+
+        private fun editorApis(): XMakeApis {
+            val apis = XMakeTestData.apis()
+            return apis.copy(
+                xmakeVersion = DocumentedSignatures.baselineVersion,
+                projectDescriptionLoaded = apis.projectDescriptionLoaded ?: true,
+            )
+        }
     }
 
     override fun getTestDataPath(): String {
@@ -81,31 +96,17 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
     }
 
     protected fun loadXMakeApis() {
-        try {
-            installCatalogFixtures(recordedApis(), loadXMakePolicies())
-        } catch (e: Exception) {
-            Log.severe("Failed to load XMake APIs: ${e.message}")
-            error("Failed to load XMake APIs: ${e.message}")
-        }
-    }
-
-    private fun recordedApis(): XMakeApis {
-        val jsonFile = File(testDataPath, XMAKE_APIS_FIXTURE_NAME)
-        require(jsonFile.exists()) { "$XMAKE_APIS_FIXTURE_NAME not found at $testDataPath" }
-        val apis = Json.decodeFromString<XMakeApis>(jsonFile.readText())
-        return apis.copy(
-            xmakeVersion = DocumentedSignatures.baselineVersion,
-            projectDescriptionLoaded = apis.projectDescriptionLoaded ?: true,
+        val source = FakeXMakeCatalogSource()
+        source.publishApi(defaultApiCatalog)
+        source.publishPolicy(defaultPolicyCatalog)
+        project.registerOrReplaceServiceInstance(
+            XMakeCatalogSource::class.java,
+            source,
+            testRootDisposable,
         )
     }
 
-    private fun loadXMakePolicies(): XMakePolicies {
-        val jsonFile = File(testDataPath, XMAKE_POLICIES_FIXTURE_NAME)
-        require(jsonFile.exists()) { "$XMAKE_POLICIES_FIXTURE_NAME not found at $testDataPath" }
-        return Json.decodeFromString<XMakePolicies>(jsonFile.readText())
-    }
-
-    protected fun recordedApis(transform: (XMakeApis) -> XMakeApis = { it }): XMakeApis = transform(recordedApis())
+    protected fun recordedApis(transform: (XMakeApis) -> XMakeApis = { it }): XMakeApis = transform(editorApis())
 
     private val catalogSource: FakeXMakeCatalogSource
         get() = project.service<XMakeCatalogSource>() as? FakeXMakeCatalogSource
@@ -196,7 +197,7 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
         projectScopeKinds: List<String> = emptyList(),
         projectDescriptionLoaded: Boolean? = true,
     ) {
-        val fixture = Json.decodeFromString<XMakeApis>(File(testDataPath, XMAKE_APIS_FIXTURE_NAME).readText())
+        val fixture = XMakeTestData.apis()
         publishXMakeApis(
             fixture.copy(
                 xmakeVersion = xmakeVersion,
@@ -214,24 +215,6 @@ abstract class XMakeTestCase : BasePlatformTestCase() {
                 projectScopeKinds = projectScopeKinds,
                 projectDescriptionLoaded = projectDescriptionLoaded,
             ),
-        )
-    }
-
-    private fun installCatalogFixtures(apis: XMakeApis, policies: XMakePolicies) {
-        val source = FakeXMakeCatalogSource()
-        source.publishApi(apis.toTestCatalog())
-        val definitions = policies.map { policy ->
-            XMakePolicyDefinition(
-                name = XMakePolicyName(policy.name),
-                description = policy.description,
-                valueSchema = XMakePolicyValueSchema.Unknown,
-            )
-        }
-        source.publishPolicy(XMakePolicyCatalog.from(XMakeRuntimePolicyFacts(definitions)))
-        project.registerOrReplaceServiceInstance(
-            XMakeCatalogSource::class.java,
-            source,
-            testRootDisposable,
         )
     }
 

@@ -1,51 +1,48 @@
 package io.xmake.lang.xmake.analysis.catalog
 
-import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.XMakeTestData
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
-import io.xmake.lang.xmake.catalog.api.ApiType
+import io.xmake.lang.xmake.catalog.buildProjectApiIndex
+import io.xmake.lang.xmake.script.modules.ModulePath
+import io.xmake.project.language.XMakeApis
+import junit.framework.TestCase
 
-class ApiIndexExtensionModuleTest : XMakeTestCase() {
+class ApiIndexExtensionModuleTest : TestCase() {
 
     fun testEnumeratesExtensionChildModules() {
-        val lookup = project.xmakeAnalysis.catalog
+        val lookup = buildProjectApiIndex(XMakeTestData.apis())
 
-        assertTrue(lookup.extensionChildModules("core").contains("base"))
-        assertTrue(lookup.extensionChildModules("core.base").contains("json"))
-        assertFalse(lookup.extensionChildModules("core.base.json").contains("json"))
-        assertTrue(
-            lookup.importableModuleApis("core.base.json")
-                .map { it.name }
-                .toSet()
-                .containsAll(setOf("decode", "encode", "loadfile", "savefile", "mark_as_array", "is_marked_as_array"))
+        assertTrue("base" in lookup.extensionChildModules("core"))
+        assertTrue("json" in lookup.extensionChildModules("core.base"))
+        assertFalse("json" in lookup.extensionChildModules("core.base.json"))
+        assertEquals(
+            setOf("decode", "encode", "loadfile", "savefile", "mark_as_array", "is_marked_as_array"),
+            lookup.importableModuleApis("core.base.json").map { it.name }.toSet(),
         )
     }
 
     fun testCallableModuleIsAModulePathNotAFunctionOfItsParent() {
-        publishXMakeApis(
-            io.xmake.project.language.XMakeApis(
+        val lookup = buildProjectApiIndex(
+            XMakeApis(
                 scriptExtensionModuleApis = listOf("core.base.json.encode"),
                 scriptCallableModuleApis = listOf("core.base.bytes", "target.action.install"),
             )
         )
-        val lookup = project.xmakeAnalysis.catalog
+        val script = ApiLookupView.SCRIPT_GLOBAL_ROOT
 
         assertTrue(lookup.isCallableExtensionModule("core.base.bytes"))
         assertTrue(lookup.isExtensionModulePath("core.base.bytes"))
-        assertTrue(lookup.extensionChildModules("core.base").containsAll(listOf("bytes", "json")))
-        assertTrue(
-            lookup.moduleFunctions("core.base.json", ApiLookupView.SCRIPT_GLOBAL_ROOT)
-                .map { it.fullName } == listOf("core.base.json.encode")
+        assertEquals(setOf("bytes", "json"), lookup.extensionChildModules("core.base").toSet())
+        assertEquals(
+            listOf("core.base.json.encode"),
+            lookup.moduleFunctions(ModulePath("core.base.json"), script).map { it.fullName },
         )
-        assertTrue(lookup.moduleFunctions("core.base", ApiLookupView.SCRIPT_GLOBAL_ROOT).isEmpty())
-        assertTrue(
-            lookup.moduleFunctions("target.action", ApiLookupView.SCRIPT_GLOBAL_ROOT)
-                .none { it.name == "install" }
-        )
+        assertTrue(lookup.moduleFunctions(ModulePath("core.base"), script).isEmpty())
+        assertTrue(lookup.moduleFunctions(ModulePath("target.action"), script).isEmpty())
     }
 
     fun testDetectsExtensionModuleOrChildren() {
-        val lookup = project.xmakeAnalysis.catalog
+        val lookup = buildProjectApiIndex(XMakeTestData.apis())
 
         assertTrue(lookup.hasExtensionModuleOrChildren("core"))
         assertTrue(lookup.hasExtensionModuleOrChildren("core.base"))
@@ -54,27 +51,26 @@ class ApiIndexExtensionModuleTest : XMakeTestCase() {
     }
 
     fun testBuiltinModulesFollowTheirDomainAndExtensionsRemainImportable() {
-        val lookup = project.xmakeAnalysis.catalog
-        val types = lookup.apiDeclarationModels().map { it.type }
-        val description = types.filterIsInstance<ApiType.DescriptionApi.BuiltinModuleApi>()
-            .map { it.modulePath.value }.toSet()
-        val script = types.filterIsInstance<ApiType.ScriptApi.BuiltinModuleApi>()
-            .map { it.modulePath.value }.filterNot { it.startsWith("core.") }.toSet()
-        val extensions = types.filterIsInstance<ApiType.ScriptApi.ExtensionModuleApi>()
-            .map { it.modulePath.value }.toSet()
+        val apis = XMakeTestData.apis()
+        val lookup = buildProjectApiIndex(apis)
+        val description = apis.descriptionBuiltinModuleApis.map { it.substringBefore('.') }.toSet()
+        val script = apis.scriptBuiltinModuleApis.map { it.substringBefore('.') }.toSet()
 
         assertTrue(description.isNotEmpty())
         assertTrue(script.isNotEmpty())
         assertEquals(description, lookup.visibleBuiltinModulePaths(ApiLookupView.DESCRIPTION_GLOBAL_ROOT))
         assertEquals(script, lookup.visibleBuiltinModulePaths(ApiLookupView.SCRIPT_GLOBAL_ROOT))
+
+        val extensions = apis.scriptExtensionModuleApis.groupBy { it.substringBeforeLast('.') }
         assertTrue("core.base.json" in extensions)
-        for (path in extensions) {
+        for ((path, exports) in extensions) {
             assertTrue(path, lookup.isExtensionModulePath(path))
-            assertTrue(path, lookup.importableModuleApis(path).isNotEmpty())
+            val imported = lookup.importableModuleApis(path).map { it.fullName }.toSet()
+            assertEquals("Missing exports of $path", emptySet<String>(), exports.toSet() - imported)
         }
-        for (module in types.filterIsInstance<ApiType.ScriptApi.CallableExtensionModule>()) {
-            assertTrue(lookup.isCallableExtensionModule(module.modulePath.value))
-            assertTrue(lookup.isExtensionModulePath(module.modulePath.value))
+        for (path in apis.scriptCallableModuleApis) {
+            assertTrue(path, lookup.isCallableExtensionModule(path))
+            assertTrue(path, lookup.isExtensionModulePath(path))
         }
     }
 }

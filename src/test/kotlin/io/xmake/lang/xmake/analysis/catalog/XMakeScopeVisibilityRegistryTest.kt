@@ -2,37 +2,43 @@ package io.xmake.lang.xmake.analysis.catalog
 
 import io.xmake.lang.XMAKE_APIS_FIXTURE_V3_1_2_NAME
 import io.xmake.lang.XMAKE_SCOPE_VISIBILITY_FIXTURE_NAME
-import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.XMakeTestData
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.catalog.api.DescriptionApiRegistration
+import io.xmake.lang.xmake.catalog.buildProjectApiIndex
 import io.xmake.lang.xmake.description.scope.ConfigurationScopeKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
 import io.xmake.lang.xmake.description.scope.toDescriptionEndKeyword
 import io.xmake.lang.xmake.description.scope.toDescriptionKeyword
 import io.xmake.project.language.XMakeApis
-import java.io.File
+import junit.framework.TestCase
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
 /** What each scope may call, as xmake's own interpreter answers for the xmake of
  *  [XMAKE_APIS_FIXTURE_V3_1_2_NAME]: `scripts/xmake-api-scope-probe.lua` in the test resources. */
-class XMakeScopeVisibilityRegistryTest : XMakeTestCase() {
+class XMakeScopeVisibilityRegistryTest : TestCase() {
+
+    private val apis = Json.decodeFromString<XMakeApis>(XMakeTestData.text(XMAKE_APIS_FIXTURE_V3_1_2_NAME))
 
     fun testEveryScopeOffersWhatTheXmakeInterpreterAccepts() {
         val visibility = scopeVisibility()
-        val lookup = lookupOf(xmakeApis())
-        val scopes = setOf(ROOT) + ConfigurationScopeKind.builtins.map { it.toDescriptionKeyword() }
+        val lookup = buildProjectApiIndex(apis)
+        val views = buildMap {
+            put(ROOT, ApiLookupView.DESCRIPTION_GLOBAL_ROOT)
+            for (kind in ConfigurationScopeKind.builtins) {
+                put(kind.toDescriptionKeyword(), ApiLookupView.configuration(kind))
+            }
+        }
 
-        assertEquals(scopes, visibility.scopes.keys)
-        assertEquals(scopes - ROOT, visibility.refused.keys)
+        assertEquals(views.keys, visibility.scopes.keys)
+        assertEquals(views.keys - ROOT, visibility.refused.keys)
         visibility.scopes.forEach { (scope, accepted) ->
             assertTrue("$scope: both accepted and refused", accepted.intersect(visibility.refused[scope].orEmpty()).isEmpty())
-            val offered = lookup.availableTopLevelCallables(scopeView(scope)).map { it.name }.toSet()
+            val offered = lookup.availableTopLevelCallables(views.getValue(scope)).map { it.name }.toSet()
 
             assertEquals("$scope: offered although xmake refuses it", emptySet<String>(), offered - accepted)
             assertEquals(
@@ -44,8 +50,7 @@ class XMakeScopeVisibilityRegistryTest : XMakeTestCase() {
     }
 
     fun testRootOnlyApisAreTheOnesTheInterpreterRefuses() {
-        val apis = xmakeApis()
-        val rootOnly = lookupOf(apis).apiDeclarationModels()
+        val rootOnly = buildProjectApiIndex(apis).apiDeclarationModels()
             .filter { it.registration == DescriptionApiRegistration.PROJECT_GENERATED }
             .map { it.name }
             .toSet()
@@ -61,9 +66,9 @@ class XMakeScopeVisibilityRegistryTest : XMakeTestCase() {
     }
 
     fun testModuleNamesAreTheInterpretersBuiltinModules() {
-        val moduleFamilies = xmakeApis().descriptionBuiltinModuleApis.map { it.substringBefore('.') }.toSet()
+        val modules = buildProjectApiIndex(apis).visibleBuiltinModulePaths(ApiLookupView.DESCRIPTION_GLOBAL_ROOT)
 
-        assertEquals(scopeVisibility().modules, moduleFamilies)
+        assertEquals(scopeVisibility().modules, modules)
     }
 
     /** xmake resolves these, and completion still leaves them out: modules are reached as
@@ -82,29 +87,8 @@ class XMakeScopeVisibilityRegistryTest : XMakeTestCase() {
         ConfigurationScopeKind.builtins.mapTo(linkedSetOf()) { it.toDescriptionEndKeyword() } +
             DescriptionScopeCallClassifier.NAMESPACE_END_NAME
 
-    private fun xmakeApis(): XMakeApis =
-        Json.decodeFromString(File(testDataPath, XMAKE_APIS_FIXTURE_V3_1_2_NAME).readText())
-
-    private fun lookupOf(apis: XMakeApis): ProjectApiCatalog {
-        publishXMakeApis(apis)
-        return project.xmakeAnalysis.catalog
-    }
-
-    private fun scopeView(scope: String): ApiLookupView =
-        if (scope == ROOT) {
-            ApiLookupView.DESCRIPTION_GLOBAL_ROOT
-        } else {
-            ApiLookupView.configuration(scopeKind(scope))
-        }
-
-    private fun scopeKind(scope: String): ConfigurationScopeKind =
-        ConfigurationScopeKind.builtins.firstOrNull { it.toDescriptionKeyword() == scope }
-            ?: error("unknown scope '$scope'")
-
     private fun scopeVisibility(): ScopeVisibility {
-        val fixture = Json.parseToJsonElement(
-            File(testDataPath, XMAKE_SCOPE_VISIBILITY_FIXTURE_NAME).readText()
-        ) as JsonObject
+        val fixture = Json.parseToJsonElement(XMakeTestData.text(XMAKE_SCOPE_VISIBILITY_FIXTURE_NAME)).jsonObject
         assertFalse("interpreter probe failed: ${fixture["errors"]}", "errors" in fixture)
         assertEquals("target", (fixture.getValue("root_scope_kind") as JsonPrimitive).content)
         return ScopeVisibility(
