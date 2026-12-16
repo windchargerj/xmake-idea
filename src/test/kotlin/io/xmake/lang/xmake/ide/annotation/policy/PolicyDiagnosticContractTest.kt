@@ -21,6 +21,27 @@ class PolicyDiagnosticContractTest : XMakeTestCase() {
         clean()
     }
 
+    fun testOnlyTheBuiltinPolicyCallIsCheckedAcrossAGlobalReplacement() = code {
+        """
+            set_policy("missing.before", true)
+            function set_policy(name, value) end
+            set_policy("missing.after", true)
+        """
+    }.highlighting {
+        onlyWarningsAt("\"missing.before\"")
+        warningAt("\"missing.before\"").contains("Unknown Xmake policy")
+        noErrors()
+    }
+
+    fun testPolicyCallWithBuiltinAndLuaInvocationsDoesNotAnnotate() = code {
+        """
+            function configure() set_policy("missing.mixed", true) end
+            configure()
+            function set_policy(name, value) end
+            configure()
+        """
+    }.highlighting { clean() }
+
     fun testMemberAccessSetPolicyDoesNotAnnotate() = code {
         """
             local helper = {}
@@ -85,6 +106,24 @@ class PolicyDiagnosticContractTest : XMakeTestCase() {
         }.highlighting {
             onlyWarningsAt("\"missing.policy\"")
             warningAt("\"missing.policy\"").contains("Unknown Xmake policy")
+            noErrors()
+        }
+    }
+
+    fun testPolicyOnlyCatalogStillRespectsGlobalLuaBindings() {
+        replacePolicySource(readyPolicySource())
+        code {
+            """
+                set_policy("builtin.policy", true)
+                function configure() set_policy("mixed.policy", true) end
+                configure()
+                function set_policy(name, value) end
+                configure()
+                set_policy("lua.policy", true)
+            """
+        }.highlighting {
+            onlyWarningsAt("\"builtin.policy\"")
+            warningAt("\"builtin.policy\"").contains("Unknown Xmake policy")
             noErrors()
         }
     }

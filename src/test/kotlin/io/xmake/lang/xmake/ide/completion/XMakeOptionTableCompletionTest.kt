@@ -305,6 +305,15 @@ class XMakeOptionTableCompletionTest : XMakeTestCase() {
         }
     }
 
+    fun testGlobalLuaReplacementDoesNotOfferDocumentedOptions() {
+        code {
+            """
+            function add_requires(name, custom) end
+            add_requires("tbox", {<caret>})
+            """
+        }.completion { hides("optional", "system", "verify") }
+    }
+
     fun testDocumentedOptionsAreOfferedWhenInstalledXMakeMeetsBaseline() {
         for (version in listOf("3.1.2", "3.1.2+HEAD.000000000", "3.2.0")) {
             publishRuntimeApiTypes(xmakeVersion = version)

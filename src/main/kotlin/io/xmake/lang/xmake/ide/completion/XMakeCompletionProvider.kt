@@ -103,7 +103,7 @@ private class CompletionRequest(
 
         when (context.role) {
             ArgumentRole.MODULE_PATH -> {
-                add(XMakeModuleCompletionSource.importPathCompletions(project, context.prefix, site.completionPosition))
+                add(XMakeModuleCompletionSource.importPathCompletions(project, context.prefix, context.token))
                 return
             }
             ArgumentRole.POLICY_NAME -> {
@@ -115,7 +115,7 @@ private class CompletionRequest(
                 XMakeArgumentCompletionSource.instancePropertyCompletions(project, checkNotNull(context.instanceProperty))
             )
             ArgumentRole.ENUM_VALUES -> {
-                val (used, others) = XMakeArgumentCompletionSource.enumValueCompletions(site, context) ?: return
+                val (used, others) = XMakeArgumentCompletionSource.enumValueCompletions(context) ?: return
                 add(used, USED_ARGUMENT_VALUE_PRIORITY)
                 add(others)
             }
@@ -128,7 +128,7 @@ private class CompletionRequest(
             ArgumentRole.MODE_NAME,
             ArgumentRole.TOOLCHAIN_NAME,
             ArgumentRole.TOOL_NAME,
-            -> add(XMakeArgumentCompletionSource.nameCompletions(site, context.role))
+            -> add(XMakeArgumentCompletionSource.nameCompletions(context, site.semanticView))
 
             // Booleans and callbacks come from Lua keyword completion.
             ArgumentRole.BOOLEAN_VALUE, ArgumentRole.FUNCTION_VALUE, ArgumentRole.NONE -> Unit

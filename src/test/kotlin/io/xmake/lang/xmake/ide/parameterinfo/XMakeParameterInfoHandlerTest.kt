@@ -152,6 +152,36 @@ class XMakeParameterInfoHandlerTest : XMakeTestCase() {
         assertNull(call.owner)
     }
 
+    fun testGlobalReplacementOnlyHidesHintsAfterItsDefinition() {
+        val before = callAt("set_kind(<caret>'binary')\nfunction set_kind(left, right) end")
+        assertEquals(listOf("kind: string"), before.items)
+        assertNull(callAt("function set_kind(left, right) end\nset_kind(<caret>'a', 'b')").owner)
+    }
+
+    fun testRepeatedCallNeedsTheSameBuiltinOnEveryInvocation() {
+        val helper = "function configure() set_kind(<caret>'binary') end"
+        val stable = callAt("$helper\nconfigure()\nconfigure()")
+        assertEquals(listOf("kind: string"), stable.items)
+        val mixed = "$helper\nconfigure()\nfunction set_kind(value) end\nconfigure()"
+        assertNull(callAt(mixed).owner)
+
+        clearApiCatalog()
+        assertEquals(listOf("kind: string"), callAt("set_kind(<caret>'binary')").items)
+        assertNull(callAt(mixed).owner)
+        assertNull(callAt("function set_kind(value) end\nset_kind(<caret>'lua')").owner)
+    }
+
+    fun testScriptHookCapturesLocalsButNotDescriptionGlobals() {
+        val hook = """target("app") on_load(function (target) is_plat(<caret>"linux") end) target_end()"""
+        val global = callAt("function is_plat(custom) end\n$hook")
+        assertEquals(listOf("plat: string"), global.items)
+        assertNull(callAt("local function is_plat(custom) end\n$hook").owner)
+
+        clearApiCatalog()
+        assertEquals(listOf("plat: string"), callAt(hook).items)
+        assertNull(callAt(hook.replace("is_plat", "set_kind")).owner)
+    }
+
     fun testOptionApiAtTheDescriptionRootShowsNoHint() {
         assertNull(callAt("""set_showmenu(<caret>true)""").owner)
     }

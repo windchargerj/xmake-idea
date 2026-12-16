@@ -69,6 +69,17 @@ class XMakeParameterNameHintsProviderTest : XMakeTestCase() {
         )
     }
 
+    fun testOnlyTheCallBeforeGlobalReplacementGetsAParameterName() {
+        val hints = hintsOf(
+            """
+            set_kind("binary")
+            function set_kind(left, right) end
+            set_kind("left", "right")
+            """.trimIndent(),
+        )
+        assertEquals(mapOf("\"binary\"" to "kind"), hints)
+    }
+
     private fun hintsOf(code: String): Map<String, String> {
         val file = configureXMakeLua(code)
         val calls = PsiTreeUtil.findChildrenOfType(file, LuaFunctionCall::class.java)

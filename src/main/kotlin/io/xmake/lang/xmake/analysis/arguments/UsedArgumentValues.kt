@@ -10,6 +10,7 @@ import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.shape.LuaStaticStringLiterals
+import io.xmake.lang.xmake.analysis.calls.DescriptionBindings
 import io.xmake.lang.xmake.analysis.calls.InstancePropertyCall
 import io.xmake.lang.xmake.analysis.description.project.DescriptionModel
 import io.xmake.lang.xmake.analysis.location.storedFileOrNull
@@ -52,19 +53,28 @@ internal object UsedArgumentValues {
             val parameter = ApiSignatures.documentedParameterAt(apiName, scopeName, ordinal)
             val takesTheRest = parameter?.takesTheRest == true
             val values = linkedSetOf<String>()
-            for (source in DescriptionModel.forPlace(place)?.files.orEmpty()) {
+            val model = DescriptionModel.forPlace(place) ?: return emptyList()
+            for (source in model.files) {
+                val bindings = model.bindingsFor(source.psi)
                 for (call in PsiTreeUtil.findChildrenOfType(source.psi, LuaFunctionCall::class.java)) {
-                    collectFrom(call, takesTheRest, values)
+                    collectFrom(call, bindings, takesTheRest, values)
                 }
             }
             return values.toList()
         }
 
-        private fun collectFrom(call: LuaFunctionCall, takesTheRest: Boolean, values: MutableSet<String>) {
+        private fun collectFrom(
+            call: LuaFunctionCall,
+            bindings: DescriptionBindings,
+            takesTheRest: Boolean,
+            values: MutableSet<String>,
+        ) {
             val args = call.firstArgumentList ?: return
             val instance = InstancePropertyCall.at(args)
             val name = if (instance == null) args.calledFunction?.name else instance.propertyApiName(args)
-            if (name != apiName || !matchesScope(call)) return
+            if (name != apiName) return
+            if (instance == null && !bindings.isUnshadowedCandidate(call)) return
+            if (!matchesScope(call, instance)) return
 
             // target:set("kind", value) and set_kind(value) share API ordinal zero.
             val arguments = args.arguments
@@ -76,10 +86,10 @@ internal object UsedArgumentValues {
             }
         }
 
-        private fun matchesScope(call: LuaFunctionCall): Boolean {
+        private fun matchesScope(call: LuaFunctionCall, instance: InstancePropertyCall?): Boolean {
             val wanted = scopeName ?: return true
             return LookupContext.at(call).anyScope { scope ->
-                scope.isScript || scope.descriptionApiScopeKind?.toDescriptionKeywordOrNull() == wanted
+                (scope.isScript && instance != null) || scope.descriptionApiScopeKind?.toDescriptionKeywordOrNull() == wanted
             }
         }
     }

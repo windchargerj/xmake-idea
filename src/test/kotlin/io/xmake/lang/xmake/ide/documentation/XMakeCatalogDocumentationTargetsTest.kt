@@ -1,5 +1,6 @@
 package io.xmake.lang.xmake.ide.documentation
 
+import com.intellij.platform.backend.documentation.DocumentationTarget
 import com.intellij.platform.backend.documentation.DocumentationTargetProvider
 import com.intellij.platform.backend.documentation.LookupElementDocumentationTargetProvider
 import io.xmake.lang.XMakeTestCase
@@ -24,6 +25,29 @@ class XMakeCatalogDocumentationTargetsTest : XMakeTestCase() {
             "expected set_kind presentation, got ${presentation.presentableText}",
             "set_kind" in presentation.presentableText,
         )
+    }
+
+    fun testHoverDoesNotChooseBuiltinDocumentationForLuaOrMixedCalls() {
+        val file = configureXMakeLua(
+            """
+            set_kind("binary")
+            function configure() set_kind("shared") end
+            configure()
+            function set_kind(value) end
+            configure()
+            set_kind("lua")
+            """.trimIndent(),
+        )
+        val provider = registeredProvider()
+        fun targets(argument: String): List<DocumentationTarget> {
+            val offset = file.text.indexOf("set_kind(\"$argument\")")
+            assertTrue(offset >= 0)
+            return provider.documentationTargets(file, offset)
+        }
+
+        assertEquals(1, targets("binary").size)
+        assertTrue(targets("shared").isEmpty())
+        assertTrue(targets("lua").isEmpty())
     }
 
     fun testAHookInsideItsScopeIsDocumentedByTheEntryOfThatScope() {

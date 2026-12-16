@@ -1,6 +1,5 @@
 package io.xmake.lang.xmake.ide.completion.context
 
-import io.xmake.lang.lua.analysis.calls.isDirectGlobalCall
 import io.xmake.lang.lua.psi.LuaExpression
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.lua.psi.LuaPsiVisibleLeaves
@@ -14,7 +13,6 @@ import io.xmake.lang.xmake.analysis.arguments.UnqualifiedCall
 import io.xmake.lang.xmake.analysis.arguments.instanceScopeName
 import io.xmake.lang.xmake.analysis.arguments.lookupUnqualifiedCall
 import io.xmake.lang.xmake.analysis.calls.InstancePropertyCall
-import io.xmake.lang.xmake.analysis.imports.syntax.PsiScriptImportCallParser
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.scopes.ScopeTable
 import io.xmake.lang.xmake.analysis.scopes.TableFields
@@ -32,6 +30,20 @@ internal class ArgumentContextDetector(private val site: CompletionSite) {
     private val argumentToken by lazy(LazyThreadSafetyMode.NONE) {
         leaf?.let { ArgumentTokenAtCaret.resolve(file, offset, it) }
     }
+    private val valuePosition by lazy(LazyThreadSafetyMode.NONE) {
+        argumentToken?.let { argumentPositionAt(it.node, offset) }
+    }
+
+    // A table with no keyed fields can offer both option keys and array values for the same call.
+    private val valueCall by lazy(LazyThreadSafetyMode.NONE) {
+        val call = valuePosition?.args?.parent as? LuaFunctionCall ?: return@lazy null
+        val requiresDirectCall = when (call.calleeName) {
+            "import", "inherit", "add_imports" -> true
+            else -> false
+        }
+        call.lookupUnqualifiedCall(forCompletion = true, requireDirectCall = requiresDirectCall)
+    }
+
     private val runtime by lazy(LazyThreadSafetyMode.NONE) { ArgumentCatalog.runtimeArguments(project) }
 
     fun detect(): CompletionContext? {
@@ -46,21 +58,12 @@ internal class ArgumentContextDetector(private val site: CompletionSite) {
 
     private fun argumentValue(): CompletionContext.ArgumentValue? {
         val token = argumentToken ?: return null
-        val position = argumentPositionAt(token.node, offset) ?: return null
+        val position = valuePosition ?: return null
         InstancePropertyCall.at(position.args)?.let { shape ->
             return instanceArgument(shape, token, position)
         }
 
-        val call = position.args.parent as? LuaFunctionCall ?: return null
-        val calleeName = call.calleeName ?: return null
-        val eligible = when (calleeName) {
-            "import", "inherit" -> PsiScriptImportCallParser.isImportCall(call)
-            "add_imports" -> call.isDirectGlobalCall(setOf("add_imports"))
-            else -> true
-        }
-        if (!eligible) return null
-
-        val candidate = call.lookupUnqualifiedCall(unknownCallersFallback = site.completionView) ?: return null
+        val candidate = valueCall ?: return null
         val apiType = when (candidate) {
             is UnqualifiedCall.Resolved -> candidate.api.xmakeApiType
             is UnqualifiedCall.DocumentationOnly -> null
@@ -204,9 +207,12 @@ internal class ArgumentContextDetector(private val site: CompletionSite) {
     private fun optionTableApi(argument: TableFields.Argument): Pair<String, String?>? {
         val instance = InstancePropertyCall.at(argument.args)
         if (instance == null) {
-            val candidate = argument.call.lookupUnqualifiedCall(unknownCallersFallback = site.completionView)
-                ?: return null
-            return candidate.name to candidate.scopeName
+            val candidate = if (argument.args === valuePosition?.args) {
+                valueCall
+            } else {
+                argument.call.lookupUnqualifiedCall(forCompletion = true)
+            }
+            return candidate?.let { it.name to it.scopeName }
         }
 
         val name = instance.propertyApiName(argument.args) ?: return null

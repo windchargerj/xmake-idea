@@ -314,6 +314,47 @@ class XMakeArgumentValueCompletionTest : XMakeTestCase() {
         }
     }
 
+    fun testGlobalReplacementInAnIncludedFileHidesBuiltinArgumentValues() {
+        code {
+            file("override.lua", "function set_kind(left, right) end")
+            """
+            includes("override.lua")
+            set_kind("<caret>")
+            """
+        }.completion { hides("binary", "static", "shared") }
+    }
+
+    fun testRepeatedPolicyCallOffersNamesOnlyWhileTheBindingStaysBuiltin() {
+        val helper = """function configure() set_policy("c<caret>", true) end"""
+        code { "$helper\nconfigure()\nconfigure()" }.completion {
+            shows("check.auto_ignore_flags", "compatibility.version")
+        }
+        code { "$helper\nconfigure()\nfunction set_policy(name, value) end\nconfigure()" }.completion {
+            hides("check.auto_ignore_flags", "compatibility.version")
+        }
+    }
+
+    fun testLuaCallsDoNotPromoteTheirStringsInBuiltinCompletion() {
+        code {
+            file("custom.lua", "function set_kind(value) end")
+            """
+            set_kind(<caret>)
+            on_load(function (target)
+                import("custom", {inherit = true})
+                set_kind("phony")
+            end)
+            function configure() set_kind("static") end
+            configure()
+            function set_kind(kind) end
+            configure()
+            set_kind("shared")
+            """
+        }.completion {
+            startsWith("binary")
+            shows("static", "shared", "phony")
+        }
+    }
+
     fun testMemberValueApiStaysQuiet() {
         code {
             """

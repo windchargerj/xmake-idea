@@ -11,7 +11,6 @@ import io.xmake.lang.xmake.analysis.scopes.model.DomainRoot
 import io.xmake.lang.xmake.ide.completion.candidates.XMakeCompletionCandidate.EnumValue
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
 import io.xmake.lang.xmake.ide.completion.context.InstanceProperty
-import io.xmake.lang.xmake.ide.completion.site.CompletionSite
 
 internal object XMakeArgumentCompletionSource {
 
@@ -20,19 +19,22 @@ internal object XMakeArgumentCompletionSource {
             .map { XMakeCompletionCandidate.Name(it, property.scope) }
 
     fun enumValueCompletions(
-        site: CompletionSite,
         context: CompletionContext.ArgumentValue,
     ): Pair<List<EnumValue>, List<EnumValue>>? {
         val choices = context.enumValues ?: return null
         val parameter = choices.parameter ?: return null
-        val used = UsedArgumentValues.collect(site.position, context.calleeName, context.scopeName, context.ordinal)
+        val used = UsedArgumentValues.collect(context.token, context.calleeName, context.scopeName, context.ordinal)
         return choices.values.map { EnumValue(it, parameter) }.partition { it.name in used }
     }
 
-    fun nameCompletions(site: CompletionSite, role: ArgumentRole): List<XMakeCompletionCandidate.Name> {
+    fun nameCompletions(
+        context: CompletionContext.ArgumentValue,
+        view: ApiLookupView,
+    ): List<XMakeCompletionCandidate.Name> {
+        val role = context.role
         val kind = role.name.removeSuffix("_NAME").lowercase()
-        val allValues = ArgumentCatalog.namesFor(site.project, site.position, role)
-        val values = visibleDeclaredNameValues(site.position, role, site.semanticView, allValues)
+        val allValues = ArgumentCatalog.namesFor(context.token.project, context.token, role)
+        val values = visibleDeclaredNameValues(context.token, role, view, allValues)
         return values.map { XMakeCompletionCandidate.Name(it, kind) }
     }
 

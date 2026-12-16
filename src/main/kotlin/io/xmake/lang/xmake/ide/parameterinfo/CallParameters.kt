@@ -2,6 +2,7 @@ package io.xmake.lang.xmake.ide.parameterinfo
 
 import io.xmake.lang.lua.psi.LuaArgs
 import io.xmake.lang.lua.psi.LuaFunctionCall
+import io.xmake.lang.lua.psi.LuaIdentifierRoles
 import io.xmake.lang.xmake.analysis.arguments.ApiParameter
 import io.xmake.lang.xmake.analysis.arguments.ApiSignatures
 import io.xmake.lang.xmake.analysis.arguments.ArgumentCatalog
@@ -33,7 +34,8 @@ internal object CallParameters {
         fun signature(api: ApiModel): CallSignature? =
             ApiSignatures.parameters(call.project, api)?.let { CallSignature(api.fullName, it) }
 
-        call.resolveMemberApi()?.let { return signature(it) }
+        val callee = call.calledFunction ?: return null
+        if (LuaIdentifierRoles.isMemberName(callee)) return call.resolveMemberApi()?.let(::signature)
         return when (val candidate = call.lookupUnqualifiedCall()) {
             is UnqualifiedCall.Resolved -> signature(candidate.api)
             is UnqualifiedCall.DocumentationOnly ->
