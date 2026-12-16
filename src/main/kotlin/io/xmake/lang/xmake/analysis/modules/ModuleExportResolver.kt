@@ -56,19 +56,20 @@ internal class ModuleExportResolver(
                 resolutionKey = key,
                 apis = emptyList(),
                 kind = file.kind.toImportedObjectKind(),
+                fileSource = file.source,
             )
         }
 
         val source = luaModules.extract(file, path)
-        if (file.source == ModuleFileSource.LOCAL) return source.copy(resolutionKey = key)
+        if (file.source == ModuleFileSource.LOCAL) return source.copy(resolutionKey = key, fileSource = file.source)
 
         // Xmake's runtime APIs take precedence, but navigation still needs the Lua declarations.
         val runtimeApis = findIndexedExports(path)?.apis.orEmpty()
-        return source.copy(resolutionKey = key, apis = runtimeApis.ifEmpty { source.apis })
+        return source.copy(resolutionKey = key, fileSource = file.source, apis = runtimeApis.ifEmpty { source.apis })
     }
 
     /** An import of `a.b` can refer to a callable declared by the Lua module `a`. */
-    private fun resolveParentMember(binding: ImportBinding): ModuleExports? {
+    fun resolveParentMember(binding: ImportBinding): ModuleExports? {
         val path = binding.modulePath.value
         val (parentPath, memberName) = path.splitByLastDot()
         if (parentPath == null) return null
@@ -84,6 +85,7 @@ internal class ModuleExportResolver(
             resolutionKey = binding.fileResolutionKey(file, memberName),
             apis = emptyList(),
             kind = ImportedObjectKind.CALLABLE,
+            fileSource = file.source,
         )
     }
 }

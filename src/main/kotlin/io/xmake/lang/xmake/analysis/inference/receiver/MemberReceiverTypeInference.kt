@@ -1,6 +1,7 @@
 package io.xmake.lang.xmake.analysis.inference.receiver
 
 import com.intellij.psi.PsiElement
+import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
 import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
 import io.xmake.lang.xmake.analysis.names.VisibleSymbolResolver
@@ -18,13 +19,15 @@ internal object MemberReceiverTypeInference {
         context: ApiLookupView
     ): VisibleSymbol? {
         if (name.contains('.') || name.contains(':')) return null
-        return when (val symbol = VisibleSymbolResolver.find(place, name, beforeOffset, context)) {
-            is VisibleSymbol.LuaBinding ->
-                symbol.copy(inferredType = IdentifierTypeInference.inferType(symbol.declaration, context))
-
-            else -> symbol
-        }
+        return VisibleSymbolResolver.find(place, name, beforeOffset, context)?.withInferredValue(context)
     }
+
+    fun receiverSymbol(identifier: LuaIdentifier, context: ApiLookupView): VisibleSymbol? =
+        VisibleSymbolResolver.resolve(identifier, context)?.withInferredValue(context)
+
+    private fun VisibleSymbol.withInferredValue(context: ApiLookupView): VisibleSymbol =
+        if (this is VisibleSymbol.LuaBinding) copy(value = IdentifierTypeInference.inferValue(declaration, context))
+        else this
 
     /** [receiverSymbol]'s type for a member call: a binding without an inferable type answers
      *  [XMakeType.Unknown], so a found receiver never reads as a missing one. */

@@ -61,13 +61,10 @@ internal fun InstancePropertyCall.instanceScopeName(context: ApiLookupView = Loo
     return (type as? XMakeType.Instance)?.instanceType?.value
 }
 
-/** Instance methods and module functions require a resolved selector. */
+/** Argument metadata belongs to the same member as navigation and call classification. */
 internal fun LuaFunctionCall.resolveMemberApi(): ApiModel? {
     val function = calledFunction ?: return null
     val context = LookupContext.forIdentifier(function)
-    val selector = IdentifierResolution(function, context).qualifiedApiSelector() ?: return null
-    return when (val resolution = project.xmakeAnalysis.catalog.resolveQualifiedSelector(selector, context)) {
-        is ApiResolutionResult.Resolved -> resolution.api
-        is ApiResolutionResult.NotFound -> null
-    }
+    val result = IdentifierResolution(function, context).resolveMember()
+    return (result as? ApiResolutionResult.Resolved)?.api
 }

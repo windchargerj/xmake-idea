@@ -8,7 +8,11 @@ import io.xmake.lang.xmake.analysis.names.classification.XMakeCallKind
 import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
 import io.xmake.lang.xmake.analysis.inference.receiver.MemberReceiverTypeInference
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
+import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
+import io.xmake.lang.xmake.analysis.lookup.InferredValue
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
+import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
+import io.xmake.lang.xmake.analysis.lookup.pathForReceiver
 import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
 import io.xmake.lang.xmake.analysis.project.ProjectModules
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
@@ -21,8 +25,10 @@ import io.xmake.lang.xmake.script.modules.ModulePath
 internal data class XMakeMemberCallResolution(
     val callKind: MemberCallKind,
     val selector: QualifiedApiSelector?,
-    val isVisible: Boolean
+    val result: ApiResolutionResult,
 ) {
+    val isVisible: Boolean get() = result is ApiResolutionResult.Resolved
+
     val classification: XMakeCallKind?
         get() = if (isVisible) xmakeOverlayKindFor(callKind) else null
 }
@@ -32,17 +38,10 @@ internal object XMakeMemberCallResolver {
     fun resolveDirect(
         element: LuaIdentifier,
         context: ApiLookupView,
-        file: XMakeFile? = element.containingFile as? XMakeFile
     ): XMakeMemberCallResolution? {
-        val memberAccess = LuaMemberAccessDetector.findDirectMemberAccess(element) ?: return null
-        val receiverType = IdentifierTypeInference.inferType(memberAccess.receiver, context) ?: return null
-        return resolveMemberCall(
-            element = element,
-            receiverType = receiverType,
-            separator = memberAccess.separator,
-            context = context,
-            file = file
-        )
+        val access = LuaMemberAccessDetector.findDirectMemberAccess(element) ?: return null
+        val receiver = IdentifierTypeInference.inferValue(access.receiver, context) ?: return null
+        return resolveMemberCall(element, receiver, access.receiver.name, access.separator, context)
     }
 
     fun resolveRecovered(
@@ -50,47 +49,52 @@ internal object XMakeMemberCallResolver {
         access: LuaIncompleteMemberAccess,
         context: ApiLookupView
     ): XMakeMemberCallResolution? {
-        val file = element.containingFile as? XMakeFile
-        val receiverType = recoveredReceiverType(element, access, context, file) ?: return null
-        return resolveMemberCall(element, receiverType, access.separator, context, file)
+        val receiver = recoveredReceiver(element, access, context) ?: return null
+        return resolveMemberCall(element, receiver, access.receiverPath, access.separator, context)
     }
 
-    private fun recoveredReceiverType(
+    private fun recoveredReceiver(
         element: LuaIdentifier,
         access: LuaIncompleteMemberAccess,
         context: ApiLookupView,
-        file: XMakeFile?
-    ): XMakeType? {
-        access.receiver?.let { IdentifierTypeInference.inferType(it, context) }?.let { return it }
-
-        val symbol = MemberReceiverTypeInference.receiverSymbol(
-            element, access.receiverPath, access.receiverEndOffset, context
-        )
-        symbol?.inferredType?.let { return it }
+    ): InferredValue? {
+        val name = access.receiverPath.substringBefore('.')
+        if (name == access.receiverPath) {
+            access.receiver?.let { IdentifierTypeInference.inferValue(it, context) }?.let { return it }
+        }
+        val symbol = MemberReceiverTypeInference.receiverSymbol(element, name, access.receiverEndOffset, context)
+        if (symbol != null && (name == access.receiverPath || symbol !is VisibleSymbol.BuiltinModule)) {
+            return symbol.value
+        }
 
         if (access.separator != ".") return null
-        val path = element.project.xmakeAnalysis.modules.resolvePath(access.receiverPath, context, file, element) ?: return null
-        return XMakeType.Module(ModulePath(path))
+        val file = element.containingFile as? XMakeFile
+        val path = element.project.xmakeAnalysis.modules.resolvePath(access.receiverPath, context, file, element)
+            ?: return null
+        return InferredValue(XMakeType.Module(ModulePath(path)))
     }
 
-    private fun resolveMemberCall(
+    fun resolveMemberCall(
         element: LuaIdentifier,
-        receiverType: XMakeType,
+        value: InferredValue,
+        receiverPath: String,
         separator: String,
         context: ApiLookupView,
-        file: XMakeFile?
     ): XMakeMemberCallResolution {
-        val memberAccess = separator.toMemberAccess()
-        val receiver = MemberCallClassifier.classifyReceiver(receiverType, memberAccess)
-        val selector = selectorFor(receiver, element.name)
         val analysis = element.project.xmakeAnalysis
-        val isVisible = selector != null &&
-            isMemberVisible(analysis.catalog, analysis.modules, selector, context, file, element)
-        return XMakeMemberCallResolution(
-            callKind = receiver.callKind,
-            selector = selector,
-            isVisible = isVisible
-        )
+        val module = value.importedModule
+        if (module != null && separator == ".") {
+            val path = module.pathForReceiver(receiverPath)
+            val selector = path?.let { QualifiedApiSelector.ModuleFunction(it, element.name) }
+            val result = analysis.imports.resolveMember(module, receiverPath, element.name, context)
+            return XMakeMemberCallResolution(MemberCallKind.MODULE_MEMBER, selector, result)
+        }
+
+        val receiver = MemberCallClassifier.classifyReceiver(value.type, separator.toMemberAccess())
+        val selector = selectorFor(receiver, element.name)
+        val result = selector?.let { analysis.catalog.resolveQualifiedSelector(it, context) }
+            ?: ApiResolutionResult.NotFound
+        return XMakeMemberCallResolution(receiver.callKind, selector, result)
     }
 
     fun isMemberVisible(
@@ -103,7 +107,7 @@ internal object XMakeMemberCallResolver {
     ): Boolean =
         when (selector) {
             is QualifiedApiSelector.ModuleFunction ->
-                modules.receiverFunctions(selector.modulePath.value, context, file, place)
+                modules.visibleFunctions(selector.modulePath.value, context, file, place)
                     .any { it.name == selector.functionName }
 
             is QualifiedApiSelector.InstanceMethod ->

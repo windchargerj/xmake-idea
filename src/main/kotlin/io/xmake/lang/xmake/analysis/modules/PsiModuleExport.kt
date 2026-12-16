@@ -12,18 +12,19 @@ import com.intellij.psi.SmartPsiElementPointer
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.xmake.analysis.lookup.ModuleMemberDeclaration
 
 class PsiModuleExport private constructor(
-    val name: String,
+    override val name: String,
     private val declarationPointer: SmartPsiElementPointer<PsiElement>?,
     private val declarationFilePointer: SmartPsiElementPointer<PsiFile>?,
     private val sourceProject: Project?,
     private val sourceVirtualFile: VirtualFile?,
     val declarationOffset: Int?,
     val declarationText: String?
-) {
+) : ModuleMemberDeclaration {
     @RequiresReadLock
-    fun resolveDeclarationElement(): PsiElement? {
+    override fun resolveDeclarationElement(): PsiElement? {
         ApplicationManager.getApplication().assertReadAccessAllowed()
         ProgressManager.checkCanceled()
         if (sourceProject?.isDisposed == true) {

@@ -3,6 +3,7 @@ package io.xmake.lang.xmake.ide.completion.context
 import com.intellij.psi.PsiElement
 import io.xmake.lang.xmake.analysis.arguments.ArgumentRole
 import io.xmake.lang.xmake.analysis.arguments.DocumentedParameter
+import io.xmake.lang.xmake.analysis.lookup.ImportedModuleBinding
 import io.xmake.lang.xmake.analysis.scopes.ScopeTable
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.script.instances.InstanceType
@@ -21,6 +22,7 @@ sealed interface CompletionContext {
         data class Module(
             val modulePath: String,
             val hasUnknownMembers: Boolean = false,
+            val binding: ImportedModuleBinding? = null,
         ) : MemberAccess
 
         data class Instance(val type: InstanceType) : MemberAccess

@@ -40,7 +40,7 @@ internal object IdentifierReferenceQuery {
         if (result !is ApiResolutionResult.Resolved) return null
         return ReferenceTarget.Api(
             api = result.api,
-            importedDeclaration = resolver.findImportedMemberDeclaration()
+            importedDeclaration = result.declaration?.resolveDeclarationElement()
         )
     }
 

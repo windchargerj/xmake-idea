@@ -1,8 +1,14 @@
 package io.xmake.lang.xmake.analysis.modules
 
 import io.xmake.lang.XMakeTestCase
-import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
+import io.xmake.lang.lua.psi.LuaFunctionCall
+import io.xmake.lang.xmake.analysis.arguments.resolveMemberApi
+import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
+import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierResolution
+import io.xmake.lang.xmake.analysis.scopes.LookupContext
+import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 
 /**
  * Doc-backed module lookup coverage for xmake imports.
@@ -181,11 +187,100 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
             assertTrue(direct.children.isEmpty())
             assertTrue(direct.functions.isEmpty())
 
-            // The inferred receiver carries the canonical path even though only h is bound.
-            val inferred = modules.completionMembers("hello4", context, xmakeFile, hasUnknownMembers = true)
+            val binding = requireNotNull(project.xmakeAnalysis.imports.findReceiverBindingFacts(xmakeFile, "h"))
+            val inferred = modules.completionMembers("hello4", context, xmakeFile, binding = binding)
             assertEquals(listOf("greet"), inferred.functions.map { it.name })
-            assertEquals(inferred.functions, modules.receiverFunctions("hello4", context, xmakeFile))
+            assertEquals(binding.apis, inferred.functions)
             assertEquals(inferred.functions, modules.completionMembers("h", context, xmakeFile).functions)
+        }
+    }
+
+    fun testSamePathKeepsTheBoundRootAcrossAssignmentsAndRebinding() {
+        code {
+            file("mods/a/hello.lua", luaModule("from_a", "shared"))
+            file("mods/b/hello.lua", luaModule("from_b", "shared"))
+            targetHook(body = """
+                local first = import("hello", {rootdir = "mods/a", alias = "current"})
+                local saved = current
+                local copy = first
+                local second = import("hello", {rootdir = "mods/b", alias = "current"})
+                saved.shared()
+                copy.shared()
+                current.shared()
+                second.shared()
+            """)
+        }.editor {
+            val calls = identifiers("shared")
+            assertEquals(4, calls.size)
+            for ((call, root) in calls.zip(listOf("a", "a", "b", "b"))) {
+                val context = LookupContext.forIdentifier(call)
+                val resolution = IdentifierResolution(call, context)
+                val result = resolution.resolveMember() as ApiResolutionResult.Resolved
+                assertEquals("hello.shared", result.api.fullName)
+                val target = requireNotNull(result.declaration?.resolveDeclarationElement())
+                assertEquals(projectFile("mods/$root/hello.lua").virtualFile, target.containingFile.virtualFile)
+
+                val receiver = requireNotNull(resolution.memberCall).receiver
+                val binding = requireNotNull(IdentifierTypeInference.inferValue(receiver, context)?.importedModule)
+                val members = project.xmakeAnalysis.modules.completionMembers("hello", context, xmakeFile, call, binding)
+                assertEquals(setOf("from_$root", "shared"), members.functions.map { it.name }.toSet())
+            }
+        }
+    }
+
+    fun testLocalModuleDoesNotBorrowMissingMembersFromTheCatalog() {
+        code {
+            file("core/base/json.lua", luaModule("custom"))
+            targetHook(body = """
+                local json = import("core.base.json")
+                local copy = json
+                copy.custom()
+                copy.encode()
+            """)
+        }.editor {
+            val local = identifiers("custom").single()
+            val missing = identifiers("encode").single()
+            assertEquals("core.base.json.custom", (local.parent as LuaFunctionCall).resolveMemberApi()?.fullName)
+            assertNull((missing.parent as LuaFunctionCall).resolveMemberApi())
+            val resolution = IdentifierResolution(missing, LookupContext.forIdentifier(missing))
+            assertSame(ApiResolutionResult.NotFound, resolution.resolve())
+            assertFalse(requireNotNull(resolution.directMember).isVisible)
+        }
+    }
+
+    fun testEmptyLocalModuleShadowsCatalogFunctionsEvenThroughAnAlias() {
+        code {
+            file("core/base/json.lua", "local internal = {}")
+            targetHook(body = """
+                import("core.base.json", {alias = "codec"})
+                codec.encode()
+            """)
+        }.editor {
+            val call = identifiers("encode").single()
+            val context = LookupContext.forIdentifier(call)
+            val analysis = project.xmakeAnalysis
+            assertTrue(analysis.catalog.importableModuleApis("core.base.json").any { it.name == "encode" })
+            assertTrue(analysis.modules.isVisible("codec", context, xmakeFile, call))
+            assertTrue(analysis.modules.completionMembers("codec", context, xmakeFile, call).functions.isEmpty())
+            assertSame(ApiResolutionResult.NotFound, IdentifierResolution(call, context).resolveMember())
+        }
+    }
+
+    fun testCallingAnImportDoesNotCopyItsMembersToTheResult() {
+        code {
+            file("factory.lua", luaModule("create"))
+            targetHook(body = """
+                local factory = import("factory")
+                local product = factory()
+                local other = import("factory").create()
+                product.create()
+                other.create()
+            """)
+        }.editor {
+            for (name in listOf("product", "other")) {
+                val receiver = identifiers(name).last()
+                assertNull(IdentifierTypeInference.inferType(receiver, LookupContext.forIdentifier(receiver)))
+            }
         }
     }
 }

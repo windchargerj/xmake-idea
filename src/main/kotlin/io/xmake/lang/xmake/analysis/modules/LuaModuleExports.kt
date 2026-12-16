@@ -18,6 +18,7 @@ internal class LuaModuleExports(private val project: Project) : LuaModuleReader 
                 modulePathText = modulePath,
                 apis = memberDeclarations.map { createLocalApiModel(modulePath, it) },
                 memberDeclarations = memberDeclarations,
+                fileSource = module.source,
                 kind = ImportedObjectKind.MODULE
             )
         }

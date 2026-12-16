@@ -2,8 +2,8 @@ package io.xmake.lang.xmake.analysis.resolution.identifier
 
 import io.xmake.lang.lua.analysis.calls.LuaCallChain
 import io.xmake.lang.lua.psi.LuaIdentifier
+import io.xmake.lang.xmake.analysis.inference.receiver.MemberReceiverTypeInference
 import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
-import io.xmake.lang.xmake.analysis.names.VisibleSymbolResolver
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 
 /** The receiver and member name of the `receiver.member` call the identifier names, with what
@@ -13,7 +13,7 @@ internal data class QualifiedMemberCall(
     val receiverSymbol: VisibleSymbol?,
     val receiverPath: String,
     val memberName: String,
-    val memberSeparator: String?
+    val memberSeparator: String
 )
 
 internal fun LuaCallChain.qualifiedMemberCall(identifier: LuaIdentifier, context: ApiLookupView): QualifiedMemberCall? {
@@ -21,9 +21,9 @@ internal fun LuaCallChain.qualifiedMemberCall(identifier: LuaIdentifier, context
     val receiver = identifiers.first()
     return QualifiedMemberCall(
         receiver = receiver,
-        receiverSymbol = VisibleSymbolResolver.resolve(receiver, context),
+        receiverSymbol = MemberReceiverTypeInference.receiverSymbol(receiver, context),
         receiverPath = pathSegments.dropLast(1).joinToString("."),
         memberName = pathSegments.last(),
-        memberSeparator = separators.lastOrNull()
+        memberSeparator = separators.last()
     )
 }

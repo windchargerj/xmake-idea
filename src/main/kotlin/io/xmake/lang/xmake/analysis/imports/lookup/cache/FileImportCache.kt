@@ -27,7 +27,6 @@ import io.xmake.lang.xmake.analysis.modules.ImportModuleFileResolver
 import io.xmake.lang.xmake.analysis.modules.ModuleExportResolver
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.language.XMakeFile
-import io.xmake.lang.xmake.script.environment.ImportBinding
 import io.xmake.lang.xmake.script.modules.ModulePath
 import java.util.concurrent.ConcurrentHashMap
 
@@ -39,7 +38,7 @@ internal class FileImportCache private constructor(
     private val addImports: List<PsiImport>,
     private val exportResolver: ModuleExportResolver,
 ) {
-    private val bindingsByDeclaration = ConcurrentHashMap<PsiImport, List<ResolvedImportBinding>>()
+    private val bindingsByDeclaration = ConcurrentHashMap<PsiImport, Lazy<ResolvedImportBinding?>>()
 
     // Type inference, completion and navigation often query the same use site in succession.
     // Retain only the most recent view so a file with many imports cannot cache every prefix.
@@ -63,7 +62,8 @@ internal class FileImportCache private constructor(
     // Keep scan order across overlapping roots. add_imports follows all script bindings.
     private fun declarationsAt(position: ImportLookupPosition): List<PsiImport> = buildList {
         if (position.useSite == null || position.useSite is XMakeFile) {
-            addAll(scriptImportsByRoot[position.scanRoot].orEmpty())
+            val fileRoot = ImportScanRootKey.from(PsiImportScanRootQuery.rootAt(file))
+            addAll(scriptImportsByRoot[fileRoot].orEmpty())
         } else {
             for ((root, imports) in scriptImportsByRoot) {
                 if (root.contains(position.offset)) addAll(imports)
@@ -86,25 +86,24 @@ internal class FileImportCache private constructor(
     )
 
     private fun bindingsFor(declarations: List<PsiImport>): List<ResolvedImportBinding> =
-        declarations.flatMap { declaration ->
-            bindingsByDeclaration.computeIfAbsent(declaration, ::resolveBindings)
-        }
+        declarations.mapNotNull(::bindingFor)
 
-    private fun resolveBindings(declaration: PsiImport): List<ResolvedImportBinding> {
+    fun bindingFor(declaration: PsiImport): ResolvedImportBinding? =
+        bindingsByDeclaration.computeIfAbsent(declaration) { lazy { resolveBinding(it) } }.value
+
+    private fun resolveBinding(declaration: PsiImport): ResolvedImportBinding? {
         val binding = declaration.bindingInScope()
-        val resolved = resolveBinding(declaration, binding)
-        if (resolved != null) return listOf(resolved)
-
-        // Only the captured return value can fall back to a callable exported by the parent.
-        if (!binding.inheritsApis || binding.captureName == null) return emptyList()
-        val capture = binding.copy(receiverName = null, inheritsApis = false)
-        return listOfNotNull(resolveBinding(declaration, capture))
-    }
-
-    private fun resolveBinding(declaration: PsiImport, binding: ImportBinding): ResolvedImportBinding? =
-        try {
-            exportResolver.resolve(binding)?.let { exports ->
-                ResolvedImportBinding(binding, exports, declaration.pointerToImportCall)
+        val pointer = declaration.pointerToImportCall
+        return try {
+            val exports = exportResolver.resolve(binding)
+            when {
+                exports != null -> ResolvedImportBinding(binding, exports, pointer)
+                // Only the captured return value can fall back to a callable exported by the parent.
+                binding.inheritsApis && binding.captureName != null -> {
+                    val capture = binding.copy(receiverName = null, inheritsApis = false)
+                    exportResolver.resolveParentMember(capture)?.let { ResolvedImportBinding(capture, it, pointer) }
+                }
+                else -> null
             }
         } catch (e: ProcessCanceledException) {
             throw e
@@ -112,6 +111,7 @@ internal class FileImportCache private constructor(
             LOG.warn("Failed to resolve exports for ${binding.modulePath}", e)
             null
         }
+    }
 
     companion object {
         private val LOG = logger<FileImportCache>()

@@ -57,8 +57,21 @@ class ImportLookupCacheViewTest : XMakeTestCase() {
         }
     }
 
-    private fun recordModuleApiReads(): MutableSet<String> {
-        val modulesRead = mutableSetOf<String>()
+    fun testInheritedCaptureCanUseAParentMemberWithoutRepeatingModuleSearch() {
+        code {
+            file("modules/tools.lua", luaModule("run"))
+            targetHook(body = """local task = import("modules.tools.run", {inherit = true})""")
+        }.editor {
+            val modulesRead = recordModuleApiReads()
+            imports().visibleName("task").isCaptureOnlyFrom("modules.tools.run")
+                .visibleName("_super").isNotVisible()
+                .inheritsExactly()
+            assertEquals("Repeated module API reads", modulesRead.distinct(), modulesRead)
+        }
+    }
+
+    private fun recordModuleApiReads(): MutableList<String> {
+        val modulesRead = mutableListOf<String>()
         val analysis = project.xmakeAnalysis
         val recordingCatalog = object : ProjectApiCatalog by analysis.catalog {
             override fun importableModuleApis(modulePath: String) =

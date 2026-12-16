@@ -32,7 +32,7 @@ internal class XMakeNames(
         if (name.isBlank()) return null
         if (context.hasScriptScope && file != null) {
             imports.findReceiverBindingFacts(file, name, place)?.let { binding ->
-                return VisibleSymbol.ImportedModule(name, binding.modulePath, binding.inferredType)
+                return VisibleSymbol.ImportedModule(name, binding)
             }
             imports.findInheritedApi(file, name, place)?.let { return VisibleSymbol.InheritedApi(name, it) }
         }

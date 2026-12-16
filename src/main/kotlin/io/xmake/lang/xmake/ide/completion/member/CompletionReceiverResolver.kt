@@ -4,6 +4,7 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.inference.receiver.MemberReceiverTypeInference
+import io.xmake.lang.xmake.analysis.lookup.InferredValue
 import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.types.XMakeType
@@ -12,13 +13,13 @@ import io.xmake.lang.xmake.language.XMakeFile
 
 internal object CompletionReceiverResolver {
 
-    fun inferReceiverType(
+    fun inferReceiver(
         syntax: MemberAccessSyntax,
         position: PsiElement,
         originalFile: XMakeFile?,
         apiContext: ApiLookupView,
-    ): XMakeType? {
-        val range = syntax.receiverRange ?: return inferType(syntax, position, position.textOffset, apiContext)
+    ): InferredValue? {
+        val range = syntax.receiverRange ?: return inferValue(syntax, position, position.textOffset, apiContext)
         val start = range.startOffset
         val end = range.endOffset
 
@@ -30,32 +31,31 @@ internal object CompletionReceiverResolver {
         // Try exact bindings in both PSI trees before using the full receiver range in either.
         for (place in positions) {
             val binding = bindingIdentifierInRange(place, syntax.bindingName, start, bindingEnd) ?: continue
-            inferType(syntax, place, lookupOffset(start, bindingEnd), apiContext, binding)?.let { return it }
+            inferValue(syntax, place, lookupOffset(start, bindingEnd), apiContext, binding)?.let { return it }
         }
         return positions.firstNotNullOfOrNull { place ->
-            inferType(syntax, place, lookupOffset(start, end), apiContext)
+            inferValue(syntax, place, lookupOffset(start, end), apiContext)
         }
     }
 
-    private fun inferType(
+    private fun inferValue(
         syntax: MemberAccessSyntax,
         place: PsiElement,
         offset: Int,
         apiContext: ApiLookupView,
         binding: LuaIdentifier? = null,
-    ): XMakeType? {
-        // Check qualifiers at the exact identifier when available. Type lookup stays at the analysis place.
-        if (syntax.qualifierSegments.isNotEmpty()) {
-            val symbol = MemberReceiverTypeInference.receiverSymbol(
-                place = binding ?: place,
-                name = syntax.bindingName,
-                beforeOffset = binding?.textOffset ?: offset,
-                context = apiContext,
-            )
-            // A builtin such as core cannot stand for core.base.
-            if (symbol !is VisibleSymbol.LuaBinding && symbol !is VisibleSymbol.ImportedModule) return null
-        }
-        return MemberReceiverTypeInference.receiverType(place, syntax.bindingName, offset, apiContext)
+    ): InferredValue? {
+        val symbol = MemberReceiverTypeInference.receiverSymbol(
+            place = binding ?: place,
+            name = syntax.bindingName,
+            beforeOffset = binding?.textOffset ?: offset,
+            context = apiContext,
+        ) ?: return null
+        // A builtin such as core cannot stand for core.base.
+        if (syntax.qualifierSegments.isNotEmpty() &&
+            symbol !is VisibleSymbol.LuaBinding && symbol !is VisibleSymbol.ImportedModule
+        ) return null
+        return symbol.value ?: InferredValue(XMakeType.Unknown)
     }
 
     private fun bindingIdentifierInRange(

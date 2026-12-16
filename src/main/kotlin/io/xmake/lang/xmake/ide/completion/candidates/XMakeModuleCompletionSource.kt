@@ -36,7 +36,7 @@ internal object XMakeModuleCompletionSource {
     ): List<XMakeCompletionCandidate> {
         val modulePath = module.modulePath
         val members = project.xmakeAnalysis.modules.completionMembers(
-            modulePath, apiContext, file, place, hasUnknownMembers = module.hasUnknownMembers
+            modulePath, apiContext, file, place, binding = module.binding
         )
         return members.children.map { XMakeCompletionCandidate.Module(it, modulePath) } +
             members.functions.asMembers(project, modulePath)
