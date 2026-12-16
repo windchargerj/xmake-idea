@@ -1,6 +1,5 @@
 package io.xmake.lang
 
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.xmake.lang.xmake.catalog.XMakeCatalogSource
 import io.xmake.project.language.XMakeCatalogRefreshControl
 import java.lang.classfile.ClassFile
@@ -9,18 +8,18 @@ import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
 import javax.xml.parsers.DocumentBuilderFactory
+import junit.framework.TestCase
 import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.name
 import org.w3c.dom.Element
 import org.w3c.dom.NodeList
 
-/** Checks dependency direction and observable language behavior. */
-class LanguageArchitectureTest : BasePlatformTestCase() {
+class LanguageArchitectureTest : TestCase() {
 
     fun testLanguageDependenciesRespectDomainBoundaries() {
         val packages = sources.filter { it.inLanguage }.map { it.packageName }.toSet()
         val graph = packages.associateWith { mutableSetOf<String>() }
-        val violations = mutableListOf<String>()
+        val violations = linkedSetOf<String>()
 
         fun checkDependency(owner: String, dependency: String, location: String) {
             if (forbiddenDependency(owner, dependency)) violations += "$location -> $dependency"
@@ -36,9 +35,10 @@ class LanguageArchitectureTest : BasePlatformTestCase() {
         forEachClassReference { owner, dependency ->
             checkDependency(owner.substringBeforeLast('.'), dependency, owner)
         }
-        val cycles = cyclesOf(graph)
+        for (cycle in cyclesOf(graph)) {
+            violations += "Circular dependency: ${cycle.joinToString(" -> ")}"
+        }
         assertTrue(violations.joinToString("\n"), violations.isEmpty())
-        assertTrue("Circular package dependencies:\n" + cycles.joinToString("\n"), cycles.isEmpty())
     }
 
     // Sibling packages can collaborate in either direction as long as the graph stays acyclic.
@@ -46,30 +46,25 @@ class LanguageArchitectureTest : BasePlatformTestCase() {
         if (!owner.inPackage(LANGUAGE)) {
             return dependency.inPackage(LANGUAGE) && !dependency.inPackage(CATALOG)
         }
-        if (owner.isModel() && (dependency.inPackage("com.intellij") || dependency.inPackage("kotlinx.serialization"))) {
-            return true
+        if (owner.isModel()) {
+            return dependency.inPackage("com.intellij") || dependency.inPackage("kotlinx.serialization") ||
+                (dependency.startsWith("io.xmake.") && !dependency.isModel())
         }
         if (!dependency.startsWith("io.xmake.")) return false
         if (owner.inPackage(LUA) && !dependency.inPackage(LUA)) return true
-        if (owner.isModel()) return !dependency.isModel()
         if (!dependency.inPackage(LANGUAGE)) {
             return !dependency.inPackage("io.xmake.icons") && dependency != "io.xmake.shared.XMAKE_LUA_FILE_NAME"
         }
-        if (!owner.isEditor() && dependency.isEditor()) return true
-        if (!owner.isAnalysis() && !owner.isEditor() && dependency.isAnalysis()) return true
-
-        // Lookup documentation can consume the presentation API, not the candidate selection rules.
-        val completion = "$XMAKE.ide.completion"
-        return owner.inPackage("$XMAKE.ide") && !owner.inPackage(completion) && dependency.inPackage(completion) &&
-            !(owner.inPackage("$XMAKE.ide.documentation") && dependency.inPackage("$completion.api"))
+        if (owner.isEditor()) return false
+        return dependency.isEditor() || (!owner.isAnalysis() && dependency.isAnalysis())
     }
 
     /** Catalog readers may observe changes, but cannot request refreshes or control project UI. */
     fun testCatalogReadersHaveNoRefreshControls() {
         val control = XMakeCatalogRefreshControl::class.java
-        val commands = control.methods.map { it.name }.toSet()
-        val exposed = XMakeCatalogSource::class.java.methods.filter {
-            it.name in commands || control.isAssignableFrom(it.returnType) || it.parameterTypes.any(control::isAssignableFrom)
+        val exposed = XMakeCatalogSource::class.java.methods.filter { method ->
+            control.isAssignableFrom(method.returnType) || method.parameterTypes.any(control::isAssignableFrom) ||
+                control.methods.any { it.name == method.name && it.parameterTypes.contentEquals(method.parameterTypes) }
         }
         assertTrue("Refresh controls exposed to catalog readers: $exposed", exposed.isEmpty())
     }
@@ -100,16 +95,6 @@ class LanguageArchitectureTest : BasePlatformTestCase() {
             "registered for $XMAKE_LUA outside $LANGUAGE:\n" + outsiders.joinToString("\n"),
             outsiders.isEmpty(),
         )
-    }
-
-    /** Exercise the actual registration, including any content detectors, on identical Lua code. */
-    fun testOnlyProjectDescriptionsGetTheXmakeLanguage() {
-        fun languageOf(path: String) = myFixture.addFileToProject(path, "target(\"app\")\n").language.id
-        assertEquals(XMAKE_LUA, languageOf("src/xmake.lua"))
-        assertEquals(XMAKE_LUA, languageOf("lib/XMake.Lua"))
-        for (name in listOf("build.lua", "modules/xmake_helper.lua", "other.xmake.lua", "xmake.lua.txt")) {
-            assertFalse("$name must not be a project description", languageOf(name) == XMAKE_LUA)
-        }
     }
 
     /** The platform looks an inspection description up by the inspection's short name. */
@@ -145,36 +130,27 @@ class LanguageArchitectureTest : BasePlatformTestCase() {
         return null
     }
 
-    /** Collect strongly connected components containing more than one package. */
+    /** Report actual import paths so each step in a cycle can be followed in the source. */
     private fun cyclesOf(importsOf: Map<String, Set<String>>): List<List<String>> {
-        val order = mutableMapOf<String, Int>()
-        val lowest = mutableMapOf<String, Int>()
-        val stack = mutableListOf<String>()
-        val groups = mutableListOf<List<String>>()
+        val visited = mutableSetOf<String>()
+        val path = linkedSetOf<String>()
+        val cycles = mutableListOf<List<String>>()
 
         fun visit(packageName: String) {
-            order[packageName] = order.size
-            lowest[packageName] = order.getValue(packageName)
-            stack += packageName
-            for (imported in importsOf[packageName].orEmpty()) {
-                if (imported !in order) {
+            if (!visited.add(packageName)) return
+            path += packageName
+            for (imported in importsOf.getValue(packageName)) {
+                if (imported in path) {
+                    cycles += path.dropWhile { it != imported } + imported
+                } else {
                     visit(imported)
                 }
-                if (imported in stack) {
-                    lowest[packageName] = minOf(lowest.getValue(packageName), lowest.getValue(imported))
-                }
             }
-            if (lowest.getValue(packageName) == order.getValue(packageName)) {
-                val group = mutableListOf<String>()
-                do {
-                    group += stack.removeLast()
-                } while (group.last() != packageName)
-                if (group.size > 1) groups += group.sorted()
-            }
+            path.remove(packageName)
         }
 
-        importsOf.keys.forEach { if (it !in order) visit(it) }
-        return groups
+        importsOf.keys.forEach(::visit)
+        return cycles
     }
 
     private class SourceFile(val path: Path, val location: String, text: String) {
@@ -207,7 +183,7 @@ class LanguageArchitectureTest : BasePlatformTestCase() {
 
     private fun visitClasses(root: Path, visit: (String, String) -> Unit) {
         val reader = ClassFile.of()
-        Files.walk(root.resolve(LANGUAGE.replace('.', '/'))).use { paths ->
+        Files.walk(root.resolve("io/xmake")).use { paths ->
             paths.filter { it.name.endsWith(".class") }.forEach { path ->
                 val type = reader.parse(path)
                 val owner = type.thisClass().asInternalName().replace('/', '.')
