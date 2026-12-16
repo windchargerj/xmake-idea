@@ -101,12 +101,56 @@ class LuaIncompleteMemberRecoveryTest {
             "two targets" to "f().x, y = 1, 2",
             "nested index and method" to "f(g(x)):get{1, 2}[keys[i]], t.y = 1, 2",
             "string argument and field" to "f():get'key'.x = 1",
+            "call on the result" to "f()(x).y = 1",
+            "table call" to "f(){1}[i] = 1",
+            "short string call" to "f()'key'.x = 1",
+            "quoted string call" to "f()\"key\".x = 1",
+            "long string call" to "f()[[key]].x = 1",
+            "chained and parenthesized targets" to "f()():get{a=1}.x, (g()).y = 1, 2",
         ).forEach { (kind, source) ->
             val (tree, errors) = parseWithRecovery(source)
             assertTrue("kind=$kind errors=$errors", errors.isEmpty())
             val assignment = tree.chunk().block().stat().single()
             assertEquals(kind, source.substringBefore(" =").replace(" ", ""), assignment.varlist().text)
         }
+    }
+
+    @Test
+    fun `parentheses inside strings and comments do not end the argument group`() {
+        val source = "f(g(')'), -- )\n [[(]]) -- (\n .x = 1"
+        val (tree, errors) = parseWithRecovery(source)
+        assertTrue(errors.toString(), errors.isEmpty())
+        assertEquals("f(g(')'),[[(]]).x", tree.chunk().block().stat().single().varlist().text)
+    }
+
+    @Test
+    fun `complete chains remain calls and keep the following statement separate`() {
+        for (chain in listOf("f().x:y(1)", "f():get{}[i]('k')", "f()'key'.run()", "f()()")) {
+            val (tree, errors) = parseWithRecovery("$chain\nnext()")
+            assertTrue("$chain $errors", errors.isEmpty())
+            assertEquals(listOf(chain, "next()"), tree.chunk().block().stat().map { it.functioncall()?.text })
+        }
+    }
+
+    @Test
+    fun `incomplete suffixes keep the call and its original arguments`() {
+        for (suffix in listOf(".", "[", "[key", ":", ":get", ":get(", ".run(", "{", "'key'.")) {
+            val source = "f(value)$suffix"
+            val (tree, errors) = parseWithRecovery(source)
+            assertTrue("$source missing diagnostic", errors.isNotEmpty())
+            val call = tree.chunk().block().stat().first().functioncall()
+            assertEquals(source, "f", call?.start?.text)
+            assertEquals(source, "(value)", call.args().first().text)
+        }
+    }
+
+    @Test
+    fun `an unfinished method keeps its own argument list`() {
+        val (tree, errors) = parseWithRecovery("f():get(value,")
+        assertTrue(errors.isNotEmpty())
+        val call = tree.chunk().block().stat().single().functioncall()
+        assertEquals(2, call.args().size)
+        assertEquals("value", call.args().last().explist().exp().first().text)
     }
 
     @Test

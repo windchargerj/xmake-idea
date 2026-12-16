@@ -1,7 +1,9 @@
 package io.xmake.lang.lua.parser
 
+import com.intellij.openapi.progress.ProgressManager
 import io.xmake.lang.lua.grammar.LuaLexer
 import io.xmake.lang.lua.grammar.LuaParser
+import org.antlr.v4.runtime.NoViableAltException
 import org.antlr.v4.runtime.Parser
 import org.antlr.v4.runtime.ParserRuleContext
 import org.antlr.v4.runtime.Token
@@ -28,83 +30,53 @@ class LuaParserATNSimulator(
         decision: Int,
         outerContext: ParserRuleContext?
     ): Int {
-        if (recoveryTarget != null &&
-            decision == recoveryTarget.statementDecision &&
-            isUnambiguousParenthesizedCallStart(input)
+        val target = recoveryTarget
+        if (target == null || decision != target.statementDecision ||
+            input.LA(1) != LuaLexer.NAME || input.LA(2) != LuaLexer.OP
         ) {
-            return recoveryTarget.functioncallStatementAlt
+            return super.adaptivePredict(input, decision, outerContext)
         }
 
-        return super.adaptivePredict(input, decision, outerContext)
-    }
+        // Only a suffix can turn a call result into an assignment target. Keep ordinary
+        // calls and unfinished first arguments out of full statement prediction.
+        if (!hasCallSuffix(input)) return target.functioncallStatementAlt
 
-    private fun isUnambiguousParenthesizedCallStart(input: TokenStream): Boolean =
-        input.LA(1) == LuaLexer.NAME &&
-            input.LA(2) == LuaLexer.OP &&
-            !startsAssignmentTargetStatement(input)
-
-    // Leave assignments such as `f().x, t[i] = a, b` to normal prediction.
-    private fun startsAssignmentTargetStatement(input: TokenStream): Boolean {
-        var index = skipBalanced(input, 2, "(", ")") ?: return false
-        while (true) {
-            index = skipVariableSuffixes(input, index) ?: return false
-            when (input.LT(index)?.text) {
-                "=" -> return true
-                "," -> index = skipVariableStart(input, index + 1) ?: return false
-                else -> return false
-            }
+        // Let the grammar decide assignments such as f():get{}[k], t.x = a, b.
+        // While typing f():get( or f().x(, prediction can fail or reduce the name
+        // to an invalid expression statement. Preserve the call for local recovery.
+        val alternative = try {
+            super.adaptivePredict(input, decision, outerContext)
+        } catch (_: NoViableAltException) {
+            return target.functioncallStatementAlt
         }
+        return if (alternative == target.invalidExpressionStatementAlt) target.functioncallStatementAlt else alternative
     }
 
-    private fun skipVariableStart(input: TokenStream, index: Int): Int? {
-        val token = input.LT(index) ?: return null
-        return when {
-            token.type == LuaLexer.NAME -> index + 1
-            token.text == "(" -> skipBalanced(input, index, "(", ")")
-            else -> null
-        }
-    }
-
-    private fun skipVariableSuffixes(input: TokenStream, start: Int): Int? {
-        var index = start
-        while (true) {
-            val token = input.LT(index) ?: return null
-            index = when (token.text) {
-                ".", ":" -> {
-                    if (input.LT(index + 1)?.type != LuaLexer.NAME) return null
-                    if (token.text == ".") index + 2 else skipArgument(input, index + 2) ?: return null
+    /** Walk the first parentheses once. Increasing LT(k) repeatedly would rescan
+     *  the same tokens on a channel-filtering CommonTokenStream. */
+    private fun hasCallSuffix(input: TokenStream): Boolean {
+        val marker = input.mark()
+        val start = input.index()
+        try {
+            input.consume() // name
+            var depth = 0
+            do {
+                ProgressManager.checkCanceled()
+                when (input.LA(1)) {
+                    Token.EOF -> return false
+                    LuaLexer.OP -> depth++
+                    LuaLexer.CP -> depth--
                 }
-                "[" -> skipBalanced(input, index, "[", "]") ?: return null
-                "(" -> skipBalanced(input, index, "(", ")") ?: return null
-                "{" -> skipBalanced(input, index, "{", "}") ?: return null
-                else -> if (token.type in LUA_STRING_TOKENS) index + 1 else return index
-            }
-        }
-    }
+                input.consume()
+            } while (depth > 0)
 
-    private fun skipArgument(input: TokenStream, index: Int): Int? {
-        val token = input.LT(index) ?: return null
-        return when {
-            token.text == "(" -> skipBalanced(input, index, "(", ")")
-            token.text == "{" -> skipBalanced(input, index, "{", "}")
-            token.type in LUA_STRING_TOKENS -> index + 1
-            else -> null
-        }
-    }
-
-    private fun skipBalanced(input: TokenStream, start: Int, open: String, close: String): Int? {
-        if (input.LT(start)?.text != open) return null
-        var depth = 0
-        var index = start
-        while (true) {
-            val token = input.LT(index) ?: return null
-            if (token.type == Token.EOF) return null
-            if (token.text == open) depth++
-            if (token.text == close) {
-                depth--
-                if (depth == 0) return index + 1
+            return when (input.LA(1)) {
+                LuaLexer.DOT, LuaLexer.OB, LuaLexer.COL, LuaLexer.OP, LuaLexer.OCU, in LUA_STRING_TOKENS -> true
+                else -> false
             }
-            index++
+        } finally {
+            input.seek(start)
+            input.release(marker)
         }
     }
 
@@ -112,6 +84,7 @@ class LuaParserATNSimulator(
         internal data class RecoveryTarget(
             val statementDecision: Int,
             val functioncallStatementAlt: Int,
+            val invalidExpressionStatementAlt: Int,
         )
 
         internal fun computeRecoveryTarget(atn: ATN): RecoveryTarget? {
@@ -121,19 +94,18 @@ class LuaParserATNSimulator(
                     continue
                 }
 
-                val functioncallStatementAlt = findFunctioncallStatementAlt(decisionState)
-                if (functioncallStatementAlt != null) {
-                    return RecoveryTarget(decision, functioncallStatementAlt)
-                }
+                val call = findAlternative(decisionState, LuaParser.RULE_functioncall) ?: continue
+                val invalid = findAlternative(decisionState, LuaParser.RULE_invalidExpressionStatement) ?: continue
+                return RecoveryTarget(decision, call, invalid)
             }
 
             return null
         }
 
-        private fun findFunctioncallStatementAlt(decisionState: DecisionState): Int? {
+        private fun findAlternative(decisionState: DecisionState, ruleIndex: Int): Int? {
             for (transitionIndex in 0 until decisionState.numberOfTransitions) {
                 val transition = decisionState.transition(transitionIndex)
-                if (entersRule(transition, LuaParser.RULE_functioncall, mutableSetOf())) {
+                if (entersRule(transition, ruleIndex, mutableSetOf())) {
                     return transitionIndex + 1
                 }
             }

@@ -55,6 +55,8 @@ class LuaDialectGrammarTest : XMakeTestCase() {
         assertParses("global.x = 1", "an engine reserving global", expected = false)
         assertParses("t.global = 1", "an engine reserving global", expected = false)
         assertParses("f().global = 1", "an engine reserving global", expected = false)
+        assertParses("global()", "an engine reserving global", expected = false)
+        assertParses("f():global()", "an engine reserving global", expected = false)
         assertParses("::global::", "an engine reserving global", expected = false)
     }
 
@@ -64,6 +66,7 @@ class LuaDialectGrammarTest : XMakeTestCase() {
         assertParses("global = 1", "Lua 5.5", expected = true)
         assertParses("global.x = 1", "Lua 5.5", expected = true)
         assertParses("global(1)", "Lua 5.5", expected = true)
+        assertParses("global().global = 1", "Lua 5.5", expected = true)
         assertParses("local t = {global = 1}", "Lua 5.5", expected = true)
         assertParses("function global() end", "Lua 5.5", expected = true)
         assertParses("global, x = 1, 2", "Lua 5.5", expected = true)
