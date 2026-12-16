@@ -2,7 +2,7 @@ package io.xmake.lang.xmake.analysis.project
 
 import com.intellij.psi.PsiElement
 import com.intellij.util.concurrency.annotations.RequiresReadLock
-import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
+import io.xmake.lang.xmake.analysis.lookup.ResolvedApi
 import io.xmake.lang.xmake.analysis.lookup.ImportedModuleBinding
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.catalog.api.ApiModel
@@ -27,8 +27,7 @@ internal interface ProjectImports {
 
     fun resolveMember(
         module: ImportedModuleBinding,
-        receiverPath: String,
         memberName: String,
         context: ApiLookupView,
-    ): ApiResolutionResult
+    ): ResolvedApi?
 }

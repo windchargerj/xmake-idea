@@ -7,7 +7,6 @@ import io.xmake.lang.xmake.analysis.types.toXMakeType
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.script.modules.ImportedObjectKind
 import io.xmake.lang.xmake.script.modules.ModulePath
-import io.xmake.lang.xmake.script.modules.isModuleLike
 
 /** The exports selected by an import, independent of the names bound to its result. */
 interface ImportedModuleBinding {
@@ -17,15 +16,6 @@ interface ImportedModuleBinding {
     val isCatalogNamespace: Boolean
     val apis: List<ApiModel>
     val memberDeclarations: List<ModuleMemberDeclaration>
-}
-
-/** Only the first segment of a written receiver is a binding. */
-internal fun ImportedModuleBinding.pathForReceiver(receiverPath: String): ModulePath? {
-    if (!kind.isModuleLike) return null
-    val suffix = receiverPath.substringAfter('.', "")
-    if (suffix.isEmpty()) return modulePath
-    // Project modules shadow the entire catalog namespace of the same name.
-    return if (isLocal) null else ModulePath("$modulePath.$suffix")
 }
 
 interface ModuleMemberDeclaration {

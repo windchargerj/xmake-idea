@@ -3,7 +3,6 @@ package io.xmake.lang.xmake.analysis.catalog
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.ModificationTracker
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
-import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.catalog.CatalogSnapshot
@@ -51,10 +50,8 @@ internal class ProjectApiIndex(project: Project) : ProjectApiCatalog {
 
     override fun findByName(name: String): List<ApiModel> = index().findByName(name)
 
-    override fun resolveQualifiedSelector(selector: QualifiedApiSelector, context: ApiLookupView): ApiResolutionResult =
+    override fun resolveQualifiedSelector(selector: QualifiedApiSelector, context: ApiLookupView): ApiModel? =
         index().findApiByQualifiedSelector(selector, context)
-            ?.let(ApiResolutionResult::Resolved)
-            ?: ApiResolutionResult.NotFound
 
     override fun findByFullName(fullName: String): ApiModel? = index().findByFullName(fullName)
 

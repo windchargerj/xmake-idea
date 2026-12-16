@@ -27,7 +27,7 @@ class CompletionReceiverPathTest : XMakeTestCase() {
 
         val module = assertInstanceOf(result, CompletionContext.MemberAccess.Module::class.java)
         assertEquals("os", module.modulePath)
-        assertFalse(module.hasUnknownMembers)
+        assertFalse(requireNotNull(module.receiver).hasUnknownMembers)
     }
 
     /** `core.base` is not a directly visible bare module here. Returning no context is safer

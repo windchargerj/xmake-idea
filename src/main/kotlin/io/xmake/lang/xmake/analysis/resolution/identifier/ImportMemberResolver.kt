@@ -5,7 +5,7 @@ import com.intellij.psi.PsiElement
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.xmake.lang.xmake.analysis.catalog.ProjectApiCatalog
 import io.xmake.lang.xmake.analysis.imports.ImportLookup
-import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
+import io.xmake.lang.xmake.analysis.lookup.ResolvedApi
 import io.xmake.lang.xmake.analysis.lookup.ImportedModuleBinding
 import io.xmake.lang.xmake.analysis.project.ProjectImports
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
@@ -68,10 +68,9 @@ internal class ImportMemberResolver(
 
     override fun resolveMember(
         module: ImportedModuleBinding,
-        receiverPath: String,
         memberName: String,
         context: ApiLookupView,
-    ): ApiResolutionResult = memberLookup.resolve(module, receiverPath, memberName, context)
+    ): ResolvedApi? = memberLookup.resolve(module, memberName, context)
 
     private fun isValidLookupContext(file: XMakeFile, place: PsiElement?): Boolean =
         !file.project.isDisposed &&

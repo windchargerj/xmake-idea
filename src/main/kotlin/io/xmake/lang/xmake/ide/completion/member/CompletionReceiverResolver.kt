@@ -5,9 +5,8 @@ import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.xmake.analysis.inference.receiver.MemberReceiverTypeInference
 import io.xmake.lang.xmake.analysis.lookup.InferredValue
-import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
+import io.xmake.lang.xmake.analysis.resolution.receiverValue
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
-import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.ide.completion.site.MemberAccessSyntax
 import io.xmake.lang.xmake.language.XMakeFile
 
@@ -51,11 +50,7 @@ internal object CompletionReceiverResolver {
             beforeOffset = binding?.textOffset ?: offset,
             context = apiContext,
         ) ?: return null
-        // A builtin such as core cannot stand for core.base.
-        if (syntax.qualifierSegments.isNotEmpty() &&
-            symbol !is VisibleSymbol.LuaBinding && symbol !is VisibleSymbol.ImportedModule
-        ) return null
-        return symbol.value ?: InferredValue(XMakeType.Unknown)
+        return symbol.receiverValue(syntax.receiverPath)
     }
 
     private fun bindingIdentifierInRange(

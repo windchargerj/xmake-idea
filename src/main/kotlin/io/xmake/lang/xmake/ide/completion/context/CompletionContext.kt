@@ -3,7 +3,7 @@ package io.xmake.lang.xmake.ide.completion.context
 import com.intellij.psi.PsiElement
 import io.xmake.lang.xmake.analysis.arguments.ArgumentRole
 import io.xmake.lang.xmake.analysis.arguments.DocumentedParameter
-import io.xmake.lang.xmake.analysis.lookup.ImportedModuleBinding
+import io.xmake.lang.xmake.analysis.resolution.MemberReceiver
 import io.xmake.lang.xmake.analysis.scopes.ScopeTable
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.script.instances.InstanceType
@@ -16,14 +16,15 @@ data class EnumValues(val values: List<String>, val parameter: String?)
 data class InstanceProperty(val scope: String, val action: String)
 
 /** The kind of completion applicable at the caret, including any context-specific choices. */
-sealed interface CompletionContext {
-    /** The resolved completion target. The typed receiver and prefix stay in the editor. */
+internal sealed interface CompletionContext {
+    /** Keep the written receiver path for lookup when inference found no binding. */
     sealed interface MemberAccess : CompletionContext {
         data class Module(
-            val modulePath: String,
-            val hasUnknownMembers: Boolean = false,
-            val binding: ImportedModuleBinding? = null,
-        ) : MemberAccess
+            val receiverPath: String,
+            val receiver: MemberReceiver.Module? = null,
+        ) : MemberAccess {
+            val modulePath: String get() = receiver?.path?.value ?: receiverPath
+        }
 
         data class Instance(val type: InstanceType) : MemberAccess
     }

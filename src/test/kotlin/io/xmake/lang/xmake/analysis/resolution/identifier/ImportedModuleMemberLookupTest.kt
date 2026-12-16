@@ -6,7 +6,6 @@ import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.imports.lookup.ModuleInScope
 import io.xmake.lang.xmake.analysis.modules.ModuleExports
 import io.xmake.lang.xmake.analysis.modules.PsiModuleExport
-import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
 import io.xmake.lang.xmake.catalog.api.ApiAvailability
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.catalog.api.ApiType
@@ -24,12 +23,12 @@ class ImportedModuleMemberLookupTest : XMakeTestCase() {
 
         val result = lookup().resolve(
             module = module,
-            receiverPath = "hello",
             memberName = "greet",
             context = ApiLookupView.SCRIPT_GLOBAL_ROOT,
         )
 
-        assertEquals(api, (result as ApiResolutionResult.Resolved).api)
+        assertEquals(api, requireNotNull(result).api)
+        assertEquals("greet", result.declaration?.name)
     }
 
     fun testLocalDeclarationSynthesizesApiWhenImportedViewHasNoApiModel() {
@@ -39,12 +38,12 @@ class ImportedModuleMemberLookupTest : XMakeTestCase() {
 
         val result = lookup().resolve(
             module = module,
-            receiverPath = "hello",
             memberName = "greet",
             context = ApiLookupView.SCRIPT_GLOBAL_ROOT,
         )
-        val api = (result as ApiResolutionResult.Resolved).api
+        val api = requireNotNull(result).api
 
+        assertEquals("greet", result.declaration?.name)
         assertEquals("modules.hello.greet", api.fullName)
         assertEquals("greet", api.name)
         assertEquals(ApiType.ScriptApi.ExtensionModuleApi(ModulePath("modules.hello")), api.type)
@@ -56,12 +55,11 @@ class ImportedModuleMemberLookupTest : XMakeTestCase() {
 
         val result = lookup().resolve(
             module = module,
-            receiverPath = "hello",
             memberName = "greet",
             context = ApiLookupView.SCRIPT_GLOBAL_ROOT,
         )
 
-        assertSame(ApiResolutionResult.NotFound, result)
+        assertNull(result)
     }
 
     fun testCatalogFallbackUsesQualifiedVisibleModulePath() {
@@ -76,11 +74,10 @@ class ImportedModuleMemberLookupTest : XMakeTestCase() {
 
         val result = lookup().resolve(
             module = module,
-            receiverPath = "json",
             memberName = "encode",
             context = ApiLookupView.SCRIPT_GLOBAL_ROOT,
         )
-        val api = (result as ApiResolutionResult.Resolved).api
+        val api = requireNotNull(result).api
 
         assertEquals("core.base.json.encode", api.fullName)
         assertEquals("encode", api.name)

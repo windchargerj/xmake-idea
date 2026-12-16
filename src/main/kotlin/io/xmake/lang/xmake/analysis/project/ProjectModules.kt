@@ -1,7 +1,7 @@
 package io.xmake.lang.xmake.analysis.project
 
 import com.intellij.psi.PsiElement
-import io.xmake.lang.xmake.analysis.lookup.ImportedModuleBinding
+import io.xmake.lang.xmake.analysis.resolution.MemberReceiver
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.catalog.api.ApiModel
 import io.xmake.lang.xmake.language.XMakeFile
@@ -12,12 +12,19 @@ internal data class ModuleMembers(
 )
 
 internal interface ProjectModules {
+    fun resolveReceiver(
+        modulePath: String,
+        context: ApiLookupView,
+        file: XMakeFile?,
+        place: PsiElement?,
+    ): MemberReceiver.Module?
+
     fun resolvePath(
         modulePath: String,
         context: ApiLookupView,
         file: XMakeFile? = null,
         place: PsiElement? = null,
-    ): String?
+    ): String? = resolveReceiver(modulePath, context, file, place)?.path?.value
 
     fun isVisible(
         modulePath: String,
@@ -34,22 +41,19 @@ internal interface ProjectModules {
         place: PsiElement? = null,
     ): Boolean
 
-    /** Functions reachable by the name as written in the file. */
-    fun visibleFunctions(
-        modulePath: String,
-        context: ApiLookupView,
-        file: XMakeFile? = null,
-        place: PsiElement? = null,
-    ): List<ApiModel>
+    /** Reuse the inferred receiver, including the exports selected by a local binding. */
+    fun completionMembers(receiver: MemberReceiver.Module, context: ApiLookupView): ModuleMembers
 
-    /** A bound receiver uses its own exports. Only unbound names need a scope lookup. */
+    /** Only unbound names need a scope lookup at the completion site. */
     fun completionMembers(
         modulePath: String,
         context: ApiLookupView,
         file: XMakeFile? = null,
         place: PsiElement? = null,
-        binding: ImportedModuleBinding? = null,
-    ): ModuleMembers
+    ): ModuleMembers {
+        val receiver = resolveReceiver(modulePath, context, file, place) ?: return ModuleMembers(emptyList(), emptyList())
+        return completionMembers(receiver, context)
+    }
 
     fun importChildren(prefix: String, position: PsiElement? = null): List<String>
 }

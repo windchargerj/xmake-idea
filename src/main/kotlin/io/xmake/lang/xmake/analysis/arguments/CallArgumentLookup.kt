@@ -4,7 +4,6 @@ import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.xmake.analysis.calls.InstancePropertyCall
 import io.xmake.lang.xmake.analysis.calls.isXMakeCallCandidate
 import io.xmake.lang.xmake.analysis.inference.receiver.MemberReceiverTypeInference
-import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
 import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierResolution
 import io.xmake.lang.xmake.analysis.scopes.LookupContext
@@ -65,6 +64,5 @@ internal fun InstancePropertyCall.instanceScopeName(context: ApiLookupView = Loo
 internal fun LuaFunctionCall.resolveMemberApi(): ApiModel? {
     val function = calledFunction ?: return null
     val context = LookupContext.forIdentifier(function)
-    val result = IdentifierResolution(function, context).resolveMember()
-    return (result as? ApiResolutionResult.Resolved)?.api
+    return IdentifierResolution(function, context).memberCall?.resolvedApi?.api
 }

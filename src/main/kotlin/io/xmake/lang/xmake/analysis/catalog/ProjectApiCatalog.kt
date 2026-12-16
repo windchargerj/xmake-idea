@@ -1,7 +1,6 @@
 package io.xmake.lang.xmake.analysis.catalog
 
 import com.intellij.openapi.util.ModificationTracker
-import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
 import io.xmake.lang.xmake.analysis.lookup.QualifiedApiSelector
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.types.XMakeType
@@ -31,7 +30,7 @@ internal interface ProjectApiCatalog {
 
     fun scriptTopLevelApiNames(): Set<String>
 
-    fun resolveQualifiedSelector(selector: QualifiedApiSelector, context: ApiLookupView): ApiResolutionResult
+    fun resolveQualifiedSelector(selector: QualifiedApiSelector, context: ApiLookupView): ApiModel?
 
     fun visibleBuiltinModulePaths(context: ApiLookupView): Set<String>
 

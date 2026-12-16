@@ -4,8 +4,9 @@ import io.xmake.lang.XMakeTestCase
 import io.xmake.lang.lua.psi.LuaFunctionCall
 import io.xmake.lang.xmake.analysis.arguments.resolveMemberApi
 import io.xmake.lang.xmake.analysis.inference.identifier.IdentifierTypeInference
-import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
+import io.xmake.lang.xmake.analysis.identifiers.CallClassifier
 import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.resolution.MemberReceiver
 import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierResolution
 import io.xmake.lang.xmake.analysis.scopes.LookupContext
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
@@ -93,7 +94,7 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
                 assertTrue(modules.isVisible("_super", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
                 assertNull(modules.resolvePath("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
                 assertFalse(modules.isVisible("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-                assertTrue(modules.visibleFunctions("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile).isEmpty())
+                assertTrue(modules.completionMembers("json", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile).functions.isEmpty())
             }
         }
     }
@@ -138,7 +139,7 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
             assertTrue(modules.isVisible("hello1", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
             assertEquals(
                 listOf("greet"),
-                modules.visibleFunctions("hello1", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile).map { it.name },
+                modules.completionMembers("hello1", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile).functions.map { it.name },
             )
         }
     }
@@ -181,14 +182,14 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
             assertEquals("hello4", modules.resolvePath("h", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
             assertNull(modules.resolvePath("hello4", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
             assertFalse(modules.isVisible("hello4", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile))
-            assertTrue(modules.visibleFunctions("hello4", ApiLookupView.SCRIPT_GLOBAL_ROOT, xmakeFile).isEmpty())
             val context = ApiLookupView.SCRIPT_GLOBAL_ROOT
             val direct = modules.completionMembers("hello4", context, xmakeFile)
             assertTrue(direct.children.isEmpty())
             assertTrue(direct.functions.isEmpty())
 
             val binding = requireNotNull(project.xmakeAnalysis.imports.findReceiverBindingFacts(xmakeFile, "h"))
-            val inferred = modules.completionMembers("hello4", context, xmakeFile, binding = binding)
+            val receiver = requireNotNull(modules.resolveReceiver("h", context, xmakeFile, null))
+            val inferred = modules.completionMembers(receiver, context)
             assertEquals(listOf("greet"), inferred.functions.map { it.name })
             assertEquals(binding.apis, inferred.functions)
             assertEquals(inferred.functions, modules.completionMembers("h", context, xmakeFile).functions)
@@ -215,14 +216,13 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
             for ((call, root) in calls.zip(listOf("a", "a", "b", "b"))) {
                 val context = LookupContext.forIdentifier(call)
                 val resolution = IdentifierResolution(call, context)
-                val result = resolution.resolveMember() as ApiResolutionResult.Resolved
+                val result = requireNotNull(resolution.resolve())
                 assertEquals("hello.shared", result.api.fullName)
                 val target = requireNotNull(result.declaration?.resolveDeclarationElement())
                 assertEquals(projectFile("mods/$root/hello.lua").virtualFile, target.containingFile.virtualFile)
 
-                val receiver = requireNotNull(resolution.memberCall).receiver
-                val binding = requireNotNull(IdentifierTypeInference.inferValue(receiver, context)?.importedModule)
-                val members = project.xmakeAnalysis.modules.completionMembers("hello", context, xmakeFile, call, binding)
+                val receiver = requireNotNull(resolution.memberCall).receiver as MemberReceiver.Module
+                val members = project.xmakeAnalysis.modules.completionMembers(receiver, context)
                 assertEquals(setOf("from_$root", "shared"), members.functions.map { it.name }.toSet())
             }
         }
@@ -243,8 +243,8 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
             assertEquals("core.base.json.custom", (local.parent as LuaFunctionCall).resolveMemberApi()?.fullName)
             assertNull((missing.parent as LuaFunctionCall).resolveMemberApi())
             val resolution = IdentifierResolution(missing, LookupContext.forIdentifier(missing))
-            assertSame(ApiResolutionResult.NotFound, resolution.resolve())
-            assertFalse(requireNotNull(resolution.directMember).isVisible)
+            assertNull(resolution.resolve())
+            assertNull(CallClassifier.classify(missing))
         }
     }
 
@@ -262,7 +262,7 @@ class ProjectModuleVisibilityTest : XMakeTestCase() {
             assertTrue(analysis.catalog.importableModuleApis("core.base.json").any { it.name == "encode" })
             assertTrue(analysis.modules.isVisible("codec", context, xmakeFile, call))
             assertTrue(analysis.modules.completionMembers("codec", context, xmakeFile, call).functions.isEmpty())
-            assertSame(ApiResolutionResult.NotFound, IdentifierResolution(call, context).resolveMember())
+            assertNull(IdentifierResolution(call, context).resolve())
         }
     }
 

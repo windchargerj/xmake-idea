@@ -3,7 +3,6 @@ package io.xmake.lang.xmake.analysis.identifiers
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.lookup.ApiResolutionResult
 import io.xmake.lang.xmake.analysis.lookup.VisibleSymbol
 import io.xmake.lang.xmake.analysis.names.importDeclaration
 import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierResolution
@@ -36,8 +35,7 @@ internal object IdentifierReferenceQuery {
                 }
             else -> Unit
         }
-        val result = resolver.resolve()
-        if (result !is ApiResolutionResult.Resolved) return null
+        val result = resolver.resolve() ?: return null
         return ReferenceTarget.Api(
             api = result.api,
             importedDeclaration = result.declaration?.resolveDeclarationElement()

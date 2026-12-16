@@ -35,9 +35,12 @@ internal object XMakeModuleCompletionSource {
         place: PsiElement? = null,
     ): List<XMakeCompletionCandidate> {
         val modulePath = module.modulePath
-        val members = project.xmakeAnalysis.modules.completionMembers(
-            modulePath, apiContext, file, place, binding = module.binding
-        )
+        val modules = project.xmakeAnalysis.modules
+        val members = if (module.receiver != null) {
+            modules.completionMembers(module.receiver, apiContext)
+        } else {
+            modules.completionMembers(module.receiverPath, apiContext, file, place)
+        }
         return members.children.map { XMakeCompletionCandidate.Module(it, modulePath) } +
             members.functions.asMembers(project, modulePath)
     }

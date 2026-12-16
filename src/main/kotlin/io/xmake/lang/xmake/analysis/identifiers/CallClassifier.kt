@@ -14,16 +14,14 @@ import io.xmake.lang.xmake.analysis.names.classification.CallKinds
 import io.xmake.lang.xmake.analysis.names.classification.CallSource
 import io.xmake.lang.xmake.analysis.names.classification.LuaIdentifierKind
 import io.xmake.lang.xmake.analysis.names.classification.XMakeCallKind
-import io.xmake.lang.xmake.analysis.project.xmakeAnalysis
+import io.xmake.lang.xmake.analysis.resolution.MemberReceiver
 import io.xmake.lang.xmake.analysis.resolution.identifier.IdentifierResolution
-import io.xmake.lang.xmake.analysis.resolution.identifier.visibleModuleFunctionSelector
-import io.xmake.lang.xmake.analysis.resolution.member.XMakeMemberCallResolver
+import io.xmake.lang.xmake.analysis.resolution.identifier.QualifiedMemberCall
 import io.xmake.lang.xmake.analysis.scopes.LookupContext
 import io.xmake.lang.xmake.analysis.scopes.model.ApiLookupView
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.catalog.api.DomainKind
 import io.xmake.lang.xmake.description.scope.DescriptionScopeCallClassifier
-import io.xmake.lang.xmake.language.XMakeFile
 
 internal object CallClassifier {
 
@@ -48,28 +46,21 @@ internal object CallClassifier {
         apiContext: ApiLookupView = LookupContext.forIdentifier(element),
         resolver: IdentifierResolution = IdentifierResolution(element, apiContext),
     ): CallClassification? {
-        val file = element.containingFile as? XMakeFile
-        val memberResolution = resolver.directMember
-        memberResolution?.classification?.let { return CallClassification(it) }
-        if (memberResolution == null && isVisibleModuleFunction(element, apiContext, file, resolver)) {
-            return CallClassification(XMakeCallKind.MODULE_CALL)
-        }
-
         // An unknown obj.set_kind() must never fall through to the global set_kind().
-        if (callKind == LuaCallSyntaxKind.MemberCall) return null
+        if (callKind == LuaCallSyntaxKind.MemberCall) {
+            return resolver.memberCall?.classification(CallSource.STABLE_PSI)
+        }
         return classifyUnqualified(element, apiContext, resolver.visibleSymbol, CallSource.STABLE_PSI)
     }
 
-    private fun isVisibleModuleFunction(
-        element: LuaIdentifier,
-        apiContext: ApiLookupView,
-        file: XMakeFile?,
-        resolver: IdentifierResolution
-    ): Boolean {
-        val call = resolver.memberCall ?: return false
-        val selector = element.visibleModuleFunctionSelector(call, apiContext) ?: return false
-        val analysis = element.project.xmakeAnalysis
-        return XMakeMemberCallResolver.isMemberVisible(analysis.catalog, analysis.modules, selector, apiContext, file, element)
+    private fun QualifiedMemberCall.classification(source: CallSource): CallClassification? {
+        if (resolvedApi == null) return null
+        val kind = when (receiver) {
+            is MemberReceiver.Module -> XMakeCallKind.MODULE_CALL
+            is MemberReceiver.Instance -> XMakeCallKind.INSTANCE_METHOD
+            is MemberReceiver.Incompatible, MemberReceiver.Unknown -> return null
+        }
+        return CallClassification(kind, source)
     }
 
     private fun classifyRecovered(
@@ -80,8 +71,7 @@ internal object CallClassifier {
         val isCallHead = element.isEditorRecoveryCallHead
         val access = LuaMemberAccessDetector.findIncompleteMemberAccess(element)
         if (access != null) {
-            val member = XMakeMemberCallResolver.resolveRecovered(element, access, apiContext) ?: return null
-            return member.classification?.let { CallClassification(it, CallSource.EDITOR_RECOVERY) }
+            return QualifiedMemberCall.recovered(element, access, apiContext).classification(CallSource.EDITOR_RECOVERY)
         }
         if (!isCallHead) return null
         return classifyUnqualified(element, apiContext, resolver.visibleSymbol, CallSource.EDITOR_RECOVERY)
