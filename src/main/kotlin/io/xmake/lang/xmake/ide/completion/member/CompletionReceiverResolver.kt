@@ -3,12 +3,11 @@ package io.xmake.lang.xmake.ide.completion.member
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import io.xmake.lang.lua.psi.LuaIdentifier
-import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
-import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
 import io.xmake.lang.xmake.analysis.inference.receiver.MemberReceiverTypeInference
-import io.xmake.lang.xmake.analysis.resolution.MemberAccess
+import io.xmake.lang.xmake.analysis.lookup.ApiLookupView
 import io.xmake.lang.xmake.analysis.resolution.member.MemberCallClassifier
 import io.xmake.lang.xmake.analysis.resolution.member.MemberReceiver
+import io.xmake.lang.xmake.analysis.symbol.visible.VisibleSymbol
 import io.xmake.lang.xmake.analysis.types.XMakeType
 import io.xmake.lang.xmake.ide.completion.context.CompletionContext
 import io.xmake.lang.xmake.language.XMakeFile
@@ -17,6 +16,7 @@ internal sealed interface CompletionMemberAccessResolution {
     data class Matched(val result: CompletionContext.MemberAccess) :
         CompletionMemberAccessResolution
 
+    // A binding with an unknown type still shadows modules of the same name.
     data object Incompatible : CompletionMemberAccessResolution
     data object Unresolved : CompletionMemberAccessResolution
 }
@@ -30,27 +30,24 @@ internal object CompletionReceiverResolver {
         apiContext: ApiLookupView
     ): CompletionMemberAccessResolution {
         val path = receiverPathOf(candidate)
-        val start = candidate.receiverStartOffset
-        val end = candidate.receiverEndOffset
-        val type = if (start == null || end == null) {
-            inferType(path, position, position.textOffset, apiContext)
-        } else {
-            val positions = analysisPositions(position, originalFile, start, end)
-            val bindingEnd = start + path.bindingRangeLength
-            // Prefer an exact binding in either PSI tree before trying the full receiver range.
-            positions.firstNotNullOfOrNull { place ->
-                val binding = bindingIdentifierInRange(place, path.bindingName, start, bindingEnd)
-                    ?: return@firstNotNullOfOrNull null
-                if (!canInferReceiverPath(path, binding, binding.textOffset, apiContext)) {
-                    return@firstNotNullOfOrNull null
+        val type = inferReceiverType(candidate, path, position, originalFile, apiContext)
+            ?: return CompletionMemberAccessResolution.Unresolved
+
+        val result = when (val receiver = MemberCallClassifier.classifyReceiver(type, candidate.memberAccess)) {
+            is MemberReceiver.Module -> {
+                val modulePath = path.semanticPathOf(receiver.path.value)
+                if (type is XMakeType.Module && type.hasUnknownMembers) {
+                    CompletionMemberAccessResultFactory.importedModuleMemberAccessResult(modulePath)
+                } else {
+                    CompletionMemberAccessResultFactory.moduleMemberAccessResult(modulePath)
                 }
-                MemberReceiverTypeInference.receiverType(place, binding.text, lookupOffset(start, bindingEnd), apiContext)
-            } ?: positions.firstNotNullOfOrNull { place ->
-                inferType(path, place, lookupOffset(start, end), apiContext)
             }
+            is MemberReceiver.Instance ->
+                CompletionMemberAccessResultFactory.instanceMethodAccessResult(receiver.type.value)
+            MemberReceiver.Incompatible, MemberReceiver.Unknown ->
+                return CompletionMemberAccessResolution.Incompatible
         }
-        if (type == null) return CompletionMemberAccessResolution.Unresolved
-        return matchReceiverType(candidate.memberAccess, path, type)
+        return CompletionMemberAccessResolution.Matched(result)
     }
 
     /** For `alias.base.json`, only `alias` is a binding. Keep the suffix when expanding it. */
@@ -73,31 +70,53 @@ internal object CompletionReceiverResolver {
         return ReceiverPath(bindingName = segments.first(), qualifierSegments = segments.drop(1))
     }
 
+    private fun inferReceiverType(
+        candidate: CompletionMemberAccessCandidate,
+        path: ReceiverPath,
+        position: PsiElement,
+        originalFile: XMakeFile?,
+        apiContext: ApiLookupView,
+    ): XMakeType? {
+        val start = candidate.receiverStartOffset
+        val end = candidate.receiverEndOffset
+        if (start == null || end == null) {
+            return inferType(path, position, position.textOffset, apiContext)
+        }
+
+        // A recovered range needs the original file as its coordinate system.
+        if (originalFile == null) return null
+        val positions = analysisPositions(position, originalFile, start, end)
+        val bindingEnd = start + path.bindingRangeLength
+
+        // Try exact bindings in both PSI trees before using the full receiver range in either.
+        for (place in positions) {
+            val binding = bindingIdentifierInRange(place, path.bindingName, start, bindingEnd) ?: continue
+            inferType(path, place, lookupOffset(start, bindingEnd), apiContext, binding)?.let { return it }
+        }
+        return positions.firstNotNullOfOrNull { place ->
+            inferType(path, place, lookupOffset(start, end), apiContext)
+        }
+    }
+
     private fun inferType(
         path: ReceiverPath,
         place: PsiElement,
         offset: Int,
         apiContext: ApiLookupView,
+        binding: LuaIdentifier? = null,
     ): XMakeType? {
-        if (!canInferReceiverPath(path, place, offset, apiContext)) return null
+        // Check qualifiers at the exact identifier when available. Type lookup stays at the analysis place.
+        if (path.qualifierSegments.isNotEmpty()) {
+            val symbol = MemberReceiverTypeInference.receiverSymbol(
+                place = binding ?: place,
+                name = path.bindingName,
+                beforeOffset = binding?.textOffset ?: offset,
+                context = apiContext,
+            )
+            // A builtin such as core cannot stand for core.base.
+            if (symbol !is VisibleSymbol.Local && symbol !is VisibleSymbol.ImportedModule) return null
+        }
         return MemberReceiverTypeInference.receiverType(place, path.bindingName, offset, apiContext)
-    }
-
-    // Only local and imported bindings can qualify a path. A builtin like core cannot stand for core.base.
-    private fun canInferReceiverPath(
-        path: ReceiverPath,
-        place: PsiElement,
-        beforeOffset: Int,
-        apiContext: ApiLookupView,
-    ): Boolean {
-        if (path.qualifierSegments.isEmpty()) return true
-        val symbol = MemberReceiverTypeInference.receiverSymbol(
-            place = place,
-            name = path.bindingName,
-            beforeOffset = beforeOffset,
-            context = apiContext,
-        )
-        return symbol is VisibleSymbol.Local || symbol is VisibleSymbol.ImportedModule
     }
 
     private fun bindingIdentifierInRange(
@@ -119,37 +138,14 @@ internal object CompletionReceiverResolver {
         return null
     }
 
-    private fun matchReceiverType(
-        memberAccess: MemberAccess,
-        path: ReceiverPath,
-        type: XMakeType,
-    ): CompletionMemberAccessResolution {
-        val result = when (val receiver = MemberCallClassifier.classifyReceiver(type, memberAccess)) {
-            is MemberReceiver.Module -> {
-                val modulePath = path.semanticPathOf(receiver.path.value)
-                if (type is XMakeType.Module && type.hasUnknownMembers) {
-                    CompletionMemberAccessResultFactory.importedModuleMemberAccessResult(modulePath)
-                } else {
-                    CompletionMemberAccessResultFactory.moduleMemberAccessResult(modulePath)
-                }
-            }
-            is MemberReceiver.Instance ->
-                CompletionMemberAccessResultFactory.instanceMethodAccessResult(receiver.type.value)
-            MemberReceiver.Incompatible, MemberReceiver.Unknown ->
-                return CompletionMemberAccessResolution.Incompatible
-        }
-        return CompletionMemberAccessResolution.Matched(result)
-    }
-
     private fun lookupOffset(start: Int, end: Int): Int = (end - 1).coerceAtLeast(start)
 
     private fun analysisPositions(
         position: PsiElement,
-        originalFile: XMakeFile?,
+        file: XMakeFile,
         start: Int,
         end: Int,
     ): Sequence<PsiElement> = sequence {
-        val file = originalFile ?: return@sequence
         for (offset in preferredAnalysisOffsets(file.textLength, start, end)) {
             val leaf = file.findElementAt(offset) ?: continue
             if (leaf != position) yield(leaf)

@@ -18,17 +18,18 @@ internal object CompletionMemberAccessAnalyzer {
         apiContext: ApiLookupView
     ): CompletionContext.MemberAccess? {
         val candidate = CompletionMemberAccessCandidateDetector.detect(position, editor) ?: return null
-        when (val resolution = CompletionReceiverResolver.resolve(candidate, position, originalFile, apiContext)) {
-            is CompletionMemberAccessResolution.Matched -> return resolution.result
-            CompletionMemberAccessResolution.Incompatible -> return null
-            CompletionMemberAccessResolution.Unresolved -> Unit
+        val resolution = CompletionReceiverResolver.resolve(candidate, position, originalFile, apiContext)
+        return when (resolution) {
+            is CompletionMemberAccessResolution.Matched -> resolution.result
+            CompletionMemberAccessResolution.Incompatible -> null
+            CompletionMemberAccessResolution.Unresolved -> {
+                // Only an unbound dotted access can name a module directly.
+                val path = candidate.receiverPath
+                if (candidate.memberAccess != MemberAccess.DOT || path.isEmpty()) return null
+                if (!isValidModule(path, position, originalFile, apiContext)) return null
+                CompletionMemberAccessResultFactory.moduleMemberAccessResult(path)
+            }
         }
-
-        // Only unresolved dot access can fall back to a visible module name.
-        val path = candidate.receiverPath
-        if (candidate.memberAccess != MemberAccess.DOT || path.isEmpty()) return null
-        if (!isValidModule(path, position, originalFile, apiContext)) return null
-        return CompletionMemberAccessResultFactory.moduleMemberAccessResult(path)
     }
 
     fun isValidModule(

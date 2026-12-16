@@ -7,27 +7,22 @@ import io.xmake.lang.lua.psi.LuaIdentifier
 import io.xmake.lang.lua.text.LuaMemberAccessTextRecovery
 import io.xmake.lang.xmake.language.XMakeFile
 
-/** What the member completion reads under the caret, recovered from the access the live
- *  document holds: where the lookup anchors, and the prefix the platform matches against. */
+/** Use the typed receiver for PSI lookup even when its alias expands to a longer module path. */
 internal object CompletionMemberAccessUnderCaret {
 
-    /** The receiver the lookup anchors on; the identifier at the place stands in where the
-     *  access says nothing. */
     fun lookupAnchor(
         access: LuaMemberAccessTextRecovery.MemberAccess?,
         place: PsiElement,
         file: XMakeFile?,
     ): PsiElement {
-        val fallback = PsiTreeUtil.getParentOfType(place, LuaIdentifier::class.java) ?: place
-        if (access == null || file == null) {
-            return fallback
+        if (access != null && file != null) {
+            receiverAnchor(file, access.receiverEndOffset - 1)?.let { return it }
+            receiverAnchor(file, access.receiverStartOffset)?.let { return it }
         }
-        return receiverAnchor(file, access.receiverEndOffset - 1)
-            ?: receiverAnchor(file, access.receiverStartOffset)
-            ?: fallback
+        return PsiTreeUtil.getParentOfType(place, LuaIdentifier::class.java) ?: place
     }
 
-    /** The text typed after the separator: what the platform matches the members against. */
+    /** Match only the text after the separator, excluding the completion placeholder. */
     fun memberPrefix(access: LuaMemberAccessTextRecovery.MemberAccess?, editor: Editor): String? {
         if (access == null) {
             return null

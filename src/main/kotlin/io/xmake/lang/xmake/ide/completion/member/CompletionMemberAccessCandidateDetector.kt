@@ -9,6 +9,7 @@ import io.xmake.lang.lua.text.LuaMemberAccessTextRecovery
 import io.xmake.lang.xmake.analysis.resolution.MemberAccess
 import io.xmake.lang.xmake.analysis.resolution.toMemberAccess
 
+/** Syntax only. A captured range ends just before the separator and still needs PSI verification. */
 internal data class CompletionMemberAccessCandidate(
     val receiverPath: String,
     val memberAccess: MemberAccess,
@@ -22,79 +23,63 @@ internal object CompletionMemberAccessCandidateDetector {
         position: PsiElement,
         editor: Editor? = null
     ): CompletionMemberAccessCandidate? {
-        return editor?.let(::detectEditorCandidate) ?: detectPsiCandidate(position)
+        // A just-typed separator may be missing from the completion PSI.
+        return editor?.let(::recoverFromDocument)
+            ?: position.prevSibling?.let(::adjacentReceiver)
+            ?: PsiTreeUtil.prevVisibleLeaf(position)?.let(::receiverBeforeSeparator)
+            ?: PsiTreeUtil.getParentOfType(position, LuaFunctionCall::class.java)?.let(::firstAccessInCall)
     }
 
-    private fun memberAccess(separator: String): MemberAccess? =
-        separator.toMemberAccess().takeIf { it != MemberAccess.UNKNOWN }
-
-    private fun detectEditorCandidate(editor: Editor): CompletionMemberAccessCandidate? {
-        // Heuristic boundary: completion can see the live document before PSI is fully reparsed.
-        val access =
-            LuaMemberAccessTextRecovery.detectMemberAccess(editor.document.text, editor.caretModel.offset) ?: return null
-        val accessKind = memberAccess(access.separator.toString()) ?: return null
+    private fun recoverFromDocument(editor: Editor): CompletionMemberAccessCandidate? {
+        val access = LuaMemberAccessTextRecovery.detectMemberAccess(
+            editor.document.text,
+            editor.caretModel.offset
+        ) ?: return null
         return CompletionMemberAccessCandidate(
             receiverPath = access.receiverPath,
-            memberAccess = accessKind,
+            memberAccess = memberAccess(access.separator.toString()) ?: return null,
             receiverStartOffset = access.receiverStartOffset,
             receiverEndOffset = access.receiverEndOffset
         )
     }
 
-    private fun detectPsiCandidate(position: PsiElement): CompletionMemberAccessCandidate? {
-        val prevSibling = position.prevSibling
-        val previousSiblingAccess = prevSibling?.text?.let(::memberAccess)
-        if (prevSibling != null && previousSiblingAccess != null) {
-            val receiverIdentifier = prevSibling.prevSibling as? LuaIdentifier
-            if (receiverIdentifier != null) {
-                return CompletionMemberAccessCandidate(
-                    receiverPath = receiverIdentifier.text,
-                    memberAccess = previousSiblingAccess
-                )
-            }
-        }
+    private fun memberAccess(separator: String): MemberAccess? =
+        separator.toMemberAccess().takeIf { it != MemberAccess.UNKNOWN }
 
-        val previousLeaf = PsiTreeUtil.prevVisibleLeaf(position)
-        if (previousLeaf?.text?.let(::memberAccess) != null) {
-            buildPsiCandidateFromSeparator(previousLeaf)?.let { return it }
-        }
-
-        val functionCall = PsiTreeUtil.getParentOfType(position, LuaFunctionCall::class.java) ?: return null
-        val children = functionCall.children
-        val separatorIndex = children.indexOfFirst { memberAccess(it.text) != null }
-        if (separatorIndex <= 0) {
-            return null
-        }
-        val receiverIdentifier = children.getOrNull(separatorIndex - 1) as? LuaIdentifier ?: return null
-        val accessKind = memberAccess(children[separatorIndex].text) ?: return null
-        return CompletionMemberAccessCandidate(
-            receiverPath = receiverIdentifier.text,
-            memberAccess = accessKind
-        )
+    private fun adjacentReceiver(separator: PsiElement): CompletionMemberAccessCandidate? {
+        val access = memberAccess(separator.text) ?: return null
+        return identifierCandidate(separator.prevSibling, access)
     }
 
-    private fun buildPsiCandidateFromSeparator(separatorLeaf: PsiElement): CompletionMemberAccessCandidate? {
-        val accessKind = memberAccess(separatorLeaf.text) ?: return null
-        val functionCall = PsiTreeUtil.getParentOfType(separatorLeaf, LuaFunctionCall::class.java) ?: return null
-        val separatorStart = separatorLeaf.textRange.startOffset
-        val identifiers = PsiTreeUtil.findChildrenOfType(functionCall, LuaIdentifier::class.java)
+    // A direct PSI identifier is looked up at the completion position.
+    private fun identifierCandidate(receiver: PsiElement?, access: MemberAccess): CompletionMemberAccessCandidate? {
+        if (receiver !is LuaIdentifier) return null
+        return CompletionMemberAccessCandidate(receiver.text, access)
+    }
+
+    // The separator can be nested in the call. Preserve the entire path, including qualifiers.
+    private fun receiverBeforeSeparator(separator: PsiElement): CompletionMemberAccessCandidate? {
+        val access = memberAccess(separator.text) ?: return null
+        val call = PsiTreeUtil.getParentOfType(separator, LuaFunctionCall::class.java) ?: return null
+        val end = separator.textRange.startOffset
+        val first = PsiTreeUtil.findChildrenOfType(call, LuaIdentifier::class.java)
             .asSequence()
-            .filter { it.textRange.endOffset <= separatorStart }
-            .sortedBy { it.textOffset }
-            .toList()
-        val receiverIdentifier = identifiers.lastOrNull() ?: return null
-        val receiverStartOffset =
-            identifiers.firstOrNull()?.textRange?.startOffset ?: receiverIdentifier.textRange.startOffset
-        val fileText = functionCall.containingFile?.text ?: return null
-        val receiverPath = fileText.substring(receiverStartOffset, separatorStart).trim()
-        if (receiverPath.isBlank()) {
-            return null
+            .filter { it.textRange.endOffset <= end }
+            .minByOrNull { it.textOffset } ?: return null
+        val start = first.textRange.startOffset
+        val fileText = call.containingFile?.text ?: return null
+        val path = fileText.substring(start, end).trim()
+        if (path.isBlank()) return null
+        return CompletionMemberAccessCandidate(path, access, start, end)
+    }
+
+    private fun firstAccessInCall(call: LuaFunctionCall): CompletionMemberAccessCandidate? {
+        val children = call.children
+        for ((index, child) in children.withIndex()) {
+            val access = memberAccess(child.text) ?: continue
+            // Only the first separator belongs to this fallback, even if its receiver is missing.
+            return identifierCandidate(children.getOrNull(index - 1), access)
         }
-        return CompletionMemberAccessCandidate(
-            receiverPath = receiverPath,
-            memberAccess = accessKind,
-            receiverStartOffset = receiverStartOffset,
-            receiverEndOffset = separatorStart
-        )
+        return null
     }
 }
